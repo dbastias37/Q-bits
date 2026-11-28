@@ -8,6 +8,16 @@ Empieza con una máquina y un cubo. P muestra los ajustes mientras la simulació
 
 Para alimentar máquinas separadas desde un depósito grande, consulta [Cables y depósito de energía](CABLES_ENERGIA_QBITS.md): creación con Q → Equipo, tendido, extensión, inspección y recuperación del material.
 
+## Monitores durante el juego
+
+**F2** abre **Materia en escena**. Las columnas muestran todas las piezas y, dentro de ellas, los Q-bits cúbicos. El total incluye piezas desplegadas, guardadas en familias o repisas, destinadas al desarme e incorporadas a cables. El cupo del banco sigue las reglas de creación de la sala. El estado físico distingue piezas activas, próximas a dormir, en reposo y fijas o guiadas.
+
+La fila **Con contacto** cuenta una vez cada pieza con un punto físico registrado en el último paso de Cannon. Un cubo apoyado puede producir varios puntos. En un bloque soldado, el punto se atribuye a la celda o celdas que toca. Un cubo que ya duerme puede seguir apoyado mientras Cannon deja de calcular contactos con el piso. Las envolventes de máquinas, los cuerpos de carga y la sala pueden sumar pares y puntos físicos.
+
+**F3** abre **Consola de procesos**. Cada línea muestra el nombre de una función del juego y cuántas veces entró durante el intervalo indicado. **Mayús + F3** cambia de vista. Puedes consultar el ciclo general, las entradas, el transporte, las etapas de colisión de Cannon y el orden de las funciones observadas. El registro conserva los doce eventos más recientes, incluidas órdenes y operaciones de materia.
+
+Pulsa la misma tecla para cerrar cada ventana. Ambas se pueden usar juntas mientras caminas, sujetas una pieza o dejas una línea funcionando. Los datos se actualizan dos veces por segundo y se recogen mientras su ventana está abierta.
+
 ## Colocar y conectar desde el banco rápido
 
 1. Abre el catálogo con **Q** y elige un elemento. Aparece una vista previa sin físicas; todavía no se crea material.

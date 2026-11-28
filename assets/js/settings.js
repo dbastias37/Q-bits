@@ -144,7 +144,7 @@
   document.addEventListener('keydown',event=>{
    if(!open||!capture)return;event.preventDefault();event.stopImmediatePropagation?.();event.stopPropagation();
    if(event.code==='Escape'){clearCapture();render();changed();return;}
-   if(capture.device==='keyboard'&&!event.repeat){if(C.validKey(event.code))finishBinding(event.code);else status.textContent='Esa tecla está reservada por el navegador. Elige otra o pulsa Esc.';}
+   if(capture.device==='keyboard'&&!event.repeat){if(C.validKey(event.code))finishBinding(event.code);else status.textContent=['F2','F3'].includes(event.code)?'F2 y F3 abren los monitores del juego. Elige otra tecla.':'Esa tecla está reservada por el navegador. Elige otra o pulsa Esc.';}
   },true);
   document.addEventListener('pointerdown',event=>{
    if(!open||capture?.device!=='keyboard')return;
@@ -154,7 +154,7 @@
   function close(){clearCapture();if(padFrame)cancelAnimationFrame(padFrame);padFrame=0;open=false;confirm.hidden=true;screen.hidden=true;hooks.close(returnMode);returnFocus?.focus({preventScroll:true});}
   function save(exit=false){clearCapture();try{const saved=tx.save();hooks.apply(saved);status.textContent='Configuración guardada';if(exit)close();else render();return true;}catch{status.textContent='No se pudo guardar. Revisa el almacenamiento del navegador; tus cambios siguen aquí.';return false;}}
   function requestClose(){clearCapture();changed();if(tx.dirty){confirm.hidden=false;document.querySelector('#settings-keep').focus();}else close();}
-  const api={get isOpen(){return open;},get draft(){return P.effective(tx.draft);},requestClose,open(mode){returnFocus=document.activeElement;returnMode=mode;tx=P.transaction(hooks.storage||localStorage);tx.begin();open=true;clearCapture();if(!padFrame)padFrame=requestAnimationFrame(pollPad);hooks.open();screen.hidden=false;confirm.hidden=true;status.textContent='Configuración guardada';render();document.querySelector('#settings-back').focus();}};
+  const api={get isOpen(){return open;},get capturingBinding(){return !!capture;},get draft(){return P.effective(tx.draft);},requestClose,open(mode){returnFocus=document.activeElement;returnMode=mode;tx=P.transaction(hooks.storage||localStorage);tx.begin();open=true;clearCapture();if(!padFrame)padFrame=requestAnimationFrame(pollPad);hooks.open();screen.hidden=false;confirm.hidden=true;status.textContent='Configuración guardada';render();document.querySelector('#settings-back').focus();}};
   for(const button of screen.querySelectorAll('[data-settings-tab]'))button.addEventListener('click',()=>{clearCapture();tab=button.dataset.settingsTab;render();changed();});
   document.querySelector('#settings-save').addEventListener('click',()=>save(false));
   document.querySelector('#settings-back').addEventListener('click',requestClose);

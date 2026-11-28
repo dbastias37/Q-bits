@@ -2,6 +2,12 @@
 
 Actualizado el 28 de noviembre de 2026 para `dbastias37/Q-bits`.
 
+## Monitores de materia y procesos (28 nov 2026)
+
+F2 muestra el censo de materia por piezas y por cubos, los estados de Cannon, las piezas con contacto, la masa desplegada y el material en familias, desarme, repisas y cables. Los contactos se deduplican por identidad de pieza y por par de cuerpos. Los puntos sobre una caja soldada se asignan en la cuadrícula local del cuerpo. F3 cuenta llamadas reales de simulación, física, renderizado, entrada, sonido y mecanismos, agrupa las repeticiones y conserva un registro local acotado. Mayús + F3 recorre las vistas.
+
+Los dos paneles leen el estado desde el bucle de fotogramas, con un intervalo de medio segundo y sin tomar el puntero. Las regresiones comprueban contactos compartidos, separación entre inventario y cuerpos, cierre y reapertura, movimiento con las ventanas abiertas y equivalencia de trayectorias a 60, 120 y 240 Hz. En una simulación con 2.000 cubos apoyados, F2 distinguió 2.000 piezas en contacto y 8.000 puntos. [Controles en el manual del banco](MANUAL_BANCO_PRUEBAS.md#monitores-durante-el-juego).
+
 ## Toma de Q-bits y sala del banco (28 nov 2026)
 
 La mira permite montar la toma en el techo o en cualquiera de las cuatro paredes exteriores. La instalación de techo conserva la entrega vertical a 2–3 m. En pared, la boca sigue la altura apuntada, con ajuste fino de 10 cm y margen de 30 cm al piso y al techo. Sale una pieza física hacia el interior a 1,65 m/s, con una velocidad vertical inicial de −0,08 m/s. La gravedad del banco determina el arco. El catálogo muestra una estimación sobre el piso para ubicar la primera cinta.
