@@ -8,7 +8,7 @@
  const gamepadPresets={explore:{label:'Explorar · agarre en □',bindings:pads},build:{label:'Construir · agarre en R2',bindings:{...pads,primary:7,secondary:2,rotate:5,radial:4}}};
  const buttonLabels=['✕ / A','○ / B','□ / X','△ / Y','L1 / LB','R1 / RB','L2 / LT','R2 / RT','SHARE / View','OPTIONS / Menu','L3','R3','Cruceta ↑','Cruceta ↓','Cruceta ←','Cruceta →','PS / Home'];
  function defaults(){return {keyboard:{preset:'classic',bindings:copy(classic),sensitivity:1,invertY:false},gamepad:{preset:'explore',bindings:copy(pads),sensitivity:1,deadzone:.18,invertY:false,enabled:true}};}
- function validKey(code){return typeof code==='string'&&/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Shift(Left|Right)|Control(Left|Right)|Alt(Left|Right)|Bracket(Left|Right)|Numpad[0-9]|F([1-9]|10)|Space|Tab|Enter|Escape|Backspace|Delete|Home|End|PageUp|PageDown|Insert|Comma|Period|Slash|Backslash|Semicolon|Quote|Minus|Equal|Backquote|Mouse[012])$/.test(code);}
+ function validKey(code){return typeof code==='string'&&code!=='F2'&&code!=='F3'&&/^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Shift(Left|Right)|Control(Left|Right)|Alt(Left|Right)|Bracket(Left|Right)|Numpad[0-9]|F([1-9]|10)|Space|Tab|Enter|Escape|Backspace|Delete|Home|End|PageUp|PageDown|Insert|Comma|Period|Slash|Backslash|Semicolon|Quote|Minus|Equal|Backquote|Mouse[012])$/.test(code);}
  const limit=(v,a,b,f)=>Number.isFinite(v)?Math.max(a,Math.min(b,v)):f;
  function normalize(code){return typeof code==='string'?code.replace(/^(Shift|Control|Alt)Right$/,'$1Left'):code;}
  function tabletBindingUpgrade(raw){
@@ -16,7 +16,27 @@
   if(!bindings||Object.prototype.hasOwnProperty.call(bindings,'tablet')||!Object.values(bindings).includes('Mouse1'))return raw;
   return {...raw,keyboard:{...keyboard,bindings:{...bindings,tablet:null}}};
  }
- function sanitize(raw){raw=tabletBindingUpgrade(raw);const d=defaults();for(const device of ['keyboard','gamepad']){const r=raw?.[device]||{},p=device==='keyboard'?keyboardPresets:gamepadPresets;d[device].preset=p[r.preset]||r.preset==='custom'?r.preset:d[device].preset;const source=p[d[device].preset]?.bindings||d[device].bindings,seen=new Set();d[device].bindings=copy(source);for(const id of ids){const v=r.bindings&&Object.prototype.hasOwnProperty.call(r.bindings,id)?r.bindings[id]:source[id],valid=v===null||(device==='keyboard'?validKey(v):Number.isInteger(v)&&v>=0&&v<=16),token=device==='keyboard'?normalize(v):v;d[device].bindings[id]=valid&&!seen.has(token)?v:null;if(v!==null&&valid)seen.add(token);}d[device].sensitivity=limit(r.sensitivity,.25,3,1);d[device].invertY=typeof r.invertY==='boolean'?r.invertY:false;if(device==='gamepad'){d.gamepad.deadzone=limit(r.deadzone,.05,.4,.18);d.gamepad.enabled=r.enabled!==false;}}return d;}
+ function sanitize(raw){
+  raw=tabletBindingUpgrade(raw);const d=defaults();
+  for(const device of ['keyboard','gamepad']){
+   const r=raw?.[device]||{},presets=device==='keyboard'?keyboardPresets:gamepadPresets;
+   d[device].preset=presets[r.preset]||r.preset==='custom'?r.preset:d[device].preset;
+   const source=presets[d[device].preset]?.bindings||d[device].bindings,seen=new Set(),reserved=[];
+   d[device].bindings=copy(source);
+   for(const id of ids){
+    const v=r.bindings&&Object.prototype.hasOwnProperty.call(r.bindings,id)?r.bindings[id]:source[id];
+    const valid=v===null||(device==='keyboard'?validKey(v):Number.isInteger(v)&&v>=0&&v<=16),token=device==='keyboard'?normalize(v):v;
+    d[device].bindings[id]=valid&&!seen.has(token)?v:null;
+    if(v!==null&&valid)seen.add(token);
+    if(device==='keyboard'&&(v==='F2'||v==='F3'))reserved.push(id);
+   }
+   // Recover older custom shortcuts only after preserving all other explicit assignments.
+   for(const id of reserved){const fallback=source[id],token=normalize(fallback);if(fallback&&!seen.has(token)){d[device].bindings[id]=fallback;seen.add(token);}}
+   d[device].sensitivity=limit(r.sensitivity,.25,3,1);d[device].invertY=typeof r.invertY==='boolean'?r.invertY:false;
+   if(device==='gamepad'){d.gamepad.deadzone=limit(r.deadzone,.05,.4,.18);d.gamepad.enabled=r.enabled!==false;}
+  }
+  return d;
+ }
  function setPreset(c,device,name){const p=(device==='keyboard'?keyboardPresets:gamepadPresets)[name];if(!p)return false;c[device].bindings=copy(p.bindings);c[device].preset=name;return true;}
  function assignBinding(c,device,action,value){if(!ids.includes(action)||!c?.[device]||(device==='keyboard'&&value==='Escape'&&action!=='pause')||(value!==null&&!(device==='keyboard'?validKey(value):Number.isInteger(value)&&value>=0&&value<=16)))return false;const b=c[device].bindings,old=b[action],token=device==='keyboard'?normalize(value):value,other=value===null?null:ids.find(id=>id!==action&&(device==='keyboard'?normalize(b[id]):b[id])===token);b[action]=value;if(other)b[other]=old;c[device].preset='custom';return {swapped:other||null};}
  function keyLabel(code){if(code===null)return 'Sin asignar';const names={Mouse0:'Clic izquierdo',Mouse1:'Clic central',Mouse2:'Clic derecho',Space:'Espacio',Tab:'Tab',Escape:'Esc',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',ShiftLeft:'Shift',ShiftRight:'Shift derecho',ControlLeft:'Ctrl',ControlRight:'Ctrl derecho',AltLeft:'Alt',AltRight:'Alt derecho',BracketLeft:'[',BracketRight:']'};return names[code]||code.replace(/^Key|^Digit/,'');}

@@ -1,4 +1,5 @@
 (() => {
+let traceCall=null;
 // Read earlier saves once and preserve them under the current identity.
 function readQbitsStorage(key){
  const current=window.localStorage.getItem(key);if(current!==null)return current;
@@ -39,6 +40,7 @@ const menuFocus={amount:0};
 const mechanismDefaults={driveRating:2,rpm:30,direction:1,moving:'b',mount:'wheel',maxTorque:3.2,capacity:256};
 
 function updatePosture(dt, active, crouching) {
+ if(traceCall)traceCall('updatePosture');
   // C controls posture independently of grabbing, rotating and joining pieces.
   // Never latch the current camera height when a cube is picked up.
   let target=active&&crouching?posture.crouchHeight:EYE_HEIGHT;
@@ -54,6 +56,7 @@ function updatePosture(dt, active, crouching) {
 }
 
 function movePlayer(position, yaw, forward, sideways, seconds, speedScale=1) {
+ if(traceCall)traceCall('movePlayer');
   const length = Math.hypot(forward, sideways);
   if (!length) return;
   const step = WALK_SPEED * speedScale * Math.min(Math.max(seconds, 0), 0.05) / length;
@@ -478,6 +481,7 @@ function setHudInput(enabled,source='keyboard'){
  else {if(!hudInputActive)return;hudInputActive=false;window.qbitsSelectionHud?.setInteractive(false,source);const capture=hudReturnCapture;hudReturnCapture=false;if(capture&&!document.hidden&&story.mode==='playing'&&!story.transition)captureMouse();}
 }
 function dispatchControlAction(id,down,source='keyboard',event={}){
+ if(traceCall){traceCall('dispatchControlAction');if(down&&!event.cancelled)diagnostics.event(performance.now(),'dispatchControlAction · '+id);}
  if(cullingLab.benchmark)return;
  if(down&&familyUi?.isOpen())return;
  if(down&&familyGroupingJob){if(id==='pause'){cancelFamilyGrouping();announce('Agrupación cancelada · piezas conservadas');}return;}
@@ -508,6 +512,15 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
 function releaseInputSource(source){for(const [id,holders]of [...controlHolds])if(holders.has(source+':'+id))dispatchControlAction(id,false,source,{cancelled:true});}
 function resetGameInputs(){keyboardInput?.clear();releaseInputSource('gamepad');gamepadActive=false;gamepadMove=[0,0];controller?.reset();if(hudInputActive){hudReturnCapture=false;setHudInput(false);}keys.clear();}
 function onPhysicalKeyDown(event){
+ if(traceCall)traceCall('onPhysicalKeyDown');
+ if((event.code==='F2'||event.code==='F3')&&!event.defaultPrevented&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&
+    document.body.dataset.booting!=='true'&&!document.hidden&&!settingsScreen?.capturingBinding&&!editableTarget(event.target)&&!editableTarget(document.activeElement)){
+  event.preventDefault();if(event.repeat)return;
+  if(event.code==='F2')diagnostics.toggleMatter(performance.now());
+  else if(event.shiftKey&&traceCall)diagnostics.nextPage();
+  else traceCall=diagnostics.toggleTrace(performance.now());
+  return;
+ }
  if(familyUi?.isOpen())return;
  if(cullingLab.benchmark){if(event.code==='Escape'){event.preventDefault();cancelCullingBenchmark();}return;}
  if(tabletVisible()&&!event.defaultPrevented){
@@ -538,6 +551,7 @@ function onPhysicalKeyUp(event){
  if(tabletMovement[action])keys.delete(tabletMovement[action]);
 }
 function onPhysicalMouseDown(event){
+ if(traceCall)traceCall('onPhysicalMouseDown');
  if(familyGroupingJob||familyUi?.isOpen())return;
  if(familyPlacement){onCanvasMouseDown(event);return;}
  if(!settingsScreen?.isOpen&&!robotPoseDraft&&window.QBitsControls?.keyboardAction(savedPreferences.controls.keyboard,'Mouse'+event.button)==='tablet'){event.preventDefault();toggleTablet();return;}
@@ -570,6 +584,7 @@ function navigateControllerMenu(id){
  if(['up','down','left','right'].includes(id)){at=(at+(['down','right'].includes(id)?1:nodes.length-1))%nodes.length;nodes[at].focus({preventScroll:true});nodes[at].scrollIntoView?.({block:'nearest'});}
 }
 function pollGamepadInput(dt){
+ if(traceCall)traceCall('pollGamepadInput');
  if(!controller)return;let pads=[];try{pads=navigator.getGamepads?.()||[];}catch{}
  const config=savedPreferences.controls?.gamepad||window.QBitsControls.defaults().gamepad,capture=document.querySelector('#settings-screen').dataset.bindingCapture;
  const blocked=document.hidden||story.transition||familyUi?.isOpen()||!!familyGroupingJob||document.body.dataset.booting==='true'||capture==='gamepad'||capture==='keyboard';
@@ -782,6 +797,13 @@ const LOGIC_HZ=15, LOGIC_DT=1/LOGIC_HZ;
 const MAX_FRAME_DT=.05, MAX_PHYSICS_STEPS=12, TICK_EPS=1e-9;
 let logicAccumulator=0;
 const tickStats={physics:0,logic:0,droppedSeconds:0};
+const diagnostics=window.QBitsDiagnostics.create(document,{
+ matter:cache=>window.QBitsDiagnostics.readMatter({groups,families,jobs:disassemblyJobs,shelves,cables:powerCables,cargos,world,bodyTypes:CANNON.Body,unit:CUBE_SIZE,limit:story.scene==='lab'&&!puzzle.active?room.partLimit:null},cache),
+ status:()=>{
+  const scene=sceneAuthoringActive?'Editor 3D':puzzle.active?'Puzle':story.scene==='lab'?'Banco de pruebas':story.scene==='campaign'?'Campaña':'Prólogo';
+  return scene+' · '+(simulationSuspended()?'Simulación en pausa':'Simulación en marcha');
+ }
+});
 const V=(x=0,y=0,z=0)=>new CANNON.Vec3(x,y,z), Q=()=>new CANNON.Quaternion();
 const add=(a,b)=>a.vadd(b), sub=(a,b)=>a.vsub(b), mul=(a,s)=>a.scale(s);
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -1325,6 +1347,7 @@ function installSapPassivePairFilter(physicsWorld){
  // Capacity follows the largest list seen; small/empty scenes release it.
  let activeIndices=new Uint32Array(0);
  broadphase.collisionPairs=function(world,pairsA,pairsB){
+  if(traceCall)traceCall('broadphase.collisionPairs');
   const bodies=this.axisList,count=bodies.length;
   if(count<32){
    if(activeIndices.length)activeIndices=new Uint32Array(0);
@@ -1371,6 +1394,7 @@ function installSapPassivePairFilter(physicsWorld){
 function installCompoundNarrowphase(physicsWorld){
  const narrowphase=physicsWorld.narrowphase,nativeGetContacts=narrowphase.getContacts;
  narrowphase.getContacts=function(pairsA,pairsB,world,result,oldContacts,frictionResult,frictionPool){
+  if(traceCall)traceCall('narrowphase.getContacts');
   this.contactPointPool=oldContacts;this.frictionEquationPool=frictionPool;this.result=result;this.frictionResult=frictionResult;
   const prepared=new Map(),oneA=[],oneB=[],candidates=[];
   const prepare=body=>{
@@ -1438,7 +1462,7 @@ function buildRoomWalls(){
 buildRoomWalls();
 const cubeShape=()=>new CANNON.Box(V(HALF,HALF,HALF));
 const axes=[V(1,0,0),V(0,1,0),V(0,0,1)];
-function announce(text){document.querySelector('#notice').textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>document.querySelector('#notice').textContent='',3200);}
+function announce(text){if(traceCall)diagnostics.event(performance.now(),text);document.querySelector('#notice').textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>document.querySelector('#notice').textContent='',3200);}
 function direction(){return V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));}
 function shiftDown(){return keys.has('ShiftLeft')||keys.has('ShiftRight');}
 function ctrlDown(){return keys.has('ControlLeft')||keys.has('ControlRight');}
@@ -1497,6 +1521,7 @@ function addRigidCollisionShapes(body,parts,retiredShapes=null){
 }
 function groupAngularDamping(count){return count>1?Math.max(settings.damping,Math.min(.65,.24+Math.log2(count)*.065)):settings.damping;}
 function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null) {
+ if(traceCall)traceCall('makeGroup');
  invalidateMechanicalIndex();
  serial=Math.max(serial,...parts.map(p=>p.id));
  const weight=parts.reduce((n,p)=>n+p.weight,0),center=V();
@@ -1510,7 +1535,9 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null)
  const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null};body.qubitGroup=g;body.addEventListener('wakeup',()=>{g.wakeMechanicalComponent=true;});g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
-function removeGroup(g){feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);invalidateMechanicalIndex();if(selected?.g===g)selected=null;multiSelection=multiSelection.filter(item=>item!==g);}
+function removeGroup(g){
+ if(traceCall)traceCall('removeGroup');
+ feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);invalidateMechanicalIndex();if(selected?.g===g)selected=null;multiSelection=multiSelection.filter(item=>item!==g);}
 function corners(pose){if(isTBit(pose))return unitProfile(pose).vertices.map(v=>add(pose.p,pose.q.vmult(v)));const out=[],half=pose.half||V(HALF,HALF,HALF);for(const x of [-half.x,half.x])for(const y of [-half.y,half.y])for(const z of [-half.z,half.z])out.push(add(pose.p,pose.q.vmult(V(x,y,z))));return out;}
 // Rigid geometry is immutable between makeGroup/removeGroup. A translation
 // never changes its rotated extents. Keep a bounded set of exact orientations
@@ -1754,6 +1781,7 @@ function beginBlueprintPlacement(shape,options={}){
  panel.hidden=true;captureMouse();return beginCreationPlacement('construction-plan',shape,options);
 }
 function beginCreationPlacement(id,plan=null,options={}){
+ if(traceCall)traceCall('beginCreationPlacement');
  if(openingProtected())return false;
  if(!plan&&!creationPlacementAllowed(id))return false;
  cancelUnitCreation();const entry=quickEntries.get(id);
@@ -1945,6 +1973,7 @@ function fillFaceBuild(preview){
  announce(parts.length===1?'1 cubo unido al montaje':parts.length+' cubos unidos al montaje');return joined;
 }
 function updateCreationPlacement(hit){
+ if(traceCall)traceCall('updateCreationPlacement');
  const preview=creationPreview;if(!preview)return false;
  if(preview.entry?.action==='ceiling-feeder')return updateFeederPlacement(preview,hit);
  if(faceBuildActive(preview))return updateFaceBuild(preview);
@@ -1979,6 +2008,7 @@ function updateCreationPlacement(hit){
  redraw=true;return preview.valid;
 }
 function confirmCreationPlacement(){
+ if(traceCall)traceCall('confirmCreationPlacement');
  if(!creationPreview||!creationPreview.plan&&!creationPlacementAllowed(creationPreview.id)&&!(sceneAuthoringActive&&creationPreview.authoring))return null;
  if(faceBuildActive(creationPreview)){startFaceStroke(creationPreview);endFaceStroke();return null;}
  if(creationPreview.entry?.action==='ceiling-feeder'){
@@ -2382,7 +2412,9 @@ function releaseFlightBaseAnchors(flight){
  // Release every owner of a shared base without changing its pose or momentum.
  for(const g of flight.component){const pin=conveyorPins.get(g.body);if(pin?.type===CANNON.Body.DYNAMIC)for(const owner of [...pin.owners])conveyorReleaseBase(owner);}
 }
-function stopFlight(flight,reason='Apagado'){if(!flight)return;flight.trip=null;flight.hold=null;flight.enabled=false;flight.landing=false;flight.spool=0;flight.power=null;flight.status=reason;}
+function stopFlight(flight,reason='Apagado'){
+ if(traceCall)traceCall('stopFlight');
+ if(!flight)return;flight.trip=null;flight.hold=null;flight.enabled=false;flight.landing=false;flight.spool=0;flight.power=null;flight.status=reason;}
 function flightStopForGroups(list){for(const flight of flightStates.values())if(flight.component?.some(g=>list.includes(g)))stopFlight(flight,'Detenido para manipular');}
 function flightConfig(flight){return QBitsPropellerPower.config(flight.modules[0]?.hub.mood.flight);}
 function configureFlight(flight,patch,automatic=false){if(!flight)return false;if(!automatic)trajectoryStopForGroups(flight.component);if(patch.speed===0)flight.hold=null;const config=QBitsPropellerPower.config({...flightConfig(flight),...patch});for(const m of flight.modules)m.hub.mood.flight=QBitsPropellerPower.config(config);return true;}
@@ -2474,6 +2506,7 @@ function flightTouchdown(f,height,velocity){
  return world.contacts.some(c=>bodies.has(c.bi)!==bodies.has(c.bj)&&(bodies.has(c.bi)?-c.ni.y:c.ni.y)>.85);
 }
 function startFlight(flight){
+ if(traceCall)traceCall('startFlight');
  if(!flight||!mechanismsAvailable())return false;
  if(flight.enabled)return false;
  const snapshot=flightSnapshot(flight,0,true);if(!snapshot.canLift){flight.status=flightProblem(snapshot);
@@ -2492,6 +2525,7 @@ function startFlight(flight){
  configureFlight(flight,config);flight.enabled=true;flight.landing=false;flight.spool=0;flight.hold=null;flight.contact=null;flight.status='Despegando';rememberMechanismRun(flight.component[0],'flight',flight);announce('Dron · altura '+flightConfig(flight).height.toFixed(2)+' m');return true;
 }
 function updateFlights(dt){
+ if(traceCall)traceCall('updateFlights');
  if(!Number.isFinite(dt)||dt<=0)return;
  const seen=new Set();for(const g of groups){if(seen.has(g)||!propellerLayout(g).length)continue;const f=flightForGroup(g);if(!f)continue;f.component.forEach(member=>seen.add(member));
   if(!f.enabled)continue;
@@ -2522,6 +2556,7 @@ function updateFlights(dt){
  const liveIds=new Set(groups.flatMap(propellerLayout).map(m=>m.id));for(const [id,f]of flightStates)if(!liveIds.has(id)){stopFlight(f);flightStates.delete(id);}
 }
 function tickFlightSensors(dt){
+ if(traceCall)traceCall('tickFlightSensors');
  for(const f of flightStates.values()){
   const signals=new Set();
   for(const g of f.component)for(const part of g.parts)if(QBitsWorkshop.hasSensor(part)&&!sensorTarget(part)){
@@ -3076,6 +3111,7 @@ function startFamilyGrouping(input,options={}){
 }
 function cancelFamilyGrouping(){if(!familyGroupingJob)return false;familyGroupingJob.steps.return();familyGroupingJob=null;accumulator=0;redraw=true;return true;}
 function advanceFamilyGrouping(){
+ if(traceCall)traceCall('advanceFamilyGrouping');
  const job=familyGroupingJob;if(!job)return null;
  if(document.hidden||story.transition||story.scene!==job.scene||story.level!==job.level||story.mode!=='playing'){cancelFamilyGrouping();return null;}
  const start=performance.now();let steps=0;
@@ -3112,6 +3148,7 @@ function beginFamilyPlacement(f,mode='move',limit=1){
  familyActive=f;familyShake=null;updateFamilyPlacement();announce(mode==='move'?'Familia · clic: colocar · rueda: girar · Shift + sacudir: lotes de 10 · Esc: cancelar':'Retirar de «'+f.name+'» · clic: colocar · rueda: girar · Esc: cancelar');return true;
 }
 function updateFamilyPlacement(hit=creationSurfaceAim(direction(),[],familyPlacement?.mode==='move'?[familyPlacement.family]:[])){
+ if(traceCall)traceCall('updateFamilyPlacement');
  const draft=familyPlacement;if(!draft||!families.includes(draft.family))return false;draft.valid=false;draft.merge=null;
  if(!hit?.point||hit.normal.y<.98){draft.poses=[];draft.reason='Apunta al suelo o a una superficie horizontal cercana.';return false;}
  const q=Q();q.setFromAxisAngle(V(0,1,0),draft.turns*Math.PI/2);const origin=add(hit.point,V(0,.006,0));if(shiftDown()){origin.x=Math.round(origin.x/CUBE_SIZE)*CUBE_SIZE;origin.z=Math.round(origin.z/CUBE_SIZE)*CUBE_SIZE;}
@@ -3179,6 +3216,7 @@ function noteFamilyShake(dx,dy,time){
  if(shake.turns>=4&&shake.travel>=240&&now-shake.start>=120){if(held?.family===f)releaseQubit();cancelFamilyPlacement();splitFamily(f,10);}
 }
 function updateFamilies(dt){
+ if(traceCall)traceCall('updateFamilies');
  if(document.hidden||storySuspended()||story.transition||!Number.isFinite(dt)||dt<=0)return;
  for(let i=familyEffects.length-1;i>=0;i--){familyEffects[i].age+=Math.min(dt,.05);if(familyEffects[i].age>=familyEffects[i].duration)familyEffects.splice(i,1);}
 }
@@ -3219,6 +3257,7 @@ function restoreDisassembly(records){
  }
 }
 function beginStagedDisassembly(members){
+ if(traceCall)traceCall('beginStagedDisassembly');
  if(disassemblyJobs.length){announce('Espera a que termine el desarme en curso.');return false;}
  if(story.scene!=='lab'||puzzle.active||!members.length||members.some(g=>!groups.includes(g)))return false;
  const parts=members.flatMap(worldParts).sort((a,b)=>b.p.y-a.p.y||a.id-b.id);if(parts.length<2)return false;
@@ -3243,6 +3282,7 @@ function disassemblyDestination(job,part){
  return null;
 }
 function updateDisassembly(dt){
+ if(traceCall)traceCall('updateDisassembly');
  if(!Number.isFinite(dt)||dt<=0||document.hidden||storySuspended()||story.transition)return;
  const job=disassemblyJobs[0];if(!job)return;const started=performance.now();let released=0;
  for(const active of job.active)active.age+=Math.min(dt,.05);
@@ -3490,6 +3530,7 @@ function gripperGrab(partOrId,feedback=null){
  chosen.body.wakeUp();hit.g.robotGrip=hit.part.id;world.addConstraint(constraint);robotGrips.set(hit.part.id,{id:hit.part.id,...chosen,constraint});return true;
 }
 function updateRobotGrips(dt){
+ if(traceCall)traceCall('updateRobotGrips');
  robotWorkingParts.clear();if(!robotGrips.size)return;
  for(const [id,grip]of [...robotGrips]){
   const hit=robotGripperHit(id),config=hit?.part.mood.gripper;if(grip.g)grip.weight=totalWeight(grip.g);
@@ -3622,6 +3663,7 @@ function robotTargetError(rotor,target){
  let error=2*Math.atan2(V(difference.x,difference.y,difference.z).dot(axis),difference.w);while(error>Math.PI)error-=2*Math.PI;while(error< -Math.PI)error+=2*Math.PI;return error;
 }
 function updateRobotArms(dt){
+ if(traceCall)traceCall('updateRobotArms');
  for(const arm of [...robotArms]){
   const members=robotArmRotors(arm),hit=robotGripperHit(arm.gripperId),base=robotGripperHit(arm.baseId);
   if(!hit||!base||members.length!==arm.joints.length||!rotorConnectedGroups([hit.g]).includes(base.g)){stopRobotArm(arm,'Brazo incompleto');robotRemoveBrakes(arm);robotArms.splice(robotArms.indexOf(arm),1);continue;}
@@ -3657,6 +3699,7 @@ function updateRobotArms(dt){
  }
 }
 function driveRobotArms(dt){
+ if(traceCall)traceCall('driveRobotArms');
  for(const arm of robotArms){if(!arm.running&&!arm.jogging)continue;
   const members=robotArmRotors(arm);for(let i=0;i<members.length;i++){
    const rotor=members[i];if(!rotor.enabled||!rotor.constraint)continue;
@@ -4503,6 +4546,7 @@ function assemblerReverse(station,base,dt=1/30){
  }
 }
 function tickAssemblers(dt){
+ if(traceCall)traceCall('tickAssemblers');
  for(const station of assemblerStations()){
   const {A,B,C}=station;if(!C.running||!A.running||!B.running||A.direction!==C.direction||B.direction!==C.direction)continue;
   C.assemblyClock=(C.assemblyClock||0)+dt;if(C.assemblyClock+TICK_EPS<1/30)continue;
@@ -4740,6 +4784,7 @@ function createConveyor(options={}){
  conveyors.push(conveyor);if(!conveyorEnsureSurfaces(conveyor)){conveyorRemoveSurfaces(conveyor);conveyors.splice(conveyors.indexOf(conveyor),1);return null;}for(const rotor of members)configureRotor(rotor,{enabled:false,mount:'wheel'},true);virtualizeConveyor(conveyor);return conveyor;
 }
 function stopConveyor(conveyor,reason='Detenido'){
+ if(traceCall)traceCall('stopConveyor');
  if(!conveyors.includes(conveyor))return false;conveyor.running=false;conveyor.status=reason;conveyor.watts=0;conveyor.speed=0;
  for(const rotor of conveyorRotors(conveyor)){rotor.enabled=false;rotor.actualRpm=0;rotor.driveVelocity=0;rotor.constraint?.disableMotor();unpinRotor(rotor);}conveyorReleaseBase(conveyor);return true;
 }
@@ -4858,6 +4903,7 @@ function wakeRestingConveyorLoads(conveyor){
  }
 }
 function startConveyor(conveyor){
+ if(traceCall)traceCall('startConveyor');
  if(!conveyors.includes(conveyor))return false;if(conveyor.running)return true;
  const base=rotorPart(conveyor.baseId),members=conveyorRotors(conveyor),component=base?rotorConnectedGroups([base.g]):[];
  if(!base||!conveyorComplete(conveyor)||members.some(r=>!rotorGroups(r).includes(base.g))){conveyor.status='Cinta incompleta';return false;}
@@ -4888,6 +4934,7 @@ function conveyorReadLoad(conveyor){
 }
 
 function updateConveyors(dt){
+ if(traceCall)traceCall('updateConveyors');
  for(const conveyor of [...conveyors]){
   const base=rotorPart(conveyor.baseId),members=conveyorRotors(conveyor);if(!base||!conveyorComplete(conveyor)||members.some(r=>!rotorGroups(r).includes(base.g))){stopConveyor(conveyor,'Cinta incompleta');conveyorRemoveSurfaces(conveyor);conveyors.splice(conveyors.indexOf(conveyor),1);continue;}
   if(!conveyorEnsureSurfaces(conveyor)){stopConveyor(conveyor,'Revisa la superficie de la cinta');continue;}if(!conveyor.virtual)virtualizeConveyor(conveyor);conveyorReadLoad(conveyor);if(!conveyor.running)continue;
@@ -4903,6 +4950,7 @@ function updateConveyors(dt){
  }
 }
 function driveConveyors(dt){
+ if(traceCall)traceCall('driveConveyors');
  for(const flight of flightStates.values())if(flight.enabled)releaseFlightBaseAnchors(flight);
  for(const pin of conveyorPins.values()){const b=pin.body;
   if(b.type!==CANNON.Body.KINEMATIC||!b.fixedRotation){b.type=CANNON.Body.KINEMATIC;b.fixedRotation=true;b.updateMassProperties();}
@@ -5290,6 +5338,7 @@ function startServoMarch(subject){
  servoMarches.add(march);rememberMechanismRun(component[0],'march',members[0]);automationIntervention('Marcha del conjunto iniciada');return true;
 }
 function validateServoMarches(){
+ if(traceCall)traceCall('validateServoMarches');
  for(const m of [...servoMarches]){
   const current=servoMarchMembers(m.members[0]);
   if(current.length!==m.members.length||m.members.some(r=>!rotors.includes(r)||!r.enabled||!current.includes(r))){const failed=m.members.find(r=>r.stopReason);stopServoMarch(m,'Conjunto detenido · '+(failed?rotorStopLabel(failed.stopReason):'revisa carga o uniones'));}
@@ -5372,6 +5421,7 @@ function startServo(rotor){
  const ok=configureRotor(rotor,{enabled:true},true);if(ok)rememberMechanismRun(rotorGroups(rotor)[0],'servo',rotor);rotor.servoStatus=ok?'En movimiento':'Revisa energía y carga';return ok;
 }
 function driveServos(dt){
+ if(traceCall)traceCall('driveServos');
  driveServoMarches(dt);const grouped=new Set([...servoMarches].flatMap(m=>m.members));
  for(const r of rotors){if(!r.servo||!r.enabled||!r.constraint||grouped.has(r))continue;
   const s=r.servo,angle=servoAngle(r),goal=r.servoGoal??s.target,error=goal-angle;
@@ -5564,6 +5614,7 @@ function connectRotorTips(aId,bId,options={}){
  if(options.enabled)configureRotor(rotor,{enabled:true});return rotor;
 }
 function refreshRotors(rebound=null){
+ if(traceCall)traceCall('refreshRotors');
  syncVirtualConveyors();
  for(const conveyor of conveyors)if(conveyor.virtual&&!virtualConveyorCandidates(conveyor))materializeConveyor(conveyor);
  for(const rotor of [...rotors]){
@@ -5667,6 +5718,7 @@ function discardMechanicalRest(key,record,wake=false){
  for(const g of record.members){mechanicalFloorSupports.delete(g);if(wake&&groups.includes(g)&&g.body.type===CANNON.Body.DYNAMIC)g.body.wakeUp();}mechanicalRestRecords.delete(key);
 }
 function wakeMechanicalRest(){
+ if(traceCall)traceCall('wakeMechanicalRest');
  const floorStamp=restFloorStamp();
  for(const [key,record] of mechanicalRestRecords){
   const floorChanged=!world.bodies.includes(floor)||floorStamp.length!==record.floorStamp.length||!floorStamp.every((v,i)=>v===record.floorStamp[i]);
@@ -5689,6 +5741,7 @@ function clearMechanicalRest(){
  mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
 }
 function prepareMechanicalRest(dt,physicsWorld){
+  if(traceCall)traceCall('prepareMechanicalRest');
  mechanicalRestStep=[];mechanicalRestRefine=false;
  if(!rotors.some(r=>!r.virtualConveyor?.virtual)){for(const [key,record]of mechanicalRestRecords)discardMechanicalRest(key,record,true);return;}
  const floorStamp=restFloorStamp(),normal=floor.quaternion.mult(floor.shapeOrientations[0]||Q()).vmult(V(0,0,1)),floorValid=physicsWorld.bodies.includes(floor)&&floor.collisionResponse&&floor.type===CANNON.Body.STATIC&&floor.shapes.length===1&&floor.shapes[0] instanceof CANNON.Plane&&floor.shapes[0].collisionResponse!==false&&Math.abs(normal.y-1)+Math.abs(normal.x)+Math.abs(normal.z)<1e-8&&world.gravity.y<0&&Math.abs(world.gravity.x)+Math.abs(world.gravity.z)<1e-8&&world.defaultContactMaterial.friction>0;
@@ -5742,6 +5795,7 @@ function prepareMechanicalRest(dt,physicsWorld){
  for(const [key,record]of mechanicalRestRecords)if(!seen.has(key))discardMechanicalRest(key,record,true);
 }
 function finishMechanicalRest(dt){
+ if(traceCall)traceCall('finishMechanicalRest');
  let slept=false;
  for(const record of mechanicalRestStep){
   const {members}=record;
@@ -5761,6 +5815,7 @@ function finishMechanicalRest(dt){
 // walking, hauling or unpowered contact behavior elsewhere in the room.
 const solveRotorContacts=world.solver.solve;
 world.solver.solve=function(dt,physicsWorld){
+  if(traceCall)traceCall('solver.solve');
  // Narrowphase has replaced/reused the contacts since the pre-step load checks.
  invalidateConveyorContacts();
  // Propagate actual wake events (impact, grabbing, motor start) through the
@@ -5804,6 +5859,7 @@ function updateVirtualConveyorMotor(rotor,dt=0){
  rotor.visualPhase=(rotor.visualPhase||0)+rotor.driveVelocity*seconds;rotor.motorStep=seconds;rotor.stalled=false;rotor.obstructed=false;rotor.beforeStep=null;
 }
 function updateRotorMotors(dt=0){
+ if(traceCall)traceCall('updateRotorMotors');
  for(const rotor of rotors){
   if(rotor.virtualConveyor?.virtual){updateVirtualConveyorMotor(rotor,dt);continue;}
   const pair=rotorGroups(rotor),constraint=rotor.constraint;if(!constraint||pair.some(g=>!g))continue;
@@ -5859,6 +5915,7 @@ function rotorRestUnchanged(g,saved){
  return values.every((value,i)=>Math.abs(value-saved.values[i])<1e-12);
 }
 function stabilizeRotors(){
+ if(traceCall)traceCall('stabilizeRotors');
  const floorSeeds=[];syncVirtualConveyors();
  for(const rotor of rotors){
   if(rotor.virtualConveyor?.virtual)continue;
@@ -6010,6 +6067,7 @@ function emitJoinSound(point){
  try{if(story.mode==='playing'&&!storySuspended()&&!story.transition)window.QBitsJoinAudio?.play(point,camera,yaw);}catch{}
 }
 function weld(candidate,{sound=true}={}){
+ if(traceCall)traceCall('weld');
  if(!candidate)return null;
  if(runningConveyorForGroups([candidate.source,candidate.target])){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para modificarla.');return null;}
  automationIntervention();
@@ -6252,6 +6310,7 @@ function safeGripRotation(item,desired,center=item.g.body.position){
  for(let i=1;i<=steps;i++){const q=slerp(b.quaternion,desired,i/steps);if(!gripPoseClear(context,center,q))break;safe=q;}return safe;
 }
 function updateGrab(dt){
+ if(traceCall)traceCall('updateGrab');
  if(!held)return;held.age+=dt;gripFrameSnapshot=story.dockCandidate?null:{};
  const grabSpeed=savedPreferences.grabSpeed||1;
  if(shiftDown()){
@@ -6364,6 +6423,7 @@ function scheduleNavigation(owner,iterator,complete,valid=()=>true){
  return task;
 }
 function runNavigationJobs(){
+ if(traceCall)traceCall('runNavigationJobs');
  navigationFrame=0;
  if(!running){navigationJobs.clear();return;}
  if(!document.hidden&&!storySuspended()&&!story.transition){
@@ -6465,6 +6525,7 @@ function recordHaulFootstep(slot,grounded){
  if(slot.footstepDistance>=.11){slot.footstepDistance%=.11;emitCubeFootstep(slot.g);}
 }
 function updateRoutes(dt){
+ if(traceCall)traceCall('updateRoutes');
  for(const g of groups){const r=g.route;if(!r)continue;const b=g.body;
   if(!groupWilling(g)&&!r.segment&&!r.align){queueMoodRoute(g,r.goal);continue;}
   if(r.align){const oldP=b.position.clone(),oldQ=b.quaternion.clone();const a=r.align;a.t=Math.min(1,a.t+dt/.32);const u=a.t*a.t*(3-2*a.t);b.quaternion.copy(slerp(a.fromQ,a.toQ,u));a.fromP.lerp(a.toP,u,b.position);
@@ -6651,6 +6712,7 @@ function powerSubjectGroups(subject){
  return Array.isArray(subject)?subject:subject?.parts?[subject]:subject&&Number.isSafeInteger(subject.aId)&&Number.isSafeInteger(subject.bId)?rotorGroups(subject):[];
 }
 function updatePowerNetwork(dt){
+ if(traceCall)traceCall('updatePowerNetwork');
  invalidatePowerSupplyCache();
  const seconds=Number.isFinite(dt)?Math.max(0,dt):0;
  for(const c of powerCables){if(!seconds)c._pathSignature=null;refreshPowerCable(c);c.progress=Math.min(1,c.progress+seconds*1.8);}
@@ -6978,6 +7040,7 @@ function stopRotorForPower(rotor,reason){
  announce('Rotor detenido · '+rotorStopLabel(reason));
 }
 function prepareRotorPower(){
+ if(traceCall)traceCall('prepareRotorPower');
  for(const rotor of rotors){
   rotor.powerActive=false;
   if(!rotor.enabled)continue;
@@ -6986,6 +7049,7 @@ function prepareRotorPower(){
  }
 }
 function updateRotorPower(dt){
+ if(traceCall)traceCall('updateRotorPower');
  const seconds=Number.isFinite(dt)?Math.max(0,dt):0,pools=new Map();
  for(const rotor of rotors){
   if(!rotor.powerActive||!rotor.enabled)continue;
@@ -7066,6 +7130,7 @@ function rechargeExternalBatteries(dt){
 // Dissipate sub-centimetre creep only on a quiet horizontal contact patch.
 // Falling, pushing, tipping, powered transport and zero-friction play remain dynamic.
 function settleSupportedGroups(dt,contacts,driven,articulated){
+  if(traceCall)traceCall('settleSupportedGroups');
  for(const g of groups)if(g.floorSettleUntil!==undefined&&(world.defaultContactMaterial.friction<=0||simTime>g.floorSettleUntil||g.body.sleepState===CANNON.Body.SLEEPING||driven.has(g.body))){
   g.body.sleepSpeedLimit=.025;delete g.floorSettleUntil;
  }
@@ -7106,9 +7171,12 @@ function settleSupportedGroups(dt,contacts,driven,articulated){
 }
 
 function stepPhysics(dt){
+ if(traceCall)traceCall('stepPhysics');
  mechanicalStepCache={parts:null,components:new Map()};
  try{
- simTime+=dt;refreshRotors();trajectorySystem?.update(dt);updatePowerNetwork(dt);updateConveyors(dt);updateRobotGrips(dt);updateRobotArms(dt);tutorialFloat(dt);updateGrab(dt);updateRoutes(dt);updateHauling(dt);
+ simTime+=dt;refreshRotors();
+ if(trajectorySystem){if(traceCall)traceCall('trajectorySystem.update');trajectorySystem.update(dt);}
+ updatePowerNetwork(dt);updateConveyors(dt);updateRobotGrips(dt);updateRobotArms(dt);tutorialFloat(dt);updateGrab(dt);updateRoutes(dt);updateHauling(dt);
  // Bound substep travel to avoid tunnelling through a 9 cm piece.
  for(const g of groups){if(g.virtualConveyor)continue;const b=g.body,speed=b.velocity.norm();if(speed>6)b.velocity.scale(6/speed,b.velocity);const spin=b.angularVelocity.norm();if(spin>30){
   const limit=rotorForGroup(g)?QBitsRotorPower.LIMITS.rpm[1]*Math.PI/30:30;
@@ -7117,7 +7185,9 @@ function stepPhysics(dt){
  // The family shell stays outside groups, but follows the same hand speed
  // limits without visiting or activating any of its stored pieces.
  if(held?.family){const b=held.family.body,speed=b.velocity.norm(),spin=b.angularVelocity.norm();if(speed>6)b.velocity.scale(6/speed,b.velocity);if(spin>30)b.angularVelocity.scale(30/spin,b.angularVelocity);}
- updateCampaignPressure(dt);updateButtonPhysics();prepareRotorPower();updateRotorMotors(dt);driveRobotArms(dt);driveConveyors(dt);driveServos(dt);productionForces(dt);updateFlights(dt);wakeMechanicalRest();world.step(dt);if(feederDrops.size)settleFeederFloorPenetration();invalidateConveyorContacts();stabilizeRotors();finishMechanicalRest(dt);updateRotorPower(dt);validateServoMarches();tickContactSensors(dt);tickFlightSensors(dt);tickCutters(dt);if(conveyors.length)tickAssemblers(dt);
+ updateCampaignPressure(dt);updateButtonPhysics();prepareRotorPower();updateRotorMotors(dt);driveRobotArms(dt);driveConveyors(dt);driveServos(dt);productionForces(dt);updateFlights(dt);wakeMechanicalRest();
+ if(traceCall)traceCall('world.step');
+ world.step(dt);if(feederDrops.size)settleFeederFloorPenetration();invalidateConveyorContacts();stabilizeRotors();finishMechanicalRest(dt);updateRotorPower(dt);validateServoMarches();tickContactSensors(dt);tickFlightSensors(dt);tickCutters(dt);if(conveyors.length)tickAssemblers(dt);
  // The floor correction must translate a hinged assembly as a whole. Moving
  // a single link stretches its constraints and stores an impulse on release.
  if(held){
@@ -7150,6 +7220,7 @@ function simulationSuspended(){
 }
 function stepLogic(dt){
  if(!Number.isFinite(dt)||dt<=0||simulationSuspended())return;
+ if(traceCall)traceCall('stepLogic');
  tickStats.logic++;
  if(ceilingFeeders.length||feederDrops.size)tickCeilingFeeders(dt);
  tickReconfiguration(dt);
@@ -7158,6 +7229,7 @@ function stepLogic(dt){
 }
 // Atomic explicit substep. Tests may pass a controlled dt without subdividing it.
 function stepSimulation(dt){
+ if(traceCall)traceCall('stepSimulation');
  if(!Number.isFinite(dt)||dt<=0)return;
  stepPhysics(dt);tickStats.physics++;
  logicAccumulator+=dt;
@@ -7167,6 +7239,7 @@ function stepSimulation(dt){
  }
 }
 function advanceSimulation(dt){
+ if(traceCall)traceCall('advanceSimulation');
  if(simulationSuspended()){accumulator=0;return 0;}
  if(!Number.isFinite(dt)||dt<=0)return 0;
  const accepted=Math.min(dt,MAX_FRAME_DT);
@@ -7252,6 +7325,7 @@ panel.addEventListener('mousedown',event=>{if(window.QBitsControls?.keyboardActi
 for(const surface of [panel,canvas])surface.addEventListener('auxclick',event=>{if(event.button===1)event.preventDefault();});
 document.addEventListener('mouseup',onPhysicalMouseUp);
 function handleWheel(event){
+ if(traceCall)traceCall('handleWheel');
  if(familyPlacement&&gameInputActive()){event.preventDefault();familyPlacement.turns=(familyPlacement.turns+Math.sign(event.deltaY)*(savedPreferences.invertPieceRotation?-1:1)+4)%4;updateFamilyPlacement();return;}
  if(robotPoseDraft){
   event.preventDefault();const draft=robotPoseDraft;
@@ -7358,6 +7432,7 @@ function handleKey(event){
  if(event.code==='Delete'||event.code==='Backspace'){event.preventDefault();if(livePartSelection()){openPartSelectionMenu();return;}const c=aimCargo(4);if(c)deleteCargo(c.cargo);else deleteQubit(held||aimQubit()||selected);}
 }
 function updateTarget(){
+ if(traceCall)traceCall('updateTarget');
  targetLabel.classList.toggle('face-build-hint',faceBuildActive(creationPreview));
  if(sceneAuthoringActive&&sceneAuthoringMarkerDraft){const hit=sceneAuthoringMarkerPoint();crosshair.classList.toggle('ready',!!hit);targetLabel.textContent=hit?'Marca '+sceneAuthoringMarkerDraft.label+' · clic: colocar · clic derecho/Esc: cancelar':'Apunta a una superficie para colocar la marca';return;}
  const previousAimCache=targetAimCache;targetAimCache=[];
@@ -7515,6 +7590,7 @@ function resetBatteryLiquids(body=null){
  boundGeometry=null;
 }
 function updateBatteryLiquids(dt,paused=false){
+ if(traceCall)traceCall('updateBatteryLiquids');
  const alive=new Set(),update=pack=>{
   const entry=batteryLiquidEntry(pack),offset=sub(pack.p,pack.body.position),velocity=add(pack.body.velocity,pack.body.angularVelocity.cross(offset));alive.add(entry.key);
   entry.normal=QBitsBatteryLiquid.updateState(entry.state,{position:[pack.p.x,pack.p.y,pack.p.z],quaternion:[pack.q.x,pack.q.y,pack.q.z,pack.q.w],velocity:[velocity.x,velocity.y,velocity.z],angularVelocity:[pack.body.angularVelocity.x,pack.body.angularVelocity.y,pack.body.angularVelocity.z],dt,paused},entry.size,pack.fraction).slice();
@@ -7758,6 +7834,7 @@ function drawGroupSolid(g){
  for(const part of g.parts)if(part.mood.gripper)drawGripperMark(partPose(g,part));
 }
 function drawQubits(){
+ if(traceCall)traceCall('drawQubits');
  bindGeometry(shadowGeometry);gl.uniform1f(uniforms.uKind,2);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  if(visuals.shadows!=='off')for(const g of groups){if(renderVisibility.active&&!renderShadowVisible(g))continue;if(renderVisibility.active)renderVisibility.shadowGroups++;for(const p of g.virtualConveyor?g.parts.map(part=>virtualConveyorVisualPose(g,part)):poses(g)){
   if(visuals.shadows==='sharp'){drawSharpShadow(p);bindGeometry(shadowGeometry);gl.uniform1f(uniforms.uKind,2);continue;}
@@ -8014,6 +8091,7 @@ function initSelectionHud(){
  selectionHud.setHint?.('Mantén '+inputLabel('hud')+' para elegir · Ctrl + clic para quitar');
 }
 function updateSelectionHud(){
+ if(traceCall)traceCall('updateSelectionHud');
  if(!selectionHud)return;
  const active=story.ready&&story.mode==='playing'&&!story.transition&&!document.hidden&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!radialOpen()&&!partSelection;
  // The text chooser only needs its entries while the HUD control is held.
@@ -8166,6 +8244,7 @@ function beginHaul(c,team,goal){
 function addCrew(c,team){if(!c.job)return false;const count=assignCrew(c,team);announce(count?'Equipo ampliado':'No se encontraron posiciones libres para sumar esos Q-bits.');return count>0;}
 function haulSpeed(c){return settings.haulSpeed*Math.min(1.8,Math.sqrt(Math.max(1,c.job?.activeCount||0)/c.required))*crewMoodSpeed(c);}
 function updateHauling(dt){
+ if(traceCall)traceCall('updateHauling');
  for(const c of cargos){const job=c.job;if(!job)continue;
   job.slots=job.slots.filter(s=>{if(groups.includes(s.g)&&s.g.haulJob===job)return true;cancelNavigation(s);s.approachSearch=null;return false;});
   if(!job.slots.length){stopHaul(c,'Sin equipo');continue;}
@@ -8320,6 +8399,7 @@ function roomResizePlan(next){
  return {mounts};
 }
 function configureRoom(next){
+ if(traceCall)traceCall('configureRoom');
  if(story.scene!=='lab'||puzzle.active||openingProtected())return 'Las dimensiones se ajustan en el banco o el editor.';
  if(!QBitsLabRoom.valid(next))return 'Revisa las medidas y los límites indicados.';
  if(!roomDimensionsChange(next)){setRoom(next);return '';}
@@ -10065,6 +10145,7 @@ function givePuzzleReward(){
  held={g,part:g.parts[0],...items[0],items,weight:4,age:.3,distance,rootOffset,rotation:Q(),initialRotation:Q(),reward:true};multiSelection=team;selected={g,part:g.parts[0]};puzzle.pendingRewards-=4;announce('Cuatro Q-bits · clic derecho o clic izquierdo para dejarlos caer');return true;
 }
 function updatePuzzle(dt){
+ if(traceCall)traceCall('updatePuzzle');
  if(!puzzle.active)return;
  const last=puzzle.portals[2];for(const b of puzzle.buttons){b.load=buttonLoad(b);b.pressed+=(Math.min(1,b.load/b.required)-b.pressed)*(1-Math.exp(-12*dt));}
  if(puzzle.buttons[0].load>=1){last.frame=Math.min(1,last.frame+dt/puzzleConfig.frameSeconds);last.energy=puzzle.buttons[1].load>=2?Math.min(1,last.energy+dt/puzzleConfig.energySeconds):0;}
@@ -10172,6 +10253,7 @@ function onPuzzleButton(g){
  const b=bounds(g);return puzzle.buttons.some(p=>b.min.y<(p.surface||0)+.02&&b.min.x>=p.p.x-p.half-.006&&b.max.x<=p.p.x+p.half+.006&&b.min.z>=p.p.z-p.half-.006&&b.max.z<=p.p.z+p.half+.006);
 }
 function updateMoods(dt){
+ if(traceCall)traceCall('updateMoods');
  if(moodTeachingPaused())return;
  let retried=false;const externalInternals=externallyPoweredInternalIds();
  for(const g of groups){
@@ -10246,6 +10328,7 @@ function syncHeldFocusHUD(){
  }
 }
 function updateHeldFocus(dt,enabled=true){
+ if(traceCall)traceCall('updateHeldFocus');
  heldFocus.active=!!(enabled&&held&&(held.family?families.includes(held.family):groups.includes(held.g))&&gameInputActive()&&!document.hidden&&!radialOpen()&&!storySuspended()&&!story.transition&&storyLookAllowed());
  let target=0;
  if(heldFocus.active){
@@ -10336,6 +10419,7 @@ function createCooler(p){
 }
 function removeCooler(c){for(const b of c.bodies)world.removeBody(b);for(const g of groups)if(g.cooler===c)g.cooler=null;coolers.splice(coolers.indexOf(c),1);}
 function updateCooling(dt){
+ if(traceCall)traceCall('updateCooling');
  const externalInternals=externallyPoweredInternalIds();
  for(const g of groups)g.cooler=null;
  for(const c of coolers){let count=0;const seen=new Set();
@@ -10864,6 +10948,7 @@ function activateBlueprint(bp){bp.active=true;bp.nextScan=0;const used=new Set(b
 function releaseBlueprintSlot(s){const g=s.g;if(!groups.includes(g))return;stopRoute(g);g.blueprintJob=null;g.body.type=CANNON.Body.DYNAMIC;g.body.collisionResponse=true;g.body.updateMassProperties();g.body.velocity.set(0,0,0);g.body.angularVelocity.set(0,0,0);g.body.wakeUp();}
 function cancelBlueprint(bp){for(const s of bp.slots)releaseBlueprintSlot(s);blueprints.splice(blueprints.indexOf(bp),1);}
 function updateBlueprints(dt){
+ if(traceCall)traceCall('updateBlueprints');
  for(const bp of [...blueprints]){
   bp.slots=bp.slots.filter(s=>groups.includes(s.g)&&s.g.blueprintJob===s);if(!bp.active)continue;const targets=blueprintTargets(bp),box=blueprintBox(bp);
   if(bp.slots.length<targets.length&&simTime>=bp.nextScan&&(!bp.shape.mechanism||bp.slots.every(s=>s.state==='placed'))){bp.nextScan=simTime+.25;const used=new Set(bp.slots.map(s=>s.index)),next=targets.findIndex((_,i)=>!used.has(i)),g=nearBlueprint(bp).find(g=>!bp.shape.mechanism||normalizeUnitShape(g.parts[0].shape)===targets[next]?.shape);
@@ -10968,6 +11053,7 @@ function makeButtonPhysics(buttons=puzzle.buttons){
  for(const b of buttons){b.diameter=b.half*3.05;b.surface=b.diameter*.167*.6;const body=new CANNON.Body({mass:0});body.addShape(new CANNON.Cylinder(b.half,b.half,.004,16),V(),Q().setFromEuler(-Math.PI/2,0,0));body.position.set(b.p.x,b.surface-.002,b.p.z);body.collisionFilterMask=-1;world.addBody(body);buttonBodies.push(body);b.pressBody=body;}
 }
 function updateButtonPhysics(){
+ if(traceCall)traceCall('updateButtonPhysics');
  for(const b of activePressureButtons()){const next=b.diameter*.167*.6-b.pressed*.004;if(Math.abs(next-b.surface)>1e-6){for(const g of groups)if(Math.hypot(g.body.position.x-b.p.x,g.body.position.z-b.p.z)<b.half+.1)g.body.wakeUp();b.surface=next;b.pressBody.position.y=next-.002;b.pressBody.aabbNeedsUpdate=true;}}
 }
 function drawAlphaButtons(buttons=puzzle.buttons){
@@ -11212,6 +11298,7 @@ function scanSpeech(){
  for(const [id,s] of speech.people)if(!s.g)speech.people.delete(id);
 }
 function updateSpeechLogic(){
+ if(traceCall)traceCall('updateSpeechLogic');
  if(!speech.ready)return;
  const max=1;
  if(!speechAvailable()){for(const b of speech.slots)if(b.s)clearSpeechSlot(b);speech.queue.length=0;return;}
@@ -11236,6 +11323,7 @@ function updateSpeechLogic(){
  }
 }
 function updateSpeechLayout(){
+ if(traceCall)traceCall('updateSpeechLayout');
  if(!speech.ready||!speechAvailable())return;
  if(simTime>=speech.nextLayout){speech.nextLayout=simTime+1/30;layoutSpeech();}
 }
@@ -11360,6 +11448,7 @@ function buildWhiteRooms(){
 function storyPoseClear(g,pos,q,src=poses(g,pos,q),bb=bounds(g,pos,q)){return !storyWorld.walls.some(w=>boundsOverlap(bb,w)&&src.some(a=>obbOverlap(a,{p:w.p,q:w.q||Q(),half:w.half})));}
 function resolveStoryPlayer(oldX,oldZ){const r=PLAYER_RADIUS;const blocked=(x,z)=>storyWorld.walls.some(w=>w.min.y<posture.height+.15&&w.max.y>.15&&x>w.min.x-r&&x<w.max.x+r&&z>w.min.z-r&&z<w.max.z+r&&obbOverlap({p:V(x,posture.height/2,z),q:Q(),half:V(r,posture.height/2,r)},{p:w.p,q:w.q||Q(),half:w.half},0));if(blocked(position[0],oldZ))position[0]=oldX;if(blocked(position[0],position[2]))position[2]=oldZ;}
 function drawStoryWorld(){
+ if(traceCall)traceCall('drawStoryWorld');
  if(story.passage){drawFactoryPassage(false);return;}
  if(!storyWorld.walls.length)return;
  gl.disable(gl.BLEND);gl.depthMask(true);
@@ -11371,6 +11460,7 @@ function drawStoryWorld(){
  if(storyWorld.target){const p=storyWorld.target;drawAsset(storyTargetMesh,p,Q(),V(.25,1,.25),[.36,.69,.58,1],3);drawRing(add(p,V(0,.003,0)),.275,.7);}
 }
 function drawStoryGlass(){
+ if(traceCall)traceCall('drawStoryGlass');
  if(story.passage){drawFactoryPassage(true);return;}
  if(!storyWorld.walls.length)return;gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  const glass=storyWorld.walls.filter(w=>w.glass).sort((a,b)=>b.p.distanceTo(V(...camera))-a.p.distanceTo(V(...camera)));
@@ -11666,6 +11756,7 @@ function persistCampaignCheckpoint(level=story.scene==='campaign'?story.level:0,
  return result;
 }
 function saveCurrentGame(options={}){
+ if(traceCall)traceCall('saveCurrentGame');
  if(sceneAuthoringActive){const error='El Editor guarda escenas con Capturar y guardar, no en la ranura del banco.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
  if(!story.ready||!story.started||saveSession.preparing||saveSession.restoring)return {ok:false,deferred:true};
  if(story.transition){const error='Espera a que termine el cambio de escena.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
@@ -11689,6 +11780,7 @@ function saveCurrentGame(options={}){
  return result;
 }
 function autosaveGame(time=performance.now()){
+ if(traceCall)traceCall('autosaveGame');
  if(sceneAuthoringActive)return;
  if(story.mode!=='playing'||document.hidden||story.transition||saveSession.preparing||saveSession.restoring||!story.started||time<saveSession.nextAutosave)return;
  saveSession.nextAutosave=time+AUTOSAVE_MS;const result=saveCurrentGame();
@@ -11859,6 +11951,7 @@ function storyInput(event){
  return false;
 }
 function tickStory(dt,advanceSlowSystems=true){
+ if(traceCall)traceCall('tickStory');
  const reading=modalReadingActive();
  window.QBitsGuideAudio?.setPaused(guideNarrationPaused());window.QBitsFootsteps?.setPaused(document.hidden||storySuspended()||!!story.transition);window.QBitsJoinAudio?.setPaused(document.hidden||storySuspended()||!!story.transition);
  if(story.transition){if(panel.hidden)tickSceneFade(dt);return;}if(reading){renderDialogue(dt);return;}if(storySuspended())return;
@@ -12008,7 +12101,9 @@ function tryDockCampaign(g,candidate){
  const s=candidate.socket;g.body.position.copy(candidate.position);g.body.quaternion.copy(candidate.quaternion);g.body.velocity.set(0,0,0);g.body.angularVelocity.set(0,0,0);g.body.type=CANNON.Body.KINEMATIC;g.body.updateMassProperties();g.body.aabbNeedsUpdate=true;g.storySocket=s;s.occupant=g;story.dockCandidate=null;return true;
 }
 function socketIsPressed(socket){const g=socket?.occupant;if(!g||!groups.includes(g)||held?.items.some(i=>i.g===g))return false;const fit=socketFit(g,socket);return !!fit&&g.body.position.distanceTo(fit.position)<.025&&poses(g).every(p=>socket.targets.some(t=>t.distanceTo(p.p)<.015));}
-function updateCampaignPressure(dt){if(story.scene!=='campaign'||!story.campaign)return;for(const b of storyWorld.buttons){b.load=buttonLoad(b);b.pressed+=(Math.min(1,b.load/b.required)-b.pressed)*(1-Math.exp(-12*dt));}}
+function updateCampaignPressure(dt){
+ if(traceCall)traceCall('updateCampaignPressure');
+ if(story.scene!=='campaign'||!story.campaign)return;for(const b of storyWorld.buttons){b.load=buttonLoad(b);b.pressed+=(Math.min(1,b.load/b.required)-b.pressed)*(1-Math.exp(-12*dt));}}
 function moveCampaignDoor(gate,dt){if(!gate.solved)return;gate.open=Math.min(1,gate.open+dt/.95);const t=gate.open,u=t*t*(3-2*t),d=gate.door;d.p.y=d.initialY+2.65*u;d.body.position.copy(d.p);d.min=sub(d.p,d.half);d.max=add(d.p,d.half);d.body.aabbNeedsUpdate=true;}
 function campaignOrder(g){if(story.scene==='campaign'&&story.campaign)for(const part of g.parts)story.campaign.ordered.add(part.id);}
 function beginCampaignLevel(number,guideParts=null){
@@ -12489,6 +12584,7 @@ function openFeederMenu(hit){
  connectMenu(commandMenu,hit.point);
 }
 function configureFeeder(f,settings){
+ if(traceCall)traceCall('configureFeeder');
  if(!ceilingFeeders.includes(f)||!QBitsCeilingFeeder.validSettings(settings,f.mount,room))return 'Revisa la altura, el ritmo y el tiempo en el piso.';
  const moved=f.height!==settings.height;
  if(moved){const issue=feederPlacementIssue(V(f.x,settings.height,f.z),f.mount,f);if(issue)return issue;}
@@ -12511,6 +12607,7 @@ document.getElementById('feeder-close').addEventListener('click',()=>closeComman
 document.getElementById('feeder-remove').addEventListener('click',()=>{if(inspectedFeeder){removeCeilingFeeder(inspectedFeeder);captureMouse();announce('Toma retirada');}});
 
 function emitFeederPart(f){
+ if(traceCall)traceCall('emitFeederPart');
  const model=QBitsCeilingFeeder,n=model.walls[f.mount],profile=unitProfile(f.shape);
  let p,lower,upper;
  if(n){
@@ -12570,6 +12667,7 @@ function updateFeederDrops(dt){
  }
 }
 function tickCeilingFeeders(dt){
+ if(traceCall)traceCall('tickCeilingFeeders');
  if(story.scene!=='lab'||puzzle.active||openingProtected())return;
  updateFeederDrops(dt);
  const n=ceilingFeeders.length;if(!n)return;
@@ -12632,6 +12730,7 @@ function feederFloorImpacts(dt,solver){
 // Correct the residual of a rotating corner or a simultaneous stack impact
 // against the actual floor plane. Keep half a millimetre of contact for Cannon.
 function settleFeederFloorPenetration(){
+  if(traceCall)traceCall('settleFeederFloorPenetration');
  for(const g of feederDrops.keys()){
   const b=g.body;
   if(b.position.y>b.boundingRadius||b.type!==CANNON.Body.DYNAMIC||!b.collisionResponse||b.sleepState===CANNON.Body.SLEEPING)continue;
@@ -12671,6 +12770,7 @@ function beginShelfPlacement(hit){
  shelfPreview={placement:null,valid:false,snapped:false,reason:''};updateShelfPlacement(hit);captureMouse();announce('Repisa · apunta a una pared · clic o E para colocar · Esc para cancelar.');return true;
 }
 function updateShelfPlacement(hit){
+ if(traceCall)traceCall('updateShelfPlacement');
  if(!shelfPreview)return false;
  if(!hit){Object.assign(shelfPreview,{valid:false,reason:'Apunta a una pared cercana.'});return false;}
  const model=shelfModel(),width=model.bounds.max[0]-model.bounds.min[0],height=model.bounds.max[1]-model.bounds.min[1],p=add(hit.p,mul(hit.normal,.004));p.y=clamp(p.y-height/2,.03,room.height-height-.03);
@@ -13356,6 +13456,7 @@ function sensorCommand(r,action){
  return ok;
 }
 function tickContactSensors(dt){
+ if(traceCall)traceCall('tickContactSensors');
  if(storySuspended()||story.transition||certifiedAutomation()||!Number.isFinite(dt)||dt<=0)return;
  const live=new Set(),inputs=new Map();
  for(const g of groups)for(const part of g.parts){if(!part.mood.workshop||!QBitsWorkshop.hasSensor(part))continue;live.add(part.id);const hit={g,part,...partPose(g,part)},r=sensorTarget(part);
@@ -13525,6 +13626,7 @@ function cutterAutoPairs(dt){
   setCutterEnabled(hit.part.id,true,{automatic:true});
 }
 function tickCutters(dt){
+ if(traceCall)traceCall('tickCutters');
  if(!Number.isFinite(dt)||dt<=0||simulationSuspended())return;
  for(let i=cutterEffects.length-1;i>=0;i--)if((cutterEffects[i].left-=dt)<=0)cutterEffects.splice(i,1);
  for(const id of cutterPassParts){const hit=rotorPart(id);if(!hit){cutterPassParts.delete(id);continue;}
@@ -13677,6 +13779,7 @@ function automationObjective(c){
  return (g.delivery?'Entrega al RECEPTOR':'Giro continuo: '+g.seconds+' s')+' · carga '+g.load+' u · torque I\n'+Math.min(g.seconds,run.seconds).toFixed(1)+' / '+g.seconds+' s autónomos · '+run.joules.toFixed(2)+' / '+g.budget+' J · '+Math.abs(r.actualRpm||0).toFixed(0)+' rpm reales\n'+run.reason+' · Clic derecho: Rotación';
 }
 function tickAutomation(dt){
+ if(traceCall)traceCall('tickAutomation');
  const c=story.scene==='campaign'&&story.campaign,s=c?.automation;
  if(!s||story.mode!=='playing'||storySuspended()||story.transition||s.run.complete||dt<=0)return;
  const r=s.rotor,pair=rotorGroups(r),parts=pair.filter(Boolean).flatMap(g=>g.parts),valid=rotors.includes(r)&&pair.length===2&&pair.every(Boolean)&&parts.length===s.ids.length&&s.ids.every(id=>parts.some(p=>p.id===id&&p.weight===1));
@@ -13757,6 +13860,7 @@ function productionContactFriction(physicsWorld,dt){
  return limits;
 }
 function productionForces(dt){
+ if(traceCall)traceCall('productionForces');
  const s=story.scene==='campaign'&&story.campaign?.production;if(!s||!s.started||s.failed||s.complete||!productionDrive(s))return;s.forceJoules=0;
  const drive=s.rotor,speed=Math.min(.65,Math.abs(drive.actualRpm)/30*.26),on=productionGroups(s).filter(g=>{const b=bounds(g);return Math.abs(g.body.position.z-s.z)<.21&&b.min.y>s.surface-.025&&b.min.y<s.surface+.025&&g.body.position.x>-1.8&&g.body.position.x<1.65;});
  const limit=Math.min(3.2,drive.maxTorque/.045/Math.max(1,on.length));
@@ -13778,6 +13882,7 @@ function productionIntegrity(s){
 }
 function productionFail(s,reason){s.failed=true;s.reason=reason;s.autonomy=0;s.internal=true;configureRotor(s.rotor,{enabled:false});s.internal=false;updateCampaignObjective();}
 function tickProduction(dt){
+ if(traceCall)traceCall('tickProduction');
  const c=story.scene==='campaign'&&story.campaign,s=c?.production;
  if(!s||story.mode!=='playing'||storySuspended()||story.transition||!s.started||s.complete||dt<=0)return;
  if(s.failed){if(s.rotor.enabled){s.internal=true;configureRotor(s.rotor,{enabled:false});s.internal=false;}return;}
@@ -13913,6 +14018,7 @@ function reconfigurationOutputClear(parts){
  return parts.every(p=>!groups.some(g=>poses(g).some(other=>obbOverlap(p,other,.000001)))&&!cargos.some(c=>obbOverlap(p,cargoPose(c),.000001))&&!storyWorld.walls.some(w=>obbOverlap(p,{p:w.p,q:w.q||Q(),half:w.half},.000001)));
 }
 function tickReconfiguration(dt){
+ if(traceCall)traceCall('tickReconfiguration');
  const c=story.campaign,s=c?.reconfiguration;
  if(!s||!s.job||storySuspended()||story.transition||story.mode!=='playing'||!Number.isFinite(dt)||dt<=0)return;
  s.job.time=Math.min(s.job.duration,s.job.time+dt);
@@ -14096,6 +14202,7 @@ function drawProjectedShadow(points){
 }
 function drawSharpShadow(pose){drawProjectedShadow(unitProfile(pose).vertices.map(p=>add(pose.p,pose.q.vmult(p))));}
 function renderSettingsPreview(time){
+ if(traceCall)traceCall('renderSettingsPreview');
  const target=document.querySelector('#settings-preview-canvas'),ctx=target.getContext('2d');if(!ctx)return;
  const old={camera:[...camera],yaw,pitch,focal:heldFocus.focal,visuals};
  try{
@@ -14257,6 +14364,7 @@ function radialGlassFrame(time){
 // Diagnostic controls belong to the test bench; the render optimization also
 // applies in campaign. The observer never replaces the player's camera/rays.
 function beginVisibilityFrame(){
+ if(traceCall)traceCall('beginVisibilityFrame');
  syncVirtualConveyors();
  renderVisibility.active=true;renderVisibility.enabled=!!visibilityFrustum&&(cullingLab.benchmark?cullingLab.benchmark.enabled:visuals.culling!==false);renderVisibility.serial++;
  renderVisibility.groups=groups.length;renderVisibility.culled=renderVisibility.pieces=renderVisibility.hiddenPieces=renderVisibility.shadowGroups=0;
@@ -14339,6 +14447,7 @@ function updateCullingHud(force=false){
 for(const [id,action]of [['culling-toggle',toggleCulling],['culling-observer',()=>{const enabled=toggleCullingObserver();if(enabled){panel.hidden=true;captureMouse();}}],['culling-stats',toggleCullingStats],['culling-benchmark',startCullingBenchmark]])document.querySelector('#'+id).addEventListener('click',action);
 
 function renderScene(time=performance.now()){
+ if(traceCall)traceCall('renderScene');
   const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
   beginVisibilityFrame();renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
   if(measured&&!cullingLab.benchmark){cullingLab.gpu??=window.QBitsCulling.createGpuTimer(gl);cullingLab.gpu.poll();cullingLab.gpu.begin();}
@@ -14410,6 +14519,7 @@ function visualFrameDue(time,fps){
 }
 let panelNextRead=0,panelActiveStamp='';
 function liveMechanismPanel(time){
+ if(traceCall)traceCall('liveMechanismPanel');
  const pageHidden=tabletEl('page-mechanisms').hidden;
  if(panel.hidden||pageHidden&&tabletEl('tablet-transport').hidden){panelActiveStamp='';return;}
  if(time<panelNextRead)return;panelNextRead=time+200;
@@ -14452,6 +14562,8 @@ function liveMechanismPanel(time){
 }
 function frame(time=performance.now()) {
   if (!running) return;
+  if(diagnostics.visible&&!document.hidden)diagnostics.refresh(time);
+  if(traceCall)traceCall('frame');
   if(cullingLab.benchmark){advanceCullingBenchmark(time);requestAnimationFrame(frame);return;}
   const rawDt=previousTime===null?0:Math.max((time-previousTime)/1000,0);
   const dt=Number.isFinite(rawDt)?Math.min(rawDt,MAX_FRAME_DT):0;
@@ -14517,7 +14629,8 @@ function frame(time=performance.now()) {
   if(robotPoseDraft&&!frozen&&!document.hidden){accumulator=0;updateRobotPoseDraft(time);updateTarget();}
   else if (!document.hidden&&!frozen) {
     const simulationStart=cullingLab.stats?performance.now():0;
-    window.QBitsFootsteps?.update(camera,yaw,walkingAudioGroups(),dt);window.QBitsJoinAudio?.update(camera,yaw,dt);
+    if(window.QBitsFootsteps){if(traceCall)traceCall('QBitsFootsteps.update');window.QBitsFootsteps.update(camera,yaw,walkingAudioGroups(),dt);}
+    if(window.QBitsJoinAudio){if(traceCall)traceCall('QBitsJoinAudio.update');window.QBitsJoinAudio.update(camera,yaw,dt);}
     const simulatedDt=advanceSimulation(rawDt);
     updateDisassembly(dt);
     updateFamilies(dt);

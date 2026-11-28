@@ -1,0 +1,44 @@
+.game-monitor {
+  position: fixed;
+  z-index: 90;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 24px));
+  margin: 0;
+  padding: 10px 13px;
+  border: 1px solid #9baaa9;
+  border-radius: 5px;
+  background: rgba(245, 249, 247, .96);
+  color: #263532;
+  box-shadow: 0 3px 14px #0b17132b;
+  font: 12px/1.4 ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+  text-shadow: none;
+  contain: layout paint style;
+}
+.game-monitor[hidden], .game-monitor [hidden] { display: none; }
+.game-monitor header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid #71868166; }
+.game-monitor h2 { margin: 0; font: 600 14px/1.2 system-ui, sans-serif; letter-spacing: normal; color: inherit; }
+.game-monitor kbd { padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; font: inherit; font-size: 10px; }
+.game-monitor small { display: block; margin-top: 6px; font: inherit; font-size: 10px; }
+#matter-monitor { top: max(42px, 6vh); left: 14px; }
+#matter-monitor table { width: 100%; border-collapse: collapse; font: inherit; }
+#matter-monitor th, #matter-monitor td { padding: 0 0 1px; text-align: right; }
+#matter-monitor th:first-child { text-align: left; }
+#matter-monitor tbody th { font-weight: normal; }
+#matter-monitor tr[data-metric="total"] > * { font-weight: bold; }
+#matter-monitor .monitor-details { margin-top: 6px; border-top: 1px solid #71868166; padding-top: 5px; font-size: 11px; }
+#process-monitor { right: 14px; bottom: 14px; width: min(350px, calc(100vw - 24px)); color: #c4e4d1; background: rgba(15, 23, 23, .96); border-color: #48665a; }
+#process-page { margin-top: 5px; font-weight: bold; color: #e4f7eb; }
+#process-state, #process-period, #process-monitor small { color: #a6c7b6; font-size: 11px; }
+#process-monitor pre { font: inherit; margin: 4px 0 0; color: inherit; background: transparent; border: 0; padding: 0; }
+#process-monitor #process-events { padding-top: 5px; border-top: 1px solid #71868166; white-space: pre; overflow: hidden; font-size: 10px; }
+#process-monitor[data-history="true"] #process-events { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 680px), (max-height: 600px) {
+  .game-monitor { padding: 7px 9px; font-size: 10px; line-height: 1.25; }
+  .game-monitor h2 { font-size: 12px; }
+  #matter-monitor { left: 6px; top: 6px; width: min(265px, calc(100vw - 12px)); }
+  #process-monitor { right: 6px; bottom: 6px; width: min(290px, calc(100vw - 12px)); }
+  #matter-monitor .monitor-details, #process-state, #process-period, #process-monitor small { font-size: 10px; }
+}
