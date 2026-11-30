@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path');
 const createGame=require('./game-harness.cjs'),fixtures=require('./cpu-audit-fixtures.cjs');
 function lab(hz,reference=false){
   const src=fs.readFileSync(path.join(__dirname,'../assets/js/game.js'),'utf8'),at=src.lastIndexOf('})();');
-  const hook=(reference?'beginIdleMoodBatch=()=>{};':'')+'window.awakeIndex=awakeGroups;window.flushes=0;const normalFlush=flushIdleMoods;flushIdleMoods=function(){if(idleMoodBatch?.steps.length)window.flushes++;normalFlush();};';
+  const hook=(reference?'beginIdleMoodBatch=()=>{};':'')+'window.awakeIndex=awakeGroups;window.flushes=0;const normalFlush=flushIdleMoods;flushIdleMoods=function(keep){if(idleMoodBatch?.steps?.length)window.flushes++;if(keep)window.kept=(window.kept||0)+1;normalFlush(keep);};';
   const game=createGame({graphics:false,gameSource:src.slice(0,at)+hook+src.slice(at)}),{t,sandbox}=game;
   t.clearNarrativeScene();Object.assign(t.story,{ready:true,started:true,scene:'lab',mode:'playing',phase:'idle'});
   sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});
@@ -116,4 +116,24 @@ test('Cannon damps awake and sleeping velocities with each body’s current coef
     });
     assert.equal(bodies[1].sleepState,C.Body.SLEEPING);
   }
+});
+test('dense sleeping batches preserve mixed charges, mood transitions, and edits between frames',()=>{
+ const games=[lab(240),lab(240,true)];
+ for(const {t} of games){
+  for(let i=0;i<160;i++){
+   const g=t.addQubit([(i%16)*.2,.045,Math.floor(i/16)*.2]);g.body.sleep();
+   const m=g.parts[0].mood;
+   m.energy=i%5===3?.93:1;m.fullTime=i%7===0?5.99:1;
+   if(i%13===0){m.state='restless';m.restLeft=.04;}
+  }
+  for(const b of t.world.bodies){b.computeAABB();b.sleep();}
+ }
+ const compare=()=>assert.equal(fixtures(games[0].t).state(),fixtures(games[1].t).state());
+ for(let i=0;i<12;i++){for(const {t} of games)t.advanceSimulation(1/30);compare();}
+ assert(games[0].sandbox.kept>0,'a real slow logic tick retained a certified resting cohort');
+ for(const {t} of games){
+  const b=t.groups[47].body;b.wakeUp();b.velocity.x=.8;
+  t.groups[12].parts[0].mood.energy=.53;
+ }
+ for(let i=0;i<6;i++){for(const {t} of games)t.advanceSimulation(1/60);compare();}
 });

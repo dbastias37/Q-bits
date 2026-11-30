@@ -113,6 +113,11 @@ async function run() {
     await page.goto('http://qbits.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.stressReady,null,{timeout:45000}).catch(e=>{throw Error(e.message+' '+errors.join('\n'));});
     if(wasmAvailable && !blockWasm) await page.waitForFunction(()=>Boolean(window.QBitsContactModule),null,{timeout:10000});
+    // Complete the normal boot handoff. Hiding the opening canvas alone leaves
+    // its second WebGL animation running throughout the CPU measurement.
+    await page.keyboard.press('Backquote');
+    await page.waitForFunction(()=>document.getElementById('boot-screen').hidden);
+    await page.evaluate(()=>__testGame.setRunning(false));
     // Drain the boot RAF before starting an isolated production loop.
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const hz=Number(options.hz||240);
@@ -137,11 +142,12 @@ async function run() {
     if(blockWasm && (!blockedWasmRequests || data.contactWasmLoaded)) throw Error('Wasm download failure was not reproduced');
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
-    await page.keyboard.press('F2'); await page.keyboard.press('F3');
-    await page.waitForFunction(()=>!document.getElementById('matter-monitor').hidden && !document.getElementById('process-monitor').hidden);
+    const monitors=options.monitors!=='off';
+    if(monitors){await page.keyboard.press('F2'); await page.keyboard.press('F3');}
+    await page.waitForFunction(open=>document.getElementById('matter-monitor').hidden!==open && document.getElementById('process-monitor').hidden!==open,monitors);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Performance.enable',{timeDomain:'threadTicks'});
-    const ticks = async()=>(await cdp.send('Performance.getMetrics')).metrics.find(m=>m.name==='ThreadTime').value;
+    const ticks = async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
     async function phase(name, count) {
       const before=await ticks();
       const start=await page.evaluate(()=>__testGame.getTickState());
@@ -152,7 +158,9 @@ async function run() {
       const mayRetainCanvas=name==='idle'||name==='idle-warmup';
       if((!mayRetainCanvas&&!result.draws) || result.tick.physics===start.physics || result.activity.pieces!==2000) throw Error('Incomplete '+name);
       const intervals=quantiles(result.intervals);
-      const row={name,mainThreadMsPerFrame:(after-before)*1000/count,frameWorkMs:quantiles(result.work),
+      const row={name,mainThreadMsPerFrame:(after.ThreadTime-before.ThreadTime)*1000/count,
+        scriptCpuMsPerFrame:(after.ScriptDuration-before.ScriptDuration)*1000/count,
+        mainThreadMsPerSecond:(after.ThreadTime-before.ThreadTime)*1000/(after.Timestamp-before.Timestamp),frameWorkMs:quantiles(result.work),
         renderSubmitMs:quantiles(result.render),rafIntervalMs:intervals, rafHz:1000/intervals.mean,
         draws:result.draws, physicsSteps:result.tick.physics-start.physics,
         droppedSimulationSeconds:result.tick.droppedSeconds-start.droppedSeconds,
@@ -233,7 +241,7 @@ async function run() {
     if(errors.length) throw Error(errors.join('\n'));
     const report={browser:browser.version(),gameSha256:hash(game),
       runtimeSha256:Object.fromEntries(Object.entries(runtime).map(([file,bytes])=>[path.basename(file),hash(bytes)])),
-      viewport:[width,height],mode,blockedWasmRequests,idleWarmup,phaseFrames:count,...data,...stages};
+      viewport:[width,height],mode,monitors,blockedWasmRequests,idleWarmup,phaseFrames:count,...data,...stages};
     const json=JSON.stringify(report,null,2)+'\n';
     if(options.output) fs.writeFileSync(options.output,json); else process.stdout.write(json);
   } finally {await browser.close();}

@@ -904,6 +904,7 @@ const families=[],familyEffects=[],familyStoredParts=new Map();
 const FAMILY_HALF=.075,FAMILY_EFFECT_LIMIT=16;
 let familySerial=0,familyPlacement=null,familyActive=null,familyUi=null,familyShake=null,familyGroupingJob=null,familyLabelCursor=0;
 const groups=[],cargos=[],rotors=[];let rotorSerial=0;
+const liveGroups=new WeakSet();let partOwners=null;
 // SLEEPY bodies still integrate. Cannon 0.6.2 emits sleep on its timer,
  // but a direct Body.sleep() clears velocity without dispatching that event.
 const routedGroups=new Set(),linkedSensorParts=new Set();
@@ -937,24 +938,37 @@ function invalidateMechanicalIndex(){
 }
 function mechanicalTopologyIndex(){
  if(mechanicalTopology)return mechanicalTopology;
- const parts=new Map(),byPart=new Map(),byGroup=new Map(),byPair=new Map(),edges=new Map(groups.map(g=>[g,[]]));
- for(const g of groups)for(const part of g.parts)parts.set(part.id,{g,part});
+ const parts=mechanicalPartIndex(),byPart=new Map(),byGroup=new Map(),byPair=new Map(),edges=new Map();
+ const link=(a,b)=>{let list=edges.get(a);if(!list)edges.set(a,list=[]);list.push(b);};
  for(const rotor of rotors){
   for(const id of [rotor.aId,rotor.bId]){if(!byPart.has(id))byPart.set(id,rotor);const g=parts.get(id)?.g;if(g&&!byGroup.has(g))byGroup.set(g,rotor);}
   const key=rotor.aId+':'+rotor.bId;if(!byPair.has(key))byPair.set(key,rotor);
-  const a=parts.get(rotor.aId)?.g,b=parts.get(rotor.bId)?.g;if(a&&b){edges.get(a).push(b);edges.get(b).push(a);}
+  const a=parts.get(rotor.aId)?.g,b=parts.get(rotor.bId)?.g;if(a&&b){link(a,b);link(b,a);}
  }
- return mechanicalTopology={parts,byPart,byGroup,byPair,edges,components:new Map()};
+ return mechanicalTopology={parts,byPart,byGroup,byPair,edges,components:new Map(),linkedIndexed:false};
 }
-function mechanicalPartIndex(){return mechanicalTopologyIndex().parts;}
+// Rotor edits change the graph but never change ownership of the material.
+function mechanicalPartIndex(){
+ if(!partOwners){
+  partOwners=new Map();
+  for(const g of groups)for(const part of g.parts)partOwners.set(part.id,{g,part});
+ }
+ return partOwners;
+}
 // Shared membership is read-only. Public traversal queries still return their
 // own seed-first arrays, preserving the order of physics and energy sums.
 function mechanicalComponentGroups(group){
- const topology=mechanicalTopologyIndex();if(!topology.edges.has(group))return null;
+ const topology=mechanicalTopologyIndex();if(!liveGroups.has(group))return null;
  const components=topology.components;
- if(!components.size)for(const seed of groups)if(!components.has(seed)){
+ if(!topology.edges.has(group)){
+  if(!components.has(group))components.set(group,[group]);
+  return components.get(group);
+ }
+ if(!topology.linkedIndexed){topology.linkedIndexed=true;
+  for(const seed of groups)if(topology.edges.has(seed)&&!components.has(seed)){
   const component=[seed],seen=new Set(component);for(let i=0;i<component.length;i++)for(const next of topology.edges.get(component[i]))if(!seen.has(next)){seen.add(next);component.push(next);}
   for(const g of component)components.set(g,component);
+  }
  }
  return components.get(group);
 }
@@ -1354,14 +1368,31 @@ function installCannonGeometryCompatibility(){
  };
  // A convex's first transformed vertex contributes to both extrema. Its
  // vertex ordering must never change which physical points the AABB encloses.
- const minimum=Math.min,maximum=Math.max;
+ const minimum=Math.min,maximum=Math.max,abs=Math.abs;
  CANNON.ConvexPolyhedron.prototype.calculateWorldAABB=function(position,quaternion,min,max){
-  min.set(Infinity,Infinity,Infinity);max.set(-Infinity,-Infinity,-Infinity);
+  let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
   for(const vertex of this.vertices){
-   quaternion.vmult(vertex,point);point.vadd(position,point);
-   min.x=minimum(min.x,point.x);min.y=minimum(min.y,point.y);min.z=minimum(min.z,point.z);
-   max.x=maximum(max.x,point.x);max.y=maximum(max.y,point.y);max.z=maximum(max.z,point.z);
+   quaternion.vmult(vertex,point);
+   x0=minimum(x0,point.x);y0=minimum(y0,point.y);z0=minimum(z0,point.z);
+   x1=maximum(x1,point.x);y1=maximum(y1,point.y);z1=maximum(z1,point.z);
   }
+  min.set(position.x+x0,position.y+y0,position.z+z0);
+  max.set(position.x+x1,position.y+y1,position.z+z1);
+ };
+ // Opposite box vertices rotate to exact opposites. Four corners give the
+ // same axis extrema as Cannon's eight, and translation leaves them intact.
+ CANNON.Box.prototype.calculateWorldAABB=function(p,q,min,max){
+  const h=this.halfExtents,c=this.qbitsBoxBounds??={};
+  if(c.x!==q.x||c.y!==q.y||c.z!==q.z||c.w!==q.w||c.hx!==h.x||c.hy!==h.y||c.hz!==h.z){
+   let ex=0,ey=0,ez=0;
+   for(let i=0;i<4;i++){
+    point.set(h.x,i&1?-h.y:h.y,i&2?-h.z:h.z);q.vmult(point,point);
+    ex=maximum(ex,abs(point.x));ey=maximum(ey,abs(point.y));ez=maximum(ez,abs(point.z));
+   }
+   c.x=q.x;c.y=q.y;c.z=q.z;c.w=q.w;c.hx=h.x;c.hy=h.y;c.hz=h.z;
+   c.ex=ex;c.ey=ey;c.ez=ez;
+  }
+  min.set(p.x-c.ex,p.y-c.ey,p.z-c.ez);max.set(p.x+c.ex,p.y+c.ey,p.z+c.ez);
  };
  // Match Narrowphase.getContacts: world q = body q * local shape q;
  // a local shape offset belongs to the body frame, not the rotated shape.
@@ -1369,8 +1400,9 @@ function installCannonGeometryCompatibility(){
   for(let i=0;i<this.shapes.length;i++){
    this.quaternion.mult(this.shapeOrientations[i],orientation);
    this.quaternion.vmult(this.shapeOffsets[i],offset);offset.vadd(this.position,offset);
-   this.shapes[i].calculateWorldAABB(offset,orientation,shapeAABB.lowerBound,shapeAABB.upperBound);
-   if(i===0)this.aabb.copy(shapeAABB);else this.aabb.extend(shapeAABB);
+   const box=i===0?this.aabb:shapeAABB;
+   this.shapes[i].calculateWorldAABB(offset,orientation,box.lowerBound,box.upperBound);
+   if(i!==0)this.aabb.extend(box);
   }
   this.aabbNeedsUpdate=false;
  };
@@ -1572,7 +1604,7 @@ world.broadphase=new CANNON.SAPBroadphase(world);
 world.broadphase.useBoundingBoxes=true;
 installSapPassivePairFilter(world);
 installCompoundNarrowphase(world);
-// Keep Cannon's arrays, get(), index formula and current/previous swap intact.
+// Preserve Cannon's public backing array, index formula and current/previous swap.
 // Only these two world-owned instances track writes; the native prototype is
 // still available as an oracle. Install before adding any bodies.
 function installTrackedCollisionMatrices(physicsWorld){
@@ -1621,7 +1653,67 @@ function installTrackedCollisionMatrices(physicsWorld){
    // stale indices are bounded by this interval's writes and filtered above.
    if(this.matrix.length<32768){dirty.clear();fullReset=true;}
   };
+  deferCollisionMatrixStorage(matrix);
  }
+}
+// Between resets Cannon needs the previous contacts and the boundary between
+// initialized zeroes and fresh holes. Keep just those values until a caller
+// asks for the public backing array. Once exposed it stays live and uses the
+// ordinary tracked-array implementation, including direct edits by callers.
+function deferCollisionMatrixStorage(matrix){
+ const backing=matrix.matrix,trackedGet=matrix.get,trackedSet=matrix.set;
+ const trackedReset=matrix.reset,trackedResize=matrix.setNumObjects;
+ if(backing.length||Object.keys(backing).length)return;
+ // Each byte is an implicit slot (0), an explicit zero (1), or a contact (2).
+ // Rows are sparse in a large room. Reuse their pages and clear touched slots.
+ const pages=[],touched=[];
+ let length=0,initialized=0;
+ function expose(){
+  Object.defineProperty(matrix,'matrix',{value:backing,writable:true,configurable:true,enumerable:true});
+  matrix.get=trackedGet;matrix.set=trackedSet;matrix.reset=trackedReset;matrix.setNumObjects=trackedResize;
+  backing.length=length;
+  backing.fill(0,0,initialized);
+  for(const index of touched){
+   const tag=pages[index>>>10]?.[index&1023];
+   if(tag)backing[index]=tag-1;
+  }
+  pages.length=touched.length=0;
+  return backing;
+ }
+ Object.defineProperty(matrix,'matrix',{configurable:true,enumerable:true,get:expose,
+  set(value){expose();matrix.matrix=value;}});
+ const indexOf=(a,b)=>a>b?(a*(a+1)>>1)+b-1:(b*(b+1)>>1)+a-1;
+ matrix.get=function(a,b){
+  const index=indexOf(a.index,b.index);
+  if(index<0||index>=length||!Number.isInteger(index))return undefined;
+  const tag=pages[index>>>10]?.[index&1023];
+  return tag?tag-1:index<initialized?0:undefined;
+ };
+ matrix.set=function(a,b,value){
+  const index=indexOf(a.index,b.index);
+  if(!Number.isInteger(index)||index<0||index>=4294967295){expose();return trackedSet.call(this,a,b,value);}
+  if(index>=length)length=index+1;
+  const page=pages[index>>>10]??=new Uint8Array(1024),slot=index&1023;
+  if(!page[slot])touched.push(index);
+  page[slot]=value?2:1;
+ };
+ matrix.reset=function(){
+  for(const index of touched){
+   const page=pages[index>>>10];
+   if(page)page[index&1023]=0;
+  }
+  touched.length=0;initialized=length;
+ };
+ matrix.setNumObjects=function(count){
+  const size=count*(count-1)>>1;
+  if(size<0){expose();return trackedResize.call(this,count);}
+  if(size<length){
+   if(initialized>size)initialized=size;
+   if(size&1023)pages[size>>>10]?.fill(0,size&1023);
+   pages.length=Math.min(pages.length,Math.ceil(size/1024));
+  }
+  length=size;
+ };
 }
 // Cannon 0.6.2 checks sleep/type before its spatial break. Two passive bodies
 // therefore keep its inner loop running even though they can never add a pair.
@@ -1870,7 +1962,7 @@ function installDenseContactSolver(solver){
   for(let i=0;i<count;i++){
    const eq=equations[i];
    if(!stockRows.has(eq.constructor)||eq.computeB!==eq.constructor.prototype.computeB||
-      eq.computeC!==equationPrototype.computeC||eq.computeGWlambda!==equationPrototype.computeGWlambda||
+      eq.computeC!==equationPrototype.computeC||eq.computeGiMGt!==equationPrototype.computeGiMGt||eq.computeGWlambda!==equationPrototype.computeGWlambda||
       bodies[eq.bi.index]!==eq.bi||bodies[eq.bj.index]!==eq.bj)return nativeSolve.call(this,dt,physicsWorld);
    if(eq.addToWlambda!==equationPrototype.addToWlambda){
     const meter=motorImpulseObservers.get(eq);
@@ -1890,9 +1982,16 @@ function installDenseContactSolver(solver){
   for(let i=0;i<count;i++){
    const eq=equations[i],at=i*rowSize;
    // computeB populates the Jacobians. Keep the native evaluation order.
-   r[at+rhs]=eq.computeB(dt);r[at+inverseC]=1/eq.computeC();r[at+accumulated]=0;
+   r[at+rhs]=eq.computeB(dt);r[at+accumulated]=0;
    writeAxis(r,at,eq.jacobianElementA,eq.bi);writeAxis(r,at+sideB,eq.jacobianElementB,eq.bj);
    r[at+massA]=eq.bi.invMassSolve;r[at+massB]=eq.bj.invMassSolve;
+   // Both inertia/Jacobian products already exist in the row. Accumulate
+   // the diagonal in the same order as Cannon's stock computeGiMGt().
+   let diagonal=r[at+massA]+r[at+massB];
+   diagonal+=r[at+6]*r[at+3]+r[at+7]*r[at+4]+r[at+8]*r[at+5];
+   const b=at+sideB;
+   diagonal+=r[b+6]*r[b+3]+r[b+7]*r[b+4]+r[b+8]*r[b+5];
+   r[at+inverseC]=1/(diagonal+eq.eps);
    r[at+epsilon]=eq.eps;r[at+minimum]=eq.minForce;r[at+maximum]=eq.maxForce;
    r[at+bodyA]=eq.bi.index*bodySize;r[at+bodyB]=eq.bj.index*bodySize;
   }
@@ -2030,7 +2129,7 @@ function addRigidCollisionShapes(body,parts,retiredShapes=null){
  body.updateBoundingRadius();body.aabbNeedsUpdate=true;return owners;
 }
 function groupAngularDamping(count){return count>1?Math.max(settings.damping,Math.min(.65,.24+Math.log2(count)*.065)):settings.damping;}
-function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null) {
+function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null,ownedMoods=false) {
  if(traceCall)traceCall('makeGroup');
  invalidateMechanicalIndex();
  serial=Math.max(serial,...parts.map(p=>p.id));
@@ -2039,10 +2138,10 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null)
  const inv=reference.inverse(),body=new CANNON.Body({mass:weight*.25,allowSleep:true,sleepSpeedLimit:.025,sleepTimeLimit:.6});
  body.collisionFilterMask=-1;body.position.copy(center);body.quaternion.copy(reference);body.velocity.copy(velocity);body.angularVelocity.copy(spin);
  body.linearDamping=.03;body.angularDamping=groupAngularDamping(parts.length);
- const local=parts.map(p=>{const shape=unitShape(p),mood=newMood(p.id,p.mood);if(!p.mood&&shape!=='cube')mood.name=(shape==='coupler'?'Enganche ':'T-bit ')+p.id;return {id:p.id,weight:p.weight,shape,offset:inv.vmult(sub(p.p,center)),q:inv.mult(p.q),mood};});
+ const local=parts.map(p=>{const shape=unitShape(p),mood=ownedMoods?p.mood:newMood(p.id,p.mood);if(!p.mood&&shape!=='cube')mood.name=(shape==='coupler'?'Enganche ':'T-bit ')+p.id;return {id:p.id,weight:p.weight,shape,offset:inv.vmult(sub(p.p,center)),q:inv.mult(p.q),mood};});
  const partShapes=addRigidCollisionShapes(body,local,retiredShapes),materialShapeCount=body.shapes.length;
  body.updateMassProperties();world.addBody(body);
- const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
+ const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);liveGroups.add(g);partOwners=null;invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
 function removeGroup(g,controllersStopped=false,retiringBatch=false){
@@ -2051,7 +2150,7 @@ function removeGroup(g,controllersStopped=false,retiringBatch=false){
  feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);if(retiringBatch!==true)materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g,controllersStopped);invalidateMechanicalIndex();resetBatteryLiquids(g.body);if(retiringBatch!==true)invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
  g.body.removeEventListener('wakeup',groupWoke);g.body.removeEventListener('sleep',groupSlept);delete g.body.sleep;
  awakeGroups.delete(g);mechanicalWakes.delete(g);floorSettleGroups.delete(g);
- if(retiringBatch!==true){const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);multiSelection=multiSelection.filter(item=>item!==g);}
+ if(retiringBatch!==true){const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);liveGroups.delete(g);partOwners=null;multiSelection=multiSelection.filter(item=>item!==g);}
  invalidateMechanicalIndex();if(selected?.g===g)selected=null;}
 function corners(pose){if(isTBit(pose))return unitProfile(pose).vertices.map(v=>add(pose.p,pose.q.vmult(v)));const out=[],half=pose.half||V(HALF,HALF,HALF);for(const x of [-half.x,half.x])for(const y of [-half.y,half.y])for(const z of [-half.z,half.z])out.push(add(pose.p,pose.q.vmult(V(x,y,z))));return out;}
 // Rigid geometry is immutable between makeGroup/removeGroup. A translation
@@ -2196,7 +2295,7 @@ function convexUnitOverlap(a,b,epsilon=.0005){
 // Completed skins are physical surfaces, not extra inventory pieces. Include
 // them in manual placement/sweep checks without changing saved material poses.
 function conveyorGroupSurfaces(g,pos=g.body.position,quat=g.body.quaternion,includeVirtual=true){
- const result=[];if(!conveyors.length)return result;const topology=mechanicalTopologyIndex(),live=topology.edges.has(g);
+ const result=[];if(!conveyors.length)return result;const topology=mechanicalTopologyIndex(),live=liveGroups.has(g);
  // Ownership changes invalidate this index. Keep hypothetical placement probes
  // local, but do not scan a large live chassis once for every conveyor section.
  for(const conveyor of conveyors){const hit=live?topology.parts.get(conveyor.baseId):null,base=live?(hit?.g===g?hit.part:null):g.parts.find(part=>part.id===conveyor.baseId);if(!base)continue;
@@ -2359,7 +2458,19 @@ function creationPosesClear(poses,plan=false,exclude={}){
  const boxes=poses.map(collisionPoseBounds),extent={min:V(Infinity,Infinity,Infinity),max:V(-Infinity,-Infinity,-Infinity)};for(const box of boxes)for(const k of ['x','y','z']){extent.min[k]=Math.min(extent.min[k],box.min[k]);extent.max[k]=Math.max(extent.max[k],box.max[k]);}
  if(plan)return blueprintSiteClear({...extent,...alphaBox(mul(add(extent.min,extent.max),.5),mul(sub(extent.max,extent.min),.5))});
  const matter=poses.map((pose,i)=>({...boxes[i],pose}));
- if(groups.some(g=>!excludedGroups?.has(g)&&boundsOverlap(extent,physicalGroupBounds(g))&&collisionEntriesOverlap(matter,physicalCollisionParts(g),exclude.tolerance??.0005)))return false;
+ for(const g of groups){
+  if(excludedGroups?.has(g))continue;
+  if(!conveyors.length&&!g.virtualConveyor&&g.parts.length===1){
+   // The local material collider includes its offset and covers the one part.
+   // Skip allocating translated bounds for distant loose pieces.
+   const body=g.body,p=body.position,q=body.quaternion;
+   const r=body.boundingRadius*(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w)+1e-7;
+   if(p.x+r<extent.min.x||p.x-r>extent.max.x||p.y+r<extent.min.y||p.y-r>extent.max.y||
+      p.z+r<extent.min.z||p.z-r>extent.max.z)continue;
+  }
+  if(boundsOverlap(extent,physicalGroupBounds(g))&&
+     collisionEntriesOverlap(matter,physicalCollisionParts(g),exclude.tolerance??.0005))return false;
+ }
  const obstacles=cargos.map(cargoPose).concat(storyWorld.walls.map(w=>({p:w.p,q:w.q||Q(),half:w.half})),alphaObstacles(),families.filter(f=>!exclude.families?.includes(f)).map(f=>familyPose(f)),puzzleObstacleBounds().map(w=>({p:w.p,q:w.q||Q(),half:w.half})));
  const entries=obstacles.map(collisionEntry).filter(box=>boundsOverlap(extent,box));
  return poses.every(pose=>{const box=collisionPoseBounds(pose);return box.min.y>=-.001&&box.max.y<=room.height&&inRoomFootprint(box,.001)&&!entries.some(other=>boundsOverlap(box,other)&&obbOverlap(pose,other.pose,exclude.tolerance??.0005));});
@@ -2734,8 +2845,8 @@ function localRayParts(g,localOrigin,localDirection,max){
  // BVH traversal order must not change the winner when two surfaces tie.
  candidates.sort((a,b)=>a.index-b.index);return candidates.map(entry=>entry.part);
 }
-// This scope exists only during one synchronous target/UI update. Its nearest
-// result also answers shorter rays, but never leaks to a later pose or frame.
+// Direct input queries always use live geometry. The HUD may reuse its two
+// latest rays after all room and piece poses have been checked for this frame.
 let targetAimCache=null;
 function aimQubit(max=2.7,dir=direction()){
  const origin=V(...camera),cached=targetAimCache?.find(c=>c.x===origin.x&&c.y===origin.y&&c.z===origin.z&&c.dx===dir.x&&c.dy===dir.y&&c.dz===dir.z&&c.max>=max);
@@ -3504,7 +3615,9 @@ function releaseAssemblyFragments(members,picked=null,lift=0){
    const offset=sub(part.p,center),outward=offset.norm()>1e-6?mul(offset,.06/offset.norm()):V();
    const motion=bounded(add(add(velocity,spin.cross(offset)),outward),.45);
    part.p.y+=lift;
-   const fragment=makeGroup([part],part.q,motion,spin,shapes);if(part.id===picked)pickedGroup=fragment;
+   // worldParts already copied each mood before the assembly was retired.
+   part.mood.name=normalizeMoodName(part.mood.name);
+   const fragment=makeGroup([part],part.q,motion,spin,shapes,true);if(part.id===picked)pickedGroup=fragment;
   }
  });
  return pickedGroup;
@@ -3688,7 +3801,8 @@ function retireAssemblyGroups(members){
   if(joints.length)cleanRotorSets();
   for(const g of members)removeGroup(g,true,true);
   let kept=0;for(const g of groups)if(!selectedSet.has(g))groups[kept++]=g;
-  groups.length=kept;multiSelection=multiSelection.filter(g=>!selectedSet.has(g));invalidateMechanicalIndex();
+  groups.length=kept;for(const g of selectedSet)liveGroups.delete(g);partOwners=null;
+  multiSelection=multiSelection.filter(g=>!selectedSet.has(g));invalidateMechanicalIndex();
   pruneConveyors(selectedSet);pruneRobotArms();
  }finally{
   world.removeBody=nativeRemove;const actual=world.bodies.filter(b=>removed.has(b));let write=0;
@@ -3706,9 +3820,9 @@ function familyEffect(from,to,shape='cube',color='#7aa7b1'){
 function* prepareFamilyGrouping(input,options={}){
  if(!familyEnabled())return familyNotice('Las familias están disponibles en el banco y en los niveles de construcción.');
  if(held?.family||familyPlacement||disassemblyJobs.length)return familyNotice('Suelta la familia o termina la colocación o el desarme en curso.');
- const topology=mechanicalTopologyIndex(),live=topology.edges,seen=new Set(),components=[];let processed=0;
+ const topology=mechanicalTopologyIndex(),seen=new Set(),components=[];let processed=0;
  for(const g of input||[]){
-  if(!live.has(g))return familyNotice('La selección cambió. Vuelve a elegir las piezas.');
+  if(!liveGroups.has(g))return familyNotice('La selección cambió. Vuelve a elegir las piezas.');
   if(seen.has(g))continue;
   const component=rotorConnectedGroups([g]);component.forEach(v=>seen.add(v));components.push(component);
   if(++processed%32===0)yield;
@@ -6242,7 +6356,7 @@ function rotorForPart(id){return mechanicalTopologyIndex().byPart.get(id)||null;
 function rotorGroups(rotor){const parts=mechanicalPartIndex();return [parts.get(rotor.aId)?.g||null,parts.get(rotor.bId)?.g||null];}
 function rotorForGroup(g){return mechanicalTopologyIndex().byGroup.get(g)||null;}
 function rotorConnectedGroups(initial){
- const topology=mechanicalTopologyIndex(),seeds=[...new Set(initial.filter(g=>topology.edges.has(g)))];
+ const topology=mechanicalTopologyIndex(),seeds=[...new Set(initial.filter(g=>liveGroups.has(g)))];
  // Preserve the existing physics traversal order, including energy allocation.
  if(mechanicalStepCache){
   // Power queries can pass every member of an already connected network.
@@ -6257,7 +6371,7 @@ function rotorConnectedGroups(initial){
  }
  // UI/construction queries retain seed-first breadth-first ordering.
  const result=seeds.slice(),seen=new Set(result);
- for(let i=0;i<result.length;i++)for(const next of topology.edges.get(result[i]))if(!seen.has(next)){seen.add(next);result.push(next);}
+ for(let i=0;i<result.length;i++)for(const next of topology.edges.get(result[i])||[])if(!seen.has(next)){seen.add(next);result.push(next);}
  return result;
 }
 // Control sets reference hinges, not rigid bodies: several selected axles may
@@ -6544,8 +6658,10 @@ function checkMovedSupports(){
 }
 function wakeMechanicalRest(){
  if(traceCall)traceCall('wakeMechanicalRest');
- if(sleepingLoads.size)checkMovedSupports();
- checkLooseSleep();
+ if(!idleMoodBatch?.passiveWorld){
+  if(sleepingLoads.size)checkMovedSupports();
+  checkLooseSleep();
+ }
  if(!mechanicalRestRecords.size)return;
  const floorStamp=restFloorStamp();
  for(const [key,record] of mechanicalRestRecords){
@@ -6857,11 +6973,21 @@ function installSleepingWorldStep(){
      world.solver!==solver||solver.solve!==solve||solver.equations.length||
      world.broadphase!==broadphase||broadphase.collisionPairs!==pairs||
      world.narrowphase!==narrowphase||narrowphase.getContacts!==getContacts)return fullStep(dt);
-  for(const b of world.bodies){
-   if(b.sleepState!==sleeping||b.aabbNeedsUpdate||b._wakeUpAfterNarrowphase||
-      b.preStep||b.postStep||b.force.x||b.force.y||b.force.z||b.torque.x||b.torque.y||b.torque.z||
-      b.velocity.x||b.velocity.y||b.velocity.z||b.angularVelocity.x||b.angularVelocity.y||b.angularVelocity.z)
-    return fullStep(dt);
+  // Input starts a fresh batch. Wakes and topology edits invalidate it.
+  // If every piece is an idle single and the only other bodies are room
+  // surfaces, no game system can move a support between its passive steps.
+  const batch=idleMoodBatch;
+  if(!batch?.passiveWorld){
+   for(const b of world.bodies){
+    if(b.sleepState!==sleeping||b.aabbNeedsUpdate||b._wakeUpAfterNarrowphase||
+       b.preStep||b.postStep||b.force.x||b.force.y||b.force.z||b.torque.x||b.torque.y||b.torque.z||
+       b.velocity.x||b.velocity.y||b.velocity.z||b.angularVelocity.x||b.angularVelocity.y||b.angularVelocity.z)
+     return fullStep(dt);
+   }
+   if(batch?.plainSingles&&quietLab()&&
+      world.bodies.length===groups.length+roomWalls.size+1+storyWorld.walls.length&&!mechanicalWakes.size&&
+      !mechanicalRestRecords.size&&!floorSettleGroups.size&&!linkedSensorParts.size)
+    batch.passiveWorld=true;
   }
   this.dt=dt;
   // The SAP order survives passive substeps. A changed axis, a topology
@@ -8038,7 +8164,7 @@ function externallyPoweredInternalIds(){
  }
  // An adapted cube has its own internal reserve even when there are no rotors.
  // An active external supply neither drains nor passively refills that reserve.
- for(const g of groups){
+ for(const g of idleMoodBatch?.other||groups){
   if(!g.parts.some(part=>part.mood.gripper||part.mood.cutter)||!externalBatteryCells(g).length)continue;
   for(const part of g.parts)if(part.mood.gripper||part.mood.cutter)ids.add(part.id);
  }
@@ -8165,7 +8291,7 @@ function externalBatteryPackComponents(g){
 function rechargeExternalBatteries(dt){
  if(!Number.isFinite(dt)||dt<=0||idleMoodBatch&&!idleMoodBatch.other.length)return;
  const heldGroups=new Set((held?.items||(held?[held]:[])).map(item=>item.g));
- for(const g of groups){
+ for(const g of idleMoodBatch?.other||groups){
   const geometry=externalBatteryGeometry(g);if(!geometry.cells.some(part=>part.mood.energy<1)||powerGroupCabled(g)||heldGroups.has(g)||g.route||g.haulJob||g.pendingMoodOrder||g.blueprintJob||g.body.velocity.norm()>.025||g.body.angularVelocity.norm()>.05)continue;
   const component=externalBatteryComponent([g]);if([...flightStates.values()].some(f=>f.enabled&&f.component?.some(member=>component.includes(member))))continue;if(rotors.some(r=>r.enabled&&rotorGroups(r).some(member=>component.includes(member)))||component.some(member=>heldGroups.has(member)||member.route||member.haulJob||member.pendingMoodOrder||member.blueprintJob||member.body.velocity.norm()>.025||member.body.angularVelocity.norm()>.05))continue;
   for(const pack of geometry.components||(geometry.components=buildExternalBatteryComponents(geometry.cells))){
@@ -8269,7 +8395,10 @@ function simulationSuspended(){
 function stepLogic(dt){
  if(!Number.isFinite(dt)||dt<=0||simulationSuspended())return;
  if(traceCall)traceCall('stepLogic');
- if(idleMoodBatch)flushIdleMoods();
+ // The plain resting lab has no feeder or campaign reconfiguration. Its
+ // dialogue director reads the updated values. Keep the validated cohort for
+ // the remaining synchronous steps, until a wake or edit invalidates it.
+ if(idleMoodBatch)flushIdleMoods(idleMoodBatch.passiveWorld===true);
  tickStats.logic++;
  if(ceilingFeeders.length||feederDrops.size)tickCeilingFeeders(dt);
  tickReconfiguration(dt);
@@ -8484,11 +8613,13 @@ function handleKey(event){
  if(event.code==='KeyX'&&(event.altKey||altDown())){event.preventDefault();openDetachMenu(aimQubit()||selected);}
  if(event.code==='Delete'||event.code==='Backspace'){event.preventDefault();if(livePartSelection()){openPartSelectionMenu();return;}const c=aimCargo(4);if(c)deleteCargo(c.cargo);else deleteQubit(held||aimQubit()||selected);}
 }
-function updateTarget(){
+function setHudHidden(node,hidden){if(node.hidden!==hidden)node.hidden=hidden;}
+function setHudText(node,text){if(node.textContent!==text)node.textContent=text;}
+function updateTarget(quietGeometry=null){
  if(traceCall)traceCall('updateTarget');
  targetLabel.classList.toggle('face-build-hint',faceBuildActive(creationPreview));
  if(sceneAuthoringActive&&sceneAuthoringMarkerDraft){const hit=sceneAuthoringMarkerPoint();crosshair.classList.toggle('ready',!!hit);targetLabel.textContent=hit?'Marca '+sceneAuthoringMarkerDraft.label+' · clic: colocar · clic derecho/Esc: cancelar':'Apunta a una superficie para colocar la marca';return;}
- const previousAimCache=targetAimCache;targetAimCache=[];
+ const previousAimCache=targetAimCache;targetAimCache=quietGeometry?.aim?.slice()||[];
  try{
  if(robotPoseDraft){
   const draft=robotPoseDraft,valid=!!draft.solution?.pose;
@@ -8518,7 +8649,7 @@ function updateTarget(){
  else if(selectedRotors().length)targetLabel.textContent=(activeRotorSet()?.name||'Selección de rotores')+' · '+selectedRotors().length+' · Ctrl + clic: añadir / quitar · clic derecho o P: controles';
  else if(aimWorkshop()){targetLabel.textContent=hit?'Clic derecho · propiedades de la pieza | E · mesa de trabajo':'E · mesa de trabajo | clic derecho · retirar';crosshair.classList.add('ready');}
  else if(selectedTeam().length)targetLabel.textContent=(story.scene==='lab'?'Mantén '+inputLabel('primary')+' · mover selección':inputLabel('primary')+' · tomar selección')+' | '+inputLabel('clear')+' · deseleccionar';
- else if(hit)targetLabel.textContent=totalWeight(hit.g)>settings.maxCarry?'Supera la capacidad de '+formatWeight(settings.maxCarry)+' u':'Clic · tomar | clic derecho · seleccionar';else targetLabel.textContent=aimCargo(4)?'Clic derecho · órdenes del cuerpo':wallAim()?'Clic derecho · organización de pared':'';
+ else if(hit)targetLabel.textContent=totalWeight(hit.g)>settings.maxCarry?'Supera la capacidad de '+formatWeight(settings.maxCarry)+' u':'Clic · tomar | clic derecho · seleccionar';else setHudText(targetLabel,aimCargo(4)?'Clic derecho · órdenes del cuerpo':wallAim()?'Clic derecho · organización de pared':'');
  if(!held&&!pendingUnitCreation&&!marquee&&story.scene==='lab'&&!puzzle.active){const text=powerTargetText();if(text)targetLabel.textContent=text;}
  if(!held&&!creationPreview&&!shelfPreview&&!marquee&&partSelection){
   targetLabel.textContent=markedPartCount(partSelection)+' · '+inputLabel('secondary')+' · separar o eliminar';
@@ -8527,8 +8658,11 @@ function updateTarget(){
  }
  if(pendingCargo)targetLabel.textContent='Clic derecho en el suelo · destino de la carga';
  const pieces=multiSelection.reduce((n,g)=>n+g.parts.length,0),weight=multiSelection.reduce((n,g)=>n+totalWeight(g),0);
- document.querySelector('#selection').textContent=partSelection?markedPartCount(partSelection):multiSelection.length>1?pieces+' seleccionados · '+formatWeight(weight)+' u':'';
- }finally{targetAimCache=previousAimCache;}
+ setHudText(document.querySelector('#selection'),partSelection?markedPartCount(partSelection):multiSelection.length>1?pieces+' seleccionados · '+formatWeight(weight)+' u':'');
+ }finally{
+  if(quietGeometry)quietGeometry.aim=targetAimCache.slice(-2);
+  targetAimCache=previousAimCache;
+ }
 }
 
 // Shared meshes. The cube's opacity stays at 100%; guides are separate passes.
@@ -9410,8 +9544,8 @@ function updateCallout(){
  if(length<d1){const f=length/d1;path+=' L '+(anchor.x+(elbow.x-anchor.x)*f)+' '+(anchor.y+(elbow.y-anchor.y)*f);}
  else path+=' L '+elbow.x+' '+elbow.y+' L '+(elbow.x+(end.x-elbow.x)*clamp((length-d1)/Math.max(.001,d2),0,1))+' '+y;
  calloutPath.setAttribute('d',path);calloutText.style.left=textX+'px';calloutText.style.top=(y-7)+'px';calloutText.style.opacity=String(clamp((progress-.8)/.2,0,1));
- document.querySelector('#callout-count').textContent=g.parts.length+' '+groupUnitLabel(g);
- document.querySelector('#callout-weight').textContent='Peso '+formatWeight(totalWeight(g))+' u';callout.style.opacity='1';
+ setHudText(document.querySelector('#callout-count'),g.parts.length+' '+groupUnitLabel(g));
+ setHudText(document.querySelector('#callout-weight'),'Peso '+formatWeight(totalWeight(g))+' u');callout.style.opacity='1';
 }
 // Stronger outer edges for regular blocks; never draw a box around an L-shape.
 const edgeData=[];
@@ -10639,7 +10773,7 @@ function inspectionNearPin(){
  for(const cargo of cargos)if(cargo.pin){const d=cargo.pin.point.distanceTo(point);if(d<best){best=d;found={cargo};}}return found;
 }
 function updateInspection(){
- const el=document.querySelector('#route-readout');if(!routeInspection){el.hidden=true;return;}
+ const el=document.querySelector('#route-readout');if(!routeInspection){setHudHidden(el,true);return;}
  if(routeInspection.g&&!groups.includes(routeInspection.g)||routeInspection.cargo&&!cargos.includes(routeInspection.cargo)){routeInspection=null;el.hidden=true;return;}
  const info=routeInspection.g?groupRouteMetrics(routeInspection.g):cargoRouteMetrics(routeInspection.cargo);el.hidden=false;
  if(info.pending){el.textContent=info.status+' · R reinicia';return;}
@@ -11598,7 +11732,7 @@ function aimPuzzle(){
  return found;
 }
 function updatePuzzleHUD(){
- const hud=document.querySelector('#puzzle-status');hud.hidden=!puzzle.active;if(!puzzle.active)return;
+ const hud=document.querySelector('#puzzle-status');setHudHidden(hud,!puzzle.active);if(!puzzle.active)return;
  hud.textContent=puzzle.complete?'Puzle 01 completado':String(puzzle.stage+1).padStart(2,'0')+' / 03 · '+puzzle.portals[puzzle.stage].name+' · material → portal';
  if(puzzle.pendingRewards)hud.textContent+=' · recompensa pendiente: deja espacio frente a ti';
  if(held?.reward)targetLabel.textContent='Cuatro nuevos Q-bits · clic derecho o izquierdo para soltar';
@@ -11676,10 +11810,11 @@ function setCubeEmotionPreference(enabled){
 }
 
 // Each piece owns its state. Welding, splitting and lab snapshots retain it.
+function normalizeMoodName(name){return name.replace(/^(?:Kiubit|Qubit) (\d+)$/,'Q-bit $1');}
 function newMood(id,saved=null){
  const personality=Math.abs(Math.sin(id*127.1)*43758.5453)%1;
  const m={name:'Q-bit '+id,strikes:0,severity:0,lastAnger:-1000,restTotal:0,energy:.8,state:'neutral',reason:'',agitation:0,restLeft:0,idle:0,fullTime:0,blocked:0,calm:0,boredOnce:false,personality,blend:[1,0,0]};
- if(saved)Object.assign(m,saved,{blend:[...(saved.blend||[1,0,0])],...(saved.assemblyPasses?{assemblyPasses:saved.assemblyPasses.map(r=>({...r}))}:{}),...(saved.assemblyJoint?{assemblyJoint:{...saved.assemblyJoint}}:{}),...(saved.externalBattery?{externalBattery:{...saved.externalBattery}}:{}),...(saved.gripper?{gripper:JSON.parse(JSON.stringify(saved.gripper))}:{}),...(saved.flight?{flight:QBitsPropellerPower.config(saved.flight)}:{}),...(saved.cutter?{cutter:{version:2,face:saved.cutter.face}}:{}),...(saved.cutPasses?{cutPasses:JSON.parse(JSON.stringify(saved.cutPasses))}:{}),...(saved.trajectory?{trajectory:{...saved.trajectory}}:{})});m.name=m.name.replace(/^(?:Kiubit|Qubit) (\d+)$/,'Q-bit $1');return m;
+ if(saved)Object.assign(m,saved,{blend:[...(saved.blend||[1,0,0])],...(saved.assemblyPasses?{assemblyPasses:saved.assemblyPasses.map(r=>({...r}))}:{}),...(saved.assemblyJoint?{assemblyJoint:{...saved.assemblyJoint}}:{}),...(saved.externalBattery?{externalBattery:{...saved.externalBattery}}:{}),...(saved.gripper?{gripper:JSON.parse(JSON.stringify(saved.gripper))}:{}),...(saved.flight?{flight:QBitsPropellerPower.config(saved.flight)}:{}),...(saved.cutter?{cutter:{version:2,face:saved.cutter.face}}:{}),...(saved.cutPasses?{cutPasses:JSON.parse(JSON.stringify(saved.cutPasses))}:{}),...(saved.trajectory?{trajectory:{...saved.trajectory}}:{})});m.name=normalizeMoodName(m.name);return m;
 }
 function copyMood(m){return m?{...m,blend:[...m.blend],...(m.assemblyPasses?{assemblyPasses:m.assemblyPasses.map(r=>({...r}))}:{}),...(m.assemblyJoint?{assemblyJoint:{...m.assemblyJoint}}:{}),...(m.externalBattery?{externalBattery:{...m.externalBattery}}:{}),...(Array.isArray(m.sensorMachine?.members)?{sensorMachine:{...m.sensorMachine,members:m.sensorMachine.members.map(pair=>({...pair}))}}:{}),...(m.sensorConfig?{sensorConfig:{...m.sensorConfig}}:{}),...(m.sensorLink?{sensorLink:{...m.sensorLink}}:{}),...(m.gripper?{gripper:JSON.parse(JSON.stringify(m.gripper))}:{}),...(m.flight?{flight:QBitsPropellerPower.config(m.flight)}:{}),...(m.cutter?{cutter:{version:2,face:m.cutter.face}}:{}),...(m.cutPasses?{cutPasses:JSON.parse(JSON.stringify(m.cutPasses))}:{}),...(m.trajectory?{trajectory:{...m.trajectory}}:{})}:null;}
 function moodName(m){return m.state==='excited'?'Entusiasmado':m.state==='restless'?(m.severity>=3?'Alterado':'Inquieto'):'Neutro';}
@@ -11714,12 +11849,12 @@ function beginIdleMoodBatch(seconds){
     navigationJobs.size||powerCables.length||powerReservoirs.length||cutterRuns.size||cutterPassParts.size||
     world._listeners?.preStep?.length||world._listeners?.postStep?.length)return;
  const bound=seconds+FIXED_STEP+.000001,idle=[],other=[];
- let fullAndSleeping=false;
+ let fullAndSleeping=false,plainSingles=true;
  for(const g of groups){
   if(g.route||g.pendingMoodOrder||g.haulJob||g.blueprintJob||g.robotHeld||g.robotGrip||g.cooler||g.storySocket||g.body.preStep||g.body.postStep)return;
-  if(awakeGroups.has(g)||g.parts.length!==1||g.moodHadTask||rotors.length&&rotorForGroup(g)){other.push(g);continue;}
+  if(awakeGroups.has(g)||g.parts.length!==1||g.moodHadTask||rotors.length&&rotorForGroup(g)){plainSingles=false;other.push(g);continue;}
   const p=g.parts[0],m=p.mood;
-  if(m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory){other.push(g);continue;}
+  if(m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory){plainSingles=false;other.push(g);continue;}
   if(!cubeEmotions){
    if(m.energy!==1){other.push(g);continue;}
    // Nothing to charge or animate until a wake or a topology change invalidates this batch.
@@ -11730,27 +11865,46 @@ function beginIdleMoodBatch(seconds){
      m.state==='neutral'&&m.fullTime+bound>=6||!m.boredOnce&&m.idle+bound>=moodSettings.idleSeconds*(.85+.3*m.personality)){other.push(g);continue;}
   idle.push(g);
  }
- if(idle.length)idleMoodBatch={idle,other,steps:[],capacity:gameBatteryCapacity(idle[0].parts[0])};
- else if(fullAndSleeping)idleMoodBatch={other};
+ if(idle.length)idleMoodBatch={idle,other,plainSingles,steps:[],capacity:gameBatteryCapacity(idle[0].parts[0])};
+ else if(fullAndSleeping||plainSingles)idleMoodBatch={other,plainSingles};
 }
-function flushIdleMoods(){
- const batch=idleMoodBatch;idleMoodBatch=null;
+function flushIdleMoods(keep=false){
+ const batch=idleMoodBatch;if(!keep)idleMoodBatch=null;
  if(!batch?.steps?.length)return;
+ const steps=batch.steps,blends=steps.map(dt=>1-Math.exp(-5*dt));
+ // Charged pieces often entered the same state on the same tick. Matching
+ // clock and blend inputs have exactly the same rounded result for this batch.
+ let previous=null;
  for(const g of batch.idle){
-  const m=g.parts[0].mood;
-  const factor=.9+.2*m.personality,target=m.state==='excited'?1:0;
-  for(const dt of batch.steps){
-   const recovered=m.energy+dt*moodSettings.recovery*factor*20/batch.capacity;
-   m.energy=recovered>=1?1:recovered<=0?0:recovered;
-   m.idle+=dt;m.fullTime=m.energy>.995?m.fullTime+dt:0;
-   if(m.blend[target]!==1||m.blend[1-target]||m.blend[2]){
-    const blend=1-Math.exp(-5*dt);
-    for(let i=0;i<3;i++)m.blend[i]+=((i===target?1:0)-m.blend[i])*blend;
+  const m=g.parts[0].mood,target=m.state==='excited'?1:0;
+  const blend=m.blend;
+  if(m.energy===1&&previous&&previous.target===target&&previous.idle===m.idle&&previous.full===m.fullTime&&
+     previous.a===blend[0]&&previous.b===blend[1]&&previous.c===blend[2]){
+   const result=previous.result;
+   m.idle=result.idle;m.fullTime=result.fullTime;
+   blend[0]=result.blend[0];blend[1]=result.blend[1];blend[2]=result.blend[2];
+  }else{
+   if(m.energy===1){
+    previous??={};previous.target=target;previous.idle=m.idle;previous.full=m.fullTime;
+    previous.a=blend[0];previous.b=blend[1];previous.c=blend[2];previous.result=m;
    }
+   const factor=.9+.2*m.personality,changeBlend=blend[target]!==1||blend[1-target]||blend[2];
+   let energy=m.energy,idle=m.idle,fullTime=m.fullTime;
+   for(let k=0;k<steps.length;k++){
+    const dt=steps[k];
+    if(energy!==1){
+     const recovered=energy+dt*moodSettings.recovery*factor*20/batch.capacity;
+     energy=recovered>=1?1:recovered<=0?0:recovered;
+    }
+    idle+=dt;fullTime=energy>.995?fullTime+dt:0;
+    if(changeBlend)for(let i=0;i<3;i++)blend[i]+=((i===target?1:0)-blend[i])*blends[k];
+   }
+   m.energy=energy;m.idle=idle;m.fullTime=fullTime;
   }
   if(g.moodLastPosition)g.moodLastPosition.copy(g.body.position);else g.moodLastPosition=g.body.position.clone();
   g.moodCarried=false;g.moodDuty=false;g.moodHadTask=false;
  }
+ if(keep)steps.length=0;
 }
 // Energy powers routes and mechanisms in both modes. Keep its units and order of operations.
 function advanceUnitCharge(part,dt,travel,effort,powered,defaultCapacity){
@@ -11861,9 +12015,9 @@ function heldInspectionStrength(distance){
 }
 function syncHeldFocusHUD(){
  const visible=heldFocus.active&&heldFocus.target>.005&&heldFocus.amount>.015;
- const labels=document.querySelector('#mood-held-labels');labels.hidden=!visible;labels.style.opacity=String(visible?heldFocus.amount:0);
+ const labels=document.querySelector('#mood-held-labels');setHudHidden(labels,!visible);labels.style.opacity=String(visible?heldFocus.amount:0);
  for(const id of ['mood-energy-track','mood-energy-label']){
-  const node=document.querySelector('#'+id);node.hidden=!!held&&!visible;node.style.opacity=String(held?(visible?heldFocus.amount:0):1);
+  const node=document.querySelector('#'+id),hidden=!!held&&!visible;setHudHidden(node,hidden);node.style.opacity=String(held?(visible?heldFocus.amount:0):1);
  }
 }
 function updateHeldFocus(dt,enabled=true){
@@ -11888,25 +12042,25 @@ function updateHeldFocus(dt,enabled=true){
 }
 function updateMoodCallout(hit){
  syncHeldFocusHUD();
- const el=document.querySelector('#mood-callout');el.hidden=!hit;if(!hit)return;
+ const el=document.querySelector('#mood-callout');setHudHidden(el,!hit);if(!hit)return;
  const part=hit.part||hit.g.parts[0],m=part.mood,summary=cubeEmotions?moodSummary([hit.g]):null;
- document.querySelector('#mood-unit-name').textContent=m.name;
- document.querySelector('#mood-state-description').textContent=cubeEmotions?moodName(m)+(m.reason?' · '+m.reason:''):'Sin emociones';
+ setHudText(document.querySelector('#mood-unit-name'),m.name);
+ setHudText(document.querySelector('#mood-state-description'),cubeEmotions?moodName(m)+(m.reason?' · '+m.reason:''):'Sin emociones');
  const percent=Math.round(m.energy*100),bar=document.querySelector('#mood-energy-fill');bar.style.width=percent+'%';bar.style.background=moodCSS(m);document.querySelector('#mood-energy-track').setAttribute('aria-valuenow',String(percent));
- document.querySelector('#mood-energy-label').textContent='Energía '+percent+' %'+(cubeEmotions&&m.state==='restless'?' · calma en ~'+Math.ceil(m.restLeft)+' s':'')+(hit.g.cooler?' · enfriando':'');
+ setHudText(document.querySelector('#mood-energy-label'),'Energía '+percent+' %'+(cubeEmotions&&m.state==='restless'?' · calma en ~'+Math.ceil(m.restLeft)+' s':'')+(hit.g.cooler?' · enfriando':''));
  const rotor=rotorForPart(part.id)||rotorForGroup(hit.g);
- document.querySelector('#mood-group-count').textContent=rotor?rotorPowerDescription(rotor,true):summary?.total>1?summary.counts.neutral+' neutros · '+summary.counts.excited+' entusiasmados · '+summary.counts.restless+' inquietos':'';
+ setHudText(document.querySelector('#mood-group-count'),rotor?rotorPowerDescription(rotor,true):summary?.total>1?summary.counts.neutral+' neutros · '+summary.counts.excited+' entusiasmados · '+summary.counts.restless+' inquietos':'');
 }
 function updateMoodSelection(){
  if(!cubeEmotions)return;
  if(simTime<speech.nextHud)return;speech.nextHud=simTime+.10;
- const team=held?(held.items||[held]).map(i=>i.g):selectedTeam(),summary=moodSummary(team),el=document.querySelector('#mood-selection');el.hidden=summary.total===0;document.querySelector('#tools').style.opacity=summary.total?'.9':'';
+ const team=held?(held.items||[held]).map(i=>i.g):selectedTeam(),summary=moodSummary(team),el=document.querySelector('#mood-selection');setHudHidden(el,summary.total===0);document.querySelector('#tools').style.opacity=summary.total?'.9':'';
  if(summary.total){document.querySelector('#mood-selection-label').textContent=summary.counts.neutral+' neutros · '+summary.counts.excited+' entusiasmados · '+summary.counts.restless+' inquietos';for(const state of ['neutral','excited','restless'])document.querySelector('#mood-segment-'+state).style.width=(summary.counts[state]/summary.total*100)+'%';}
  const labels=document.querySelector('#mood-held-labels');
  while(moodLabels.length<8){const node=document.createElement('div');node.className='mood-held-item';node.hidden=true;labels.appendChild(node);moodLabels.push(node);}
  const parts=held?held.items.flatMap(item=>item.g.parts.map(part=>({g:item.g,part}))):[];
  for(let i=0;i<moodLabels.length;i++){
-  const label=moodLabels[i],o=parts.length<=8?parts[i]:null;label.hidden=!o||speech.slots.some(b=>b.s?.id===o?.part.id);if(label.hidden)continue;
+  const label=moodLabels[i],o=parts.length<=8?parts[i]:null;setHudHidden(label,!o||speech.slots.some(b=>b.s?.id===o?.part.id));if(label.hidden)continue;
   const pos=partPose(o.g,o.part).p,near=heldInspectionStrength(pos.distanceTo(V(...camera))),p=project(add(pos,V(0,.072,0)));if(!p||near<.005){label.hidden=true;continue;}label.style.opacity=String(near);
   label.style.left=p.x+'px';label.style.top=p.y+'px';label.style.color=moodCSS(o.part.mood);label.textContent=o.part.mood.name;label.style.backgroundImage='linear-gradient(to right,'+moodCSS(o.part.mood)+' '+Math.round(o.part.mood.energy*100)+'%,#aab3b333 '+Math.round(o.part.mood.energy*100)+'%)';label.title=moodName(o.part.mood);label.setAttribute('aria-label',moodName(o.part.mood)+', energía '+Math.round(o.part.mood.energy*100)+' por ciento');
  }
@@ -12882,7 +13036,7 @@ function updateSpeechLogic(){
 function updateSpeechLayout(){
  if(!cubeEmotions)return;
  if(traceCall)traceCall('updateSpeechLayout');
- if(!speech.ready||!speechAvailable())return;
+ if(!speech.ready||!speech.slots.some(slot=>slot.s)||!speechAvailable())return;
  if(simTime>=speech.nextLayout){speech.nextLayout=simTime+1/30;layoutSpeech();}
 }
 // Retain the direct-call contract for existing domain tests and utilities.
@@ -13575,7 +13729,7 @@ function tickStory(dt,advanceSlowSystems=true){
  if(story.scene==='campaign'){tickBlockTwo(dt,advanceSlowSystems);if(advanceSlowSystems)tickReconfiguration(dt);if(!story.encounter)tickCampaign(dt);if(story.level<=2)updateCampaignObjective();}
 }
 function updateStoryMarker(){
- updateCampaignLabels();layoutEncounterBubbles();ui.marker.hidden=true;if(story.mode!=='playing'||!panel.hidden||story.transition)return;
+ updateCampaignLabels();layoutEncounterBubbles();setHudHidden(ui.marker,true);if(story.mode!=='playing'||!panel.hidden||story.transition)return;
  let point=null,label='';if(story.scene==='intro'&&['deliver','cooling'].includes(story.phase)&&story.cooler){point=add(story.cooler.p,V(0,.24,0));label=story.dropAligned?inputLabel('primary')+' · SOLTAR':'ENFRIADOR';}
  if(story.firstCycle&&openingHatchAimed()){point=V(0,.66,-1.45);label=story.firstCycle.phase==='request'?inputLabel('interact')+' · PEDIR 1':story.firstCycle.phase==='return'?inputLabel('interact')+' · DEVOLVER':'ESCOTILLA';}
  if(story.firstCycle?.phase==='return'&&!point){const g=openingPartGroup();if(g&&!openingGroupHeld(g)){point=add(g.body.position,V(0,.17,0));label='COMPAÑERO · DEVOLUCIÓN PENDIENTE';}}
@@ -13768,7 +13922,7 @@ function drawCampaignTransparent(){
 }
 const campaignLabels=[];
 function updateCampaignLabels(){
- const layer=document.querySelector('#campaign-labels'),c=story.campaign,visible=story.scene==='campaign'&&story.mode==='playing'&&panel.hidden&&!story.transition;layer.hidden=!visible;if(!visible||!c)return;
+ const layer=document.querySelector('#campaign-labels'),c=story.campaign,visible=story.scene==='campaign'&&story.mode==='playing'&&panel.hidden&&!story.transition;setHudHidden(layer,!visible);if(!visible||!c)return;
  const gate=c.gates[c.stage],labels=blockTwoLabels().concat(reconfigurationLabels(),automationLabels(),productionLabels());
  for(const t of gate.targets)labels.push({p:add(t.p,V(0,.10,0)),text:(t.index===0?'A':'B')+' · '+(t.ready?'listo':'Q-bit '+(t.index+1))});
  if(gate.kind==='routes')for(const [i,id] of c.crew.entries()){const g=groups.find(g=>g.parts.some(p=>p.id===id));if(g)labels.push({p:add(g.body.position,V(0,.14,0)),text:String(i+1)});}
@@ -13959,7 +14113,7 @@ function placeEncounterBubble(p,size,placed,width,height){
  return bestOverlap?null:{left,right,top,bottom:top+size.height,x};
 }
 function layoutEncounterBubbles(){
- const layer=document.querySelector('#encounter-bubbles');layer.hidden=!encounterBubbles.length||story.mode!=='playing'||!panel.hidden;if(layer.hidden)return;
+ const layer=document.querySelector('#encounter-bubbles');setHudHidden(layer,!encounterBubbles.length||story.mode!=='playing'||!panel.hidden);if(layer.hidden)return;
  const width=canvas.clientWidth,height=canvas.clientHeight,visible=[],placed=[];
  for(const b of encounterBubbles){const g=groups.find(g=>g.parts.some(p=>p.id===b.id)),p=g?project(add(g.body.position,V(0,.11,0))):null;const hidden=!p||p.x<10||p.x>width-10||p.y<60||p.y>height-80;if(b.node.hidden!==hidden)b.node.hidden=hidden;if(!hidden){b.anchor=p;visible.push(b);}}
  // Batch visibility writes, then measurements, then positions: no per-frame size reads.
@@ -15211,7 +15365,7 @@ function cutterAutoPairs(dt){
  cutterAutoScanLeft-=dt;if(cutterAutoScanLeft>0)return;cutterAutoScanLeft=.2;
  // Limited to 5 checks/s; standalone heads still use the manual switch.
  const heads=[];
- for(const g of groups)if(!cutterEmitterBusy(g))for(const part of g.parts)
+ for(const g of idleMoodBatch?.other||groups)if(!cutterEmitterBusy(g))for(const part of g.parts)
   if(validCutterConfig(part.mood.cutter)&&!cutterManualOff.has(part.id)&&!cutterRuns.get(part.id)?.enabled)heads.push({g,part});
  heads.sort((a,b)=>a.part.id-b.part.id);
  for(const hit of heads)if(!cutterRuns.get(hit.part.id)?.enabled&&cutterOpposite(hit,true))
@@ -16109,9 +16263,9 @@ function quietGeometryMatches(){
  }
  return true;
 }
-function quietViewMatches(c){
- return c.visuals===visuals&&c.width===canvas.width&&c.height===canvas.height&&c.cssWidth===canvas.clientWidth&&
-  c.cssHeight===canvas.clientHeight&&c.focal===heldFocus.focal&&c.x===camera[0]&&c.y===camera[1]&&c.z===camera[2]&&
+function quietViewMatches(c,width,height){
+ return c.visuals===visuals&&c.width===canvas.width&&c.height===canvas.height&&c.cssWidth===width&&
+  c.cssHeight===height&&c.focal===heldFocus.focal&&c.x===camera[0]&&c.y===camera[1]&&c.z===camera[2]&&
   c.yaw===yaw&&c.pitch===pitch&&c.roomW===room.width&&c.roomL===room.length&&c.roomH===room.height;
 }
 function rememberQuietCanvas(previous,geometryValid){
@@ -16126,6 +16280,7 @@ function rememberQuietCanvas(previous,geometryValid){
  }
  if(!c.multi||!quietSelectionMatches(c)){c.selected=selected?.g||null;c.multi=multiSelection.slice();}
  if(!geometryValid){
+  c.aim=null;
   c.shadowGeometry=null;
   c.details=storyWorld.walls.length?storyWorld.details.map(d=>({detail:d,x:d.p.x,y:d.p.y,z:d.p.z,sx:d.size.x,sy:d.size.y,sz:d.size.z,
    red:d.color[0],green:d.color[1],blue:d.color[2]})):[];
@@ -16256,6 +16411,7 @@ function liveMechanismPanel(time){
 }
 function frame(time=performance.now()) {
   if (!running) return;
+  const quietWidth=quietCanvas?canvas.clientWidth:0,quietHeight=quietCanvas?canvas.clientHeight:0;
   if(touchNavigation?.touch)touchNavigation.sync();
   if(playBenchmark?.active)playBenchmark.tick(time);
   if(diagnostics.visible&&!document.hidden)diagnostics.refresh(time);
@@ -16329,6 +16485,7 @@ function frame(time=performance.now()) {
   if(shelfPreview&&!frozen){updateShelfPlacement(wallAim());redraw=true;}
   if(creationPreview&&!frozen){updateCreationPlacement();redraw=true;}
   if(familyPlacement&&!frozen){updateFamilyPlacement();redraw=true;}
+  let checkedGeometry;
   if(robotPoseDraft&&!frozen&&!document.hidden){accumulator=0;updateRobotPoseDraft(time);updateTarget();}
   else if (!document.hidden&&!frozen) {
     const simulationStart=cullingLab.stats?performance.now():0;
@@ -16338,15 +16495,17 @@ function frame(time=performance.now()) {
     updateDisassembly(dt);
     updateFamilies(dt);
     updateBatteryLiquids(simulatedDt);
-    updateTarget();
+    checkedGeometry=quietCanvas&&quietGeometryMatches()?quietCanvas:null;
+    updateTarget(checkedGeometry);
     updateSpeechLayout();updateStoryMarker();
     if(cullingLab.stats)cullingLab.simulationMs=performance.now()-simulationStart;
   }else{accumulator=0;}
 
   if(frozen&&tabletAcceptsSelection()&&!tabletReducedMotion.matches&&tabletMeshCharge>=0&&tabletMeshCharge<=.15)redraw=true;
   if ((redraw||!frozen) && !document.hidden && visualFrameDue(time,visuals.fps)) {
-    const previous=quietCanvas,geometryValid=!!previous&&quietGeometryMatches();
-    const sameView=geometryValid&&quietViewMatches(previous),sameSelection=geometryValid&&quietSelectionMatches(previous);
+    const previous=quietCanvas,geometryValid=!!previous&&(checkedGeometry===undefined?quietGeometryMatches():
+     checkedGeometry===previous&&quietLab());
+    const sameView=geometryValid&&quietViewMatches(previous,quietWidth,quietHeight),sameSelection=geometryValid&&quietSelectionMatches(previous);
     const movingMarker=visuals.markers&&visuals.markerMotion&&(selected||multiSelection.length);
     const mood=selected?.g.parts[0].mood;
     const selectedGesture=cubeEmotions&&geometryValid&&mood&&mood.blend[1]+mood.blend[2]>=.001;

@@ -29,7 +29,8 @@
   }
   function paint(){
    const visible=available&&interactive&&items.length>0;
-   container.hidden=!visible;if(!visible){stamp='';return;}
+   if(container.hidden!==!visible)container.hidden=!visible;
+   if(!visible){stamp='';return;}
    const at=Math.max(0,items.findIndex(item=>item.id===focus)),start=at-at%pageSize;
    const page=items.slice(start,start+pageSize);
    const signature=JSON.stringify([start,items.length,focus,...page.map(item=>[item.id,item.name,item.count])]);
