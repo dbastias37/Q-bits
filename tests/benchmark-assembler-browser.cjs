@@ -116,19 +116,21 @@ async function run() {
     const idleWarmup=Number(options['idle-warmup']||4);
     if(!Number.isInteger(idleWarmup)||idleWarmup<3) throw Error('Invalid idle warm-up');
     const mode=options.mode||'instant';
-    if (!['instant','staged','rest'].includes(mode)) throw Error('Invalid release mode');
-    const data=await page.evaluate(({hz,mode})=>{
+    if (!['instant','staged','rest','pile'].includes(mode)) throw Error('Invalid release mode');
+    const charged=options.charged==='true';
+    const data=await page.evaluate(({hz,mode,charged})=>{
       const t=__testGame;
       document.body.dataset.booting='false';
       for(const id of ['boot-screen','main-screen','wake-screen','panel','story-dialogue']) document.getElementById(id).hidden=true;
       t.applyPreferences({physicsHz:hz,disassemblyMode:mode==='staged'?'staged':'instant',shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
         music:false,guideVoice:false,footsteps:false,joinSounds:false});
       const setup=mode==='rest'?prepareRestControl():stress.setup();
+      if(charged)for(const g of t.groups)for(const part of g.parts)part.mood.energy=1;
       const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
       return {setup,contactWasmLoaded:Boolean(window.QBitsContactModule),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
         drawingBuffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
-    },{hz,mode});
+    },{hz,mode,charged});
     if(blockWasm && (!blockedWasmRequests || data.contactWasmLoaded)) throw Error('Wasm download failure was not reproduced');
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
@@ -158,10 +160,21 @@ async function run() {
     const count=Number(options.frames||24);
     if (!Number.isInteger(count) || count<3 || !(hz===60||hz===120||hz===240) || data.physicsHz!==hz) throw Error('Invalid measurement configuration');
     const stages={};
-    if(mode==='rest'){
+    if(mode==='rest'||mode==='pile'){
+      const settleSeconds=Number(options.settle||(mode==='pile'?14:0));
+      if(!Number.isInteger(settleSeconds)||settleSeconds<0)throw Error('Invalid settling duration');
+      if(mode==='pile'){
+        await phase('warmup',4);
+        stages.action=await page.evaluate(()=>{__testGame.setRunning(true);const action=stress.release();__testGame.setRunning(false);return action;});
+      }
+      // Let Chromium pump messages between short preconditioning batches.
+      for(let remaining=settleSeconds*60;remaining>0;remaining-=12){
+        await page.evaluate(count=>{for(let i=0;i<count;i++)__testGame.advanceSimulation(1/60);},Math.min(12,remaining));
+      }
+      stages.precondition={simulatedSeconds:settleSeconds,charged};
       await phase('idle-warmup',idleWarmup);
       stages.idle=await phase('idle',count);
-      if(stages.idle.activity.sleeping!==2000||data.setup.selected) throw Error('Rest control setup changed');
+      if(mode==='rest'&&(stages.idle.activity.sleeping!==2000||data.setup.selected)) throw Error('Rest control setup changed');
       await page.evaluate(()=>__testGame.setLook({yaw:.12}));
       stages.look=await phase('look',4);
     }else {
@@ -182,6 +195,19 @@ async function run() {
         await phase('idle-warmup',idleWarmup);
         stages.idle=await phase('idle',count);
       }
+    }
+    if(options.control==='true'){
+      const samples=await page.evaluate(count=>new Promise(resolve=>{
+        const intervals=[];let last=null;
+        function tick(time){
+          if(last!==null)intervals.push(time-last);
+          last=time;
+          if(intervals.length===count)resolve(intervals);else requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      }),count);
+      const intervals=quantiles(samples);
+      stages.compositorControl={rafHz:1000/intervals.mean,rafIntervalMs:intervals,gameRunning:false};
     }
     if(errors.length) throw Error(errors.join('\n'));
     const report={browser:browser.version(),gameSha256:hash(game),

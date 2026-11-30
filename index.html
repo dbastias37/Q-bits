@@ -111,7 +111,7 @@
     #mood-held-labels { position:fixed; inset:0; pointer-events:none; }
     .mood-held-item { position:absolute; transform:translate(-50%,-100%); font:9px/1.4 var(--font-menu),sans-serif; white-space:nowrap; text-shadow:0 0 4px white; }
     #alpha-census { position:fixed; top:auto; bottom:max(22px,env(safe-area-inset-bottom)); left:max(22px,env(safe-area-inset-left)); display:flex; align-items:center; gap:12px; color:#424b48; font:11px/1.5 var(--font-menu),sans-serif; pointer-events:none; }
-    .mini-cube { display:inline-block; position:relative; width:14px; height:14px; margin:3px; transform-style:preserve-3d; animation:cube-census 24s linear infinite; }
+    .mini-cube { display:inline-block; position:relative; width:14px; height:14px; margin:3px; transform-style:preserve-3d; transform:rotateX(-22deg) rotateY(30deg); }
     .mini-cube i { position:absolute; inset:0; display:block; width:14px; height:14px; border:0; backface-visibility:hidden; }
     .mini-cube .front { background:#171b1d; transform:translateZ(7px); }
     .mini-cube .back { background:#202426; transform:rotateY(180deg) translateZ(7px); }
@@ -120,7 +120,6 @@
     .mini-cube .top { background:#40464a; transform:rotateX(90deg) translateZ(7px); }
     .mini-cube .bottom { background:#090b0c; transform:rotateX(-90deg) translateZ(7px); }
 
-    @keyframes cube-census { from { transform:rotateX(-22deg) rotateY(0); } to { transform:rotateX(-22deg) rotateY(360deg); } }
     .mood-held-item { padding-bottom:5px; background-repeat:no-repeat; background-position:bottom; background-size:100% 3px; min-width:42px; max-width:70px; overflow:hidden; text-overflow:ellipsis; color:#69777a!important; text-align:center; }
     #completion-panel { position:fixed; z-index:20; left:50%; top:50%; transform:translate(-50%,-50%); width:340px; max-width:calc(100vw - 32px); padding:28px; background:#fffffff5; border:1px solid #dbe3e3; box-shadow:0 12px 70px #34434c16; font:13px/1.6 var(--font-menu),sans-serif; color:#435357; }
     #completion-panel h2 { font-weight:500; font-size:21px; margin:0 0 5px; }#completion-panel p { margin:8px 0; }#completion-panel button { display:block; margin-top:9px; padding:8px 12px; border:1px solid #cedada; background:white; color:#435357; cursor:pointer; width:100%; }
@@ -430,7 +429,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   </aside>
   <aside id="process-monitor" class="game-monitor" hidden aria-labelledby="process-title" aria-live="off">
     <header><h2 id="process-title">Consola de procesos</h2><kbd>F3</kbd></header>
-    <div id="process-state"></div><div id="process-page"></div><div id="process-period"></div>
+    <div id="process-state"></div><div id="process-cadence" title="Cadencia del bucle del navegador y percentil 95 del intervalo entre cuadros. Ventana de hasta 120 intervalos."></div><div id="process-page"></div><div id="process-period"></div>
     <pre id="process-calls"></pre><pre id="process-events"></pre><small>Mayús + F3 cambia de vista</small>
   </aside>
   <canvas id="room" tabindex="0" aria-label="Habitación blanca en primera persona"></canvas>
@@ -935,6 +934,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261128-toma-sala-1" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261128-toma-sala-1" defer></script>
-  <script src="assets/js/boot.js?v=20261130-cpu-2" defer></script>
+  <script src="assets/js/boot.js?v=20261130-reposo-1" defer></script>
 </body>
 </html>
