@@ -1,5 +1,6 @@
 // node tests/benchmark-frame-budget.cjs [--root=../reference] [--output=path]
 // --scenes=independent-2000,mechanisms-500 --rates=60,120 --mode=profile
+// --versus=../reference alternates both revisions on the same core within each case.
 // Each case has its own VM/process. Profiles are separate from primary timings.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -124,19 +125,32 @@ if(args.case){
     gameMatchesHead:fs.readFileSync(gameFile).equals(execFileSync('git',['-C',root,'show','HEAD:assets/js/game.js'],{maxBuffer:8000000})),fixtureSha256:sha(fs.readFileSync(require.resolve('./cpu-audit-fixtures.cjs'))),
     harnessSha256:sha(fs.readFileSync(path.join(root,'tests/game-harness.cjs'))),rows:[],runs:[]};
   const cases=scenes.flatMap(scene=>rates.map(hz=>({scene,hz})));
+  const variants=[{root,report,label:'candidate'}];
+  if(args.versus){
+    const reference=path.resolve(args.versus);
+    report.pairedReference={gameSha256:sha(fs.readFileSync(path.join(reference,'assets/js/game.js'))),
+      commit:execFileSync('git',['-C',reference,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
+      order:'reference/candidate, candidate/reference, reference/candidate',rows:[],runs:[]};
+    variants.unshift({root:reference,report:report.pairedReference,label:'reference'});
+  }
   for(let rep=0;rep<repetitions;rep++){
     for(const {scene,hz} of rep%2?[...cases].reverse():cases){
-      const run=JSON.parse(execFileSync(process.execPath,[__filename,'--case='+scene,'--hz='+hz,'--mode='+mode,'--root='+root],{encoding:'utf8'}));
-      report.runs.push({repetition:rep+1,...run});
-      console.error(scene,hz,rep+1,run.processCpuMs.toFixed(2),'ms CPU');
+      for(const variant of rep%2?[...variants].reverse():variants){
+        const run=JSON.parse(execFileSync(process.execPath,[__filename,'--case='+scene,'--hz='+hz,'--mode='+mode,'--root='+variant.root],{encoding:'utf8'}));
+        variant.report.runs.push({repetition:rep+1,...run});
+        console.error(variant.label,scene,hz,rep+1,run.processCpuMs.toFixed(2),'ms CPU');
+      }
     }
   }
-  for(const {scene,hz} of cases){
-    const runs=report.runs.filter(r=>r.scene===scene && r.hz===hz);
+  for(const variant of variants)for(const {scene,hz} of cases){
+    const runs=variant.report.runs.filter(r=>r.scene===scene && r.hz===hz);
     assert.equal(new Set(runs.map(r=>r.stateSha256)).size,1,'deterministic final state '+scene+' '+hz);
     const row={scene,hz,cpuMs:median(runs.map(r=>r.processCpuMs)),wallMs:median(runs.map(r=>r.wallMeanMs)),stateSha256:runs[0].stateSha256};
     if(mode==='profile')row.profileMs=Object.fromEntries(Object.keys(runs[0].profileMs).map(k=>[k,median(runs.map(r=>r.profileMs[k]))]));
-    report.rows.push(row);
+    variant.report.rows.push(row);
+  }
+  if(report.pairedReference)for(const [i,row] of report.rows.entries()){
+    assert.equal(row.stateSha256,report.pairedReference.rows[i].stateSha256,'changed final state '+row.scene+' '+row.hz);
   }
   if(args.compare){
     const refs=args.compare.split(',').flatMap(file=>JSON.parse(fs.readFileSync(file,'utf8')).rows);

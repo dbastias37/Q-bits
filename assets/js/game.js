@@ -159,7 +159,10 @@ const vertexSource = `
     vec3 forward = vec3(-sy * cp, sp, -cy * cp);
     vec3 world;
     bool strokeVisible = true;
-    if (uKind > 17.5 && uKind < 19.5) {
+    if (uKind > 21.5) {
+      // Soft shadow stream: centre XZ + scale, local corner XZ + opacity.
+      world = vec3(aPosition.x, .001, aPosition.z) + vec3(aNormal.x, 0., aNormal.z) * aPosition.y;
+    } else if (uKind > 17.5 && uKind < 19.5) {
       // Persistent rigid edges: A/B are local endpoints and metadata contains
       // endpoint (0/1), side (-1/+1), and material. Moving the camera or body
       // only changes uniforms; screen-width expansion stays on the GPU.
@@ -249,6 +252,11 @@ const fragmentSource = `
   }
   void main() {
     if (uFocusMask > 0.5) { gl_FragColor = vec4(1.0); return; }
+    if (uKind > 21.5) {
+      vec2 uv = (vPosition.xz - vLocal.xz) / vLocal.y;
+      gl_FragColor = vec4(vec3(0.06), exp(-dot(uv,uv)*7.0) * vLocalNormal.y * uShadows);
+      return;
+    }
     if (uKind > 19.5) {
       if (uKind > 20.5) {
         // Show every cube in a merged hologram without rendering internal faces.
@@ -7879,14 +7887,43 @@ function drawGroupSolid(g){
  for(const battery of batteries)drawBatteryOpaque(battery);
  for(const part of g.parts)if(part.mood.gripper)drawGripperMark(partPose(g,part));
 }
+// Both shadow styles use the existing six-float vertex layout. Keep triangle
+// order across pieces for source-alpha blending on overlapping footprints.
+const groupShadowBuffer=gl.createBuffer();
+let groupShadowData=new Float32Array(36*16),groupShadowUsed=0;
+const softShadowCorners=[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,-.5],[.5,.5],[-.5,.5]];
+function writeShadowVertex(x,y,z,a,b,c){
+ if(groupShadowUsed+6>groupShadowData.length){
+  const larger=new Float32Array(groupShadowData.length*2);larger.set(groupShadowData);groupShadowData=larger;
+ }
+ const i=groupShadowUsed;groupShadowUsed+=6;
+ groupShadowData[i]=x;groupShadowData[i+1]=y;groupShadowData[i+2]=z;
+ groupShadowData[i+3]=a;groupShadowData[i+4]=b;groupShadowData[i+5]=c;
+}
+function drawGroupShadows(){
+ groupShadowUsed=0;
+ const sharp=visuals.shadows==='sharp';
+ for(const g of groups){
+  if(renderVisibility.active&&!renderShadowVisible(g))continue;
+  if(renderVisibility.active)renderVisibility.shadowGroups++;
+  for(const pose of g.virtualConveyor?g.parts.map(part=>virtualConveyorVisualPose(g,part)):poses(g)){
+   if(sharp){drawSharpShadow(pose);continue;}
+   const height=Math.max(0,pose.p.y-HALF),scale=.23+Math.min(height,2)*.18,opacity=.22/(1+height*3);
+   for(const corner of softShadowCorners)writeShadowVertex(pose.p.x,scale,pose.p.z,corner[0],opacity,corner[1]);
+  }
+ }
+ if(!groupShadowUsed)return;
+ gl.bindBuffer(gl.ARRAY_BUFFER,groupShadowBuffer);
+ gl.bufferData(gl.ARRAY_BUFFER,groupShadowData.subarray(0,groupShadowUsed),gl.DYNAMIC_DRAW);
+ bindGeometry(groupShadowBuffer);
+ gl.uniform1f(uniforms.uKind,sharp?3:22);setPose(V(),Q(),V(1,1,1));
+ if(sharp)tint(.04,.06,.06,.23);
+ submitDraw(gl.TRIANGLES,0,groupShadowUsed/6);
+}
 function drawQubits(){
  if(traceCall)traceCall('drawQubits');
- bindGeometry(shadowGeometry);gl.uniform1f(uniforms.uKind,2);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
- if(visuals.shadows!=='off')for(const g of groups){if(renderVisibility.active&&!renderShadowVisible(g))continue;if(renderVisibility.active)renderVisibility.shadowGroups++;for(const p of g.virtualConveyor?g.parts.map(part=>virtualConveyorVisualPose(g,part)):poses(g)){
-  if(visuals.shadows==='sharp'){drawSharpShadow(p);bindGeometry(shadowGeometry);gl.uniform1f(uniforms.uKind,2);continue;}
-  const height=Math.max(0,p.p.y-HALF),scale=.23+Math.min(height,2)*.18;
-  setPose(V(p.p.x,.001,p.p.z),Q(),V(scale,scale,scale));gl.uniform1f(uniforms.uScale,scale);gl.uniform1f(uniforms.uShadow,.22/(1+height*3));submitDraw(gl.TRIANGLES,0,6);
- }}
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ if(visuals.shadows!=='off')drawGroupShadows();
  gl.depthMask(true);gl.disable(gl.BLEND);
  for(const g of groups){if(!renderGroupVisible(g))continue;if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
  drawCeilingFeeders();drawConveyors();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines();drawServoGuides();drawGuides();drawTaskGuides();
@@ -14289,7 +14326,10 @@ function drawProjectedShadow(points){
  const hull=shadowHull(points),data=[];for(let i=1;i+1<hull.length;i++)for(const v of [hull[0],hull[i],hull[i+1]])data.push(v.x,v.y,v.z,0,1,0);
  drawWorldTriangles(data,[.04,.06,.06,.23]);
 }
-function drawSharpShadow(pose){drawProjectedShadow(unitProfile(pose).vertices.map(p=>add(pose.p,pose.q.vmult(p))));}
+function drawSharpShadow(pose){
+ const hull=shadowHull(unitProfile(pose).vertices.map(p=>add(pose.p,pose.q.vmult(p))));
+ for(let i=1;i+1<hull.length;i++)for(const v of [hull[0],hull[i],hull[i+1]])writeShadowVertex(v.x,v.y,v.z,0,1,0);
+}
 function renderSettingsPreview(time){
  if(traceCall)traceCall('renderSettingsPreview');
  const target=document.querySelector('#settings-preview-canvas'),ctx=target.getContext('2d');if(!ctx)return;

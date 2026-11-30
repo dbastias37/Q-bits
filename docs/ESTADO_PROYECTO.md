@@ -4,7 +4,7 @@ Actualizado el 28 de noviembre de 2026 para `dbastias37/Q-bits`.
 
 ## Presupuesto de fotograma del banco (30 nov 2026)
 
-La física sigue iniciando a 240 Hz. Las seis escenas/frecuencias de 64 rotores conservan el estado de referencia tras reutilizar la pertenencia a componentes y evitar trabajo geométrico redundante. El siguiente paso es comprobar los envíos de sombras y su imagen. [Tablas, herramientas y JSON](mediciones/frame-budget/README.md).
+El límite del banco sigue en 2.000 piezas y la frecuencia inicial en 240 Hz. Las 21 comparaciones físicas y guardables coinciden con la base. Las sombras de 1.000 cubos pasan de 1.002 a 3 envíos y las 28 capturas GLES coinciden. El siguiente paso es medir 2.000 piezas con 64 rotores en un equipo con GPU física. [Tablas, herramientas y JSON](mediciones/frame-budget/README.md).
 
 ## Monitores de materia y procesos (28 nov 2026)
 

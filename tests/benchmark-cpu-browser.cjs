@@ -3,34 +3,77 @@
 // QBITS_PLAYWRIGHT=/path/to/playwright node tests/benchmark-cpu-browser.cjs --output=/tmp/browser.json
 // The local server injects test hooks only in its response; repository assets
 // and player saves are untouched. Each sample has a fresh browser context.
-// Prepared for a WebGL-capable workstation; NOT validated end-to-end in the
-// audit container (Chromium socket creation denied; remote Chrome lacks WebGL).
+// --gpu=true enables developer timer queries for this isolated benchmark.
+// A software renderer reports software timing; see meta.renderer in every case.
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),os=require('node:os'),crypto=require('node:crypto');
 const fixtureFactory=require('./cpu-audit-fixtures.cjs');
 const args=Object.fromEntries(process.argv.slice(2).map(s=>s.replace(/^--/,'').split('=')));
 const root=path.resolve(__dirname,'..'),roots={baseline:path.resolve(root,args['baseline-root']||'../qbits-baseline'),optimized:root};
 const playwright=require(process.env.QBITS_PLAYWRIGHT||'playwright');
 const hook=fs.readFileSync(path.join(__dirname,'game-harness.cjs'),'utf8').match(/const hook = `([\s\S]*?)`;\n  scripts/)[1];
+const viewport=(args.viewport||'1280x720').split('x').map(Number);
+if(viewport.length!==2||!viewport.every(v=>Number.isInteger(v)&&v>0&&v<=8192))throw Error('invalid viewport');
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
-const sourceHashes=Object.fromEntries(Object.entries(roots).map(([k,p])=>[k,sha(fs.readFileSync(path.join(p,'assets/js/game.js')))]));
+const gameSources=Object.fromEntries(Object.entries(roots).map(([k,p])=>[k,fs.readFileSync(path.join(p,'assets/js/game.js'),'utf8')]));
+const sourceHashes=Object.fromEntries(Object.entries(gameSources).map(([k,source])=>[k,sha(source)]));
 const browserHooks=`${hook}
 window.__cpuAudit={f:(${fixtureFactory.toString()})(__testGame),samples:[],record:null};
 const auditPrepare=QBitsGame.prepare;
 QBitsGame.prepare=async function(...args){const result=await auditPrepare(...args);window.__auditPrepared=true;return result;};
-const auditOriginalFrame=frame;
+const auditOriginalFrame=frame, auditOriginalRender=renderScene;
+const gpuEnabled=${args.gpu==='true'}, gl2=renderContext.version===2;
+const timer=gpuEnabled?gl.getExtension(gl2?'EXT_disjoint_timer_query_webgl2':'EXT_disjoint_timer_query'):null;
+renderScene=function(...args){
+ const r=__cpuAudit.record;
+ if(!r||!r.measuring)return auditOriginalRender(...args);
+ r.draws++;
+ if(!timer)return auditOriginalRender(...args);
+ const q=gl2?gl.createQuery():timer.createQueryEXT();
+ if(gl2)gl.beginQuery(timer.TIME_ELAPSED_EXT,q);else timer.beginQueryEXT(timer.TIME_ELAPSED_EXT,q);
+ try{return auditOriginalRender(...args);}finally{
+  if(gl2)gl.endQuery(timer.TIME_ELAPSED_EXT);else timer.endQueryEXT(timer.TIME_ELAPSED_EXT);
+  r.queries.push(q);
+ }
+};
+function collectTimers(r,result){
+ result.gpuMs=[];result.gpuTimerAvailable=!!timer;result.gpuDisjoint=false;
+ const deadline=performance.now()+10000;
+ function poll(){
+  if(timer&&gl.getParameter(timer.GPU_DISJOINT_EXT))result.gpuDisjoint=true;
+  while(r.queries.length){
+   const q=r.queries[0];
+   const ready=gl2?gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE):timer.getQueryObjectEXT(q,timer.QUERY_RESULT_AVAILABLE_EXT);
+   if(!ready&&!result.gpuDisjoint&&performance.now()<deadline){requestAnimationFrame(poll);return;}
+   if(ready&&!result.gpuDisjoint)result.gpuMs.push((gl2?gl.getQueryParameter(q,gl.QUERY_RESULT):timer.getQueryObjectEXT(q,timer.QUERY_RESULT_EXT))/1e6);
+   if(gl2)gl.deleteQuery(q);else timer.deleteQueryEXT(q);r.queries.shift();
+  }
+  if(result.gpuDisjoint)result.gpuMs=[];
+  r.resolve(result);
+ }
+ poll();
+}
 frame=function(time){
- const r=__cpuAudit.record,start=r?performance.now():0;
+ const r=__cpuAudit.record;
+ if(!r){auditOriginalFrame(time);return;}
+ if(r.frames===r.warmup&&!r.measuring){
+  r.initial=__testGame.getTickState();r.initialInventory=__cpuAudit.f.inventory();
+  // Pause the RAF chain between the warm-up and measured interval so CDP's
+  // main-thread CPU counter has the same boundaries as the GPU sample.
+  window.__auditCounters('start').then(()=>{
+   r.measuring=true;r.last=r.start=previousTime=performance.now();requestAnimationFrame(frame);
+  },r.reject);return;
+ }
+ const start=performance.now();
  auditOriginalFrame(time);
- if(!r)return;
  const end=performance.now(),elapsed=time-r.last;r.last=time;r.frames++;
- if(r.frames===r.warmup){r.initial=__testGame.getTickState();r.initialInventory=__cpuAudit.f.inventory();r.start=time;}
- if(r.frames>r.warmup){r.samples.push({workMs:end-start,rafMs:elapsed});}
+ if(r.measuring)r.samples.push({workMs:end-start,rafMs:elapsed});
  if(r.samples.length>=r.limit||end-r.wallStart>r.timeout){
   running=false;__cpuAudit.record=null;
-  r.resolve({samples:r.samples,initial:r.initial||__testGame.getTickState(),final:__testGame.getTickState(),initialInventory:r.initialInventory,finalInventory:__cpuAudit.f.inventory(),elapsedMs:time-(r.start||time),timedOut:r.samples.length<r.limit});
+  const result={samples:r.samples,draws:r.draws,initial:r.initial||__testGame.getTickState(),final:__testGame.getTickState(),initialInventory:r.initialInventory,finalInventory:__cpuAudit.f.inventory(),elapsedMs:time-(r.start||time),timedOut:r.samples.length<r.limit};
+  window.__auditCounters('end').then(()=>collectTimers(r,result),r.reject);
  }
 };__testGame.frame=frame;
-window.__cpuAudit.runFrames=(warmup,limit,timeout)=>new Promise(resolve=>{running=true;resetSimulationClock(null,true);__cpuAudit.record={warmup,limit,timeout,frames:0,last:0,samples:[],wallStart:performance.now(),resolve};requestAnimationFrame(frame);});
+window.__cpuAudit.runFrames=(warmup,limit,timeout)=>new Promise((resolve,reject)=>{running=true;resetSimulationClock(null,true);__cpuAudit.record={warmup,limit,timeout,frames:0,draws:0,queries:[],measuring:false,last:0,samples:[],wallStart:performance.now(),resolve,reject};requestAnimationFrame(frame);});
 `;
 const server=http.createServer((req,res)=>{
  try {
@@ -39,13 +82,13 @@ const server=http.createServer((req,res)=>{
   const file=path.resolve(roots[variant],segments.join('/')||'index.html');
   if(!file.startsWith(roots[variant]+path.sep)&&file!==path.join(roots[variant],'index.html')){res.writeHead(403).end();return;}
   let body=fs.readFileSync(file);
-  if(file.endsWith('/assets/js/game.js')){const source=body.toString(),at=source.lastIndexOf('})();');body=source.slice(0,at)+browserHooks+source.slice(at);}
+  if(file.endsWith('/assets/js/game.js')){const source=gameSources[variant],at=source.lastIndexOf('})();');body=source.slice(0,at)+browserHooks+source.slice(at);}
   const ext=path.extname(file),type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.wav':'audio/wav','.mp3':'audio/mpeg','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.json':'application/json'}[ext]||'application/octet-stream';
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(body);
  }catch{res.writeHead(404).end();}
 });
 const quantile=(a,q)=>{const s=[...a].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.ceil(q*s.length)-1)]??null;};
-const stats=a=>({count:a.length,mean:a.reduce((s,n)=>s+n,0)/Math.max(1,a.length),p50:quantile(a,.5),p95:quantile(a,.95),p99:quantile(a,.99),min:Math.min(...a),max:Math.max(...a)});
+const stats=a=>({count:a.length,mean:a.length?a.reduce((s,n)=>s+n,0)/a.length:null,p50:quantile(a,.5),p95:quantile(a,.95),p99:quantile(a,.99),min:a.length?Math.min(...a):null,max:a.length?Math.max(...a):null});
 function topProfile(profile){
  const counts=new Map();for(let i=0;i<(profile.samples||[]).length;i++){const id=profile.samples[i];counts.set(id,(counts.get(id)||0)+(profile.timeDeltas?.[i]||0));}
  return profile.nodes.map(n=>({name:n.callFrame.functionName||'(anonymous)',url:n.callFrame.url,line:n.callFrame.lineNumber+1,selfMs:(counts.get(n.id)||0)/1000})).sort((a,b)=>b.selfMs-a.selfMs).slice(0,25);
@@ -55,10 +98,10 @@ function topAllocations(profile){
 }
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
- const browser=await playwright.chromium.launch({executablePath:process.env.QBITS_CHROMIUM||'/usr/bin/chromium',headless:args.headed!=='true'});
- const output={schema:1,method:'Real Chromium, native WebGL, actual requestAnimationFrame. Work milliseconds wrap the production frame callback and exclude idle/waiting. RAF intervals include presentation delays. DevTools profiles/allocations run separately. No CPU utilization percentage.',browser:browser.version(),node:process.version,cpuModel:os.cpus()[0]?.model,sourceHashes,configuration:{viewport:[1280,720],deviceScaleFactor:1,style:'clean',shadows:'off',warmup:Number(args.warmup||18),frames:Number(args.frames||48),repetitions:Number(args.repetitions||3),timeoutMs:15000},reports:[]};
+ const browser=await playwright.chromium.launch({executablePath:process.env.QBITS_CHROMIUM||'/usr/bin/chromium',headless:args.headed!=='true',args:args.gpu==='true'?['--enable-webgl-developer-extensions']:[]});
+ const output={schema:1,method:'Real Chromium, native WebGL, actual requestAnimationFrame. Work milliseconds wrap the production frame callback and exclude idle/waiting. RAF intervals include presentation delays. DevTools profiles/allocations run separately. ThreadTime is main-thread CPU from CDP. Optional disjoint timer queries measure submitted renderScene work independently and resolve after sampling. The renderer string identifies software rasterization.',browser:browser.version(),node:process.version,cpuModel:os.cpus()[0]?.model,sourceHashes,configuration:{viewport,deviceScaleFactor:1,style:'clean',shadows:args.shadows||'off',warmup:Number(args.warmup||18),frames:Number(args.frames||48),repetitions:Number(args.repetitions||3),timeoutMs:Number(args['timeout-ms']||15000),gpuTimerRequested:args.gpu==='true'},reports:[]};
  async function pageFor(variant){
-  const context=await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:1}),page=await context.newPage(),errors=[];
+  const context=await browser.newContext({viewport:{width:viewport[0],height:viewport[1]},deviceScaleFactor:1}),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
   await page.addInitScript(()=>{let seed=731;Math.random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};});
   await page.goto('http://127.0.0.1:'+port+'/'+variant+'/',{waitUntil:'domcontentloaded'});
@@ -83,14 +126,22 @@ function topAllocations(profile){
     for(let r=0;r<output.configuration.repetitions;r++)for(const variant of r%2?['optimized','baseline']:['baseline','optimized']){
      const {context,page,errors,meta}=await pageFor(variant);
      try{
-      await page.evaluate(({kind,pieces,hz})=>{__testGame.applyPreferences({physicsHz:hz,quality:'custom',shadows:'off',style:'clean',resolution:100,sampling:1,fps:60,music:false,guideVoice:false,footsteps:false,joinSounds:false});__cpuAudit.f.scene(kind,pieces,kind==='factory');}, {kind,pieces,hz:Number(args.hz||120)});
-      const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable');
-      const before=await cdp.send('Performance.getMetrics');
+      await page.evaluate(({kind,pieces,hz,shadows})=>{__testGame.applyPreferences({physicsHz:hz,quality:'custom',shadows,style:'clean',resolution:100,sampling:1,fps:60,music:false,guideVoice:false,footsteps:false,joinSounds:false});__cpuAudit.f.scene(kind,pieces,kind==='factory'||kind==='many-mechanisms');}, {kind,pieces,hz:Number(args.hz||120),shadows:output.configuration.shadows});
+      const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable',{timeDomain:'threadTicks'});
+      const counters={};
+      await page.exposeFunction('__auditCounters',async label=>{counters[label]=await cdp.send('Performance.getMetrics');});
       const result=await page.evaluate(c=>__cpuAudit.runFrames(c.warmup,c.frames,c.timeoutMs),output.configuration);
-      const after=await cdp.send('Performance.getMetrics');
-      const get=(m,n)=>m.metrics.find(x=>x.name===n)?.value??0;
-      output.reports.push({scenario:kind,pieces,hz:Number(args.hz||120),variant,repetition:r+1,meta,errors,...result,workMs:stats(result.samples.map(s=>s.workMs)),rafMs:stats(result.samples.map(s=>s.rafMs)),devtoolsIncludingWarmup:{taskDurationSeconds:get(after,'TaskDuration')-get(before,'TaskDuration'),scriptDurationSeconds:get(after,'ScriptDuration')-get(before,'ScriptDuration'),layoutDurationSeconds:get(after,'LayoutDuration')-get(before,'LayoutDuration'),heapUsedBefore:get(before,'JSHeapUsedSize'),heapUsedAfter:get(after,'JSHeapUsedSize')}});
-      process.stderr.write(kind+' '+pieces+' '+variant+' '+r+' completed\n');
+      const metric=(m,k)=>m?.metrics.find(x=>x.name===k)?.value;
+      const delta=k=>{const a=metric(counters.start,k),b=metric(counters.end,k);return Number.isFinite(a)&&Number.isFinite(b)?b-a:null;};
+      const thread=delta('ThreadTime');
+      output.reports.push({scenario:kind,pieces,hz:Number(args.hz||120),variant,repetition:r+1,meta,errors,...result,
+       mainThreadCpuMsPerRaf:result.samples.length&&thread!==null?thread*1000/result.samples.length:null,
+       gpuMsPerDrawnFrame:stats(result.gpuMs),workMs:stats(result.samples.map(s=>s.workMs)),rafMs:stats(result.samples.map(s=>s.rafMs)),
+       devtoolsMeasured:{threadSeconds:thread,scriptSeconds:delta('ScriptDuration'),layoutSeconds:delta('LayoutDuration')}});
+      const complete=!result.timedOut&&result.samples.length===output.configuration.frames&&!errors.length;
+      if(!complete)process.exitCode=1;
+      if(args.output)fs.writeFileSync(args.output,JSON.stringify(output,null,2)+'\n');
+      process.stderr.write(`${kind} ${pieces} ${variant} ${r+1}: ${result.samples.length}/${output.configuration.frames} RAF, ${result.gpuMs.length} GPU, ${result.finalInventory.activeMotors} motors, ${complete?'complete':'incomplete'}\n`);
      }finally{await context.close();}
     }
    }

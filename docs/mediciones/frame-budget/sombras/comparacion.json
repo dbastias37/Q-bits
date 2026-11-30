@@ -1,0 +1,91 @@
+{
+  "scope": "GLES llvmpipe, production render stream, simulated DOM",
+  "width": 800,
+  "height": 600,
+  "identicalCaptures": true,
+  "count": 28,
+  "drawCalls": {
+    "base": {
+      "solid-no-shadow": 2,
+      "solid-soft-shadow": 1002,
+      "solid-sharp-shadow": 1002
+    },
+    "resultado": {
+      "solid-no-shadow": 2,
+      "solid-soft-shadow": 3,
+      "solid-sharp-shadow": 3
+    }
+  },
+  "variants": {
+    "base": {
+      "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "errors": 0,
+      "sha256Game": "50bc6964e68ff884365c2a28233f83bab89a15cc69f00e8a37a0251880d03294",
+      "captures": {
+        "clean-off-off": "6fb1c7f40513a4a381cd48660248ee368c0a542cf400d08efe87ac93a98c5c86",
+        "clean-off-on": "6fb1c7f40513a4a381cd48660248ee368c0a542cf400d08efe87ac93a98c5c86",
+        "clean-sharp-off": "090c99898956d8cb73d06656a034ac21745392bebf369c25de221e89f8ccab09",
+        "clean-sharp-on": "090c99898956d8cb73d06656a034ac21745392bebf369c25de221e89f8ccab09",
+        "clean-soft-off": "b583d16e0f14f388949e78d28b11b44fe3f534321bfdf5063f50b1ec95e134d2",
+        "clean-soft-on": "b583d16e0f14f388949e78d28b11b44fe3f534321bfdf5063f50b1ec95e134d2",
+        "observer-off": "a2ced1854a21ce22fdfdfe70ca54813e8bcad66a1612e92de5899977d12dcbd8",
+        "observer-on": "e5e0377abe3357257e83f00ef6f0dc929c743c557fcdccdbd86c7d00cda5e200",
+        "overlap-off-off": "1cb2619873c971ec8319322fd3f46320eed103751f1a4b8ea32b1927c635b28f",
+        "overlap-off-on": "1cb2619873c971ec8319322fd3f46320eed103751f1a4b8ea32b1927c635b28f",
+        "overlap-sharp-off": "e65fb2b649c951870cee68d28bb8b8e0ae6ec8ac888967188b856555a85fa5a0",
+        "overlap-sharp-on": "e65fb2b649c951870cee68d28bb8b8e0ae6ec8ac888967188b856555a85fa5a0",
+        "overlap-soft-off": "d6641f600bb4d9d90f7c28f502569d9864fb9245e281d231985cf7fee274b54a",
+        "overlap-soft-on": "d6641f600bb4d9d90f7c28f502569d9864fb9245e281d231985cf7fee274b54a",
+        "propeller-0.79-off": "61f4f13ac7e178614c29c51459b286c400c00aefbc6b164cbaf0c0811e76f54e",
+        "propeller-0.79-on": "61f4f13ac7e178614c29c51459b286c400c00aefbc6b164cbaf0c0811e76f54e",
+        "propeller-1.57-off": "7a5ce11016c8fd6a7b9aeb865c84d84d7ab0ddfb012ad19f1c34f5800dfc084f",
+        "propeller-1.57-on": "7a5ce11016c8fd6a7b9aeb865c84d84d7ab0ddfb012ad19f1c34f5800dfc084f",
+        "propeller-2.61-off": "c432c59b20dfca3fcfd5c654184b6136ab0ec6ba3f5571166951d506d5991b22",
+        "propeller-2.61-on": "c432c59b20dfca3fcfd5c654184b6136ab0ec6ba3f5571166951d506d5991b22",
+        "psx-off-off": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-off-on": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-sharp-off": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-sharp-on": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-soft-off": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-soft-on": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "selected-marker-edge-off": "1b128b396d96d380f2833b4b5751a5f05fe5ca197cd847865db0e07a8255821a",
+        "selected-marker-edge-on": "1b128b396d96d380f2833b4b5751a5f05fe5ca197cd847865db0e07a8255821a"
+      }
+    },
+    "resultado": {
+      "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)",
+      "errors": 0,
+      "sha256Game": "69cb737fe222e604f1ca8e739bbc9de2a3efbfadc38038495cf660e0fee63659",
+      "captures": {
+        "clean-off-off": "6fb1c7f40513a4a381cd48660248ee368c0a542cf400d08efe87ac93a98c5c86",
+        "clean-off-on": "6fb1c7f40513a4a381cd48660248ee368c0a542cf400d08efe87ac93a98c5c86",
+        "clean-sharp-off": "090c99898956d8cb73d06656a034ac21745392bebf369c25de221e89f8ccab09",
+        "clean-sharp-on": "090c99898956d8cb73d06656a034ac21745392bebf369c25de221e89f8ccab09",
+        "clean-soft-off": "b583d16e0f14f388949e78d28b11b44fe3f534321bfdf5063f50b1ec95e134d2",
+        "clean-soft-on": "b583d16e0f14f388949e78d28b11b44fe3f534321bfdf5063f50b1ec95e134d2",
+        "observer-off": "a2ced1854a21ce22fdfdfe70ca54813e8bcad66a1612e92de5899977d12dcbd8",
+        "observer-on": "e5e0377abe3357257e83f00ef6f0dc929c743c557fcdccdbd86c7d00cda5e200",
+        "overlap-off-off": "1cb2619873c971ec8319322fd3f46320eed103751f1a4b8ea32b1927c635b28f",
+        "overlap-off-on": "1cb2619873c971ec8319322fd3f46320eed103751f1a4b8ea32b1927c635b28f",
+        "overlap-sharp-off": "e65fb2b649c951870cee68d28bb8b8e0ae6ec8ac888967188b856555a85fa5a0",
+        "overlap-sharp-on": "e65fb2b649c951870cee68d28bb8b8e0ae6ec8ac888967188b856555a85fa5a0",
+        "overlap-soft-off": "d6641f600bb4d9d90f7c28f502569d9864fb9245e281d231985cf7fee274b54a",
+        "overlap-soft-on": "d6641f600bb4d9d90f7c28f502569d9864fb9245e281d231985cf7fee274b54a",
+        "propeller-0.79-off": "61f4f13ac7e178614c29c51459b286c400c00aefbc6b164cbaf0c0811e76f54e",
+        "propeller-0.79-on": "61f4f13ac7e178614c29c51459b286c400c00aefbc6b164cbaf0c0811e76f54e",
+        "propeller-1.57-off": "7a5ce11016c8fd6a7b9aeb865c84d84d7ab0ddfb012ad19f1c34f5800dfc084f",
+        "propeller-1.57-on": "7a5ce11016c8fd6a7b9aeb865c84d84d7ab0ddfb012ad19f1c34f5800dfc084f",
+        "propeller-2.61-off": "c432c59b20dfca3fcfd5c654184b6136ab0ec6ba3f5571166951d506d5991b22",
+        "propeller-2.61-on": "c432c59b20dfca3fcfd5c654184b6136ab0ec6ba3f5571166951d506d5991b22",
+        "psx-off-off": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-off-on": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-sharp-off": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-sharp-on": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-soft-off": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "psx-soft-on": "6177490de23af95da6d04461caf10fe1e667cd8dcd0c63881825ee503289cd96",
+        "selected-marker-edge-off": "1b128b396d96d380f2833b4b5751a5f05fe5ca197cd847865db0e07a8255821a",
+        "selected-marker-edge-on": "1b128b396d96d380f2833b4b5751a5f05fe5ca197cd847865db0e07a8255821a"
+      }
+    }
+  }
+}
