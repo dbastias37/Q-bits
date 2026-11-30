@@ -1,0 +1,771 @@
+{
+  "proposed": false,
+  "phaseCount": 13,
+  "rows": [
+    {
+      "hz": 60,
+      "obstacle": "cube",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": -1.4038241052995977,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": -1.4019241052995977,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": -1.3989241052995975,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": 0.00005075246238636644,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": 0.010050752462386375,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": 0.02005075246238637,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": 0.03005075246238638,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": 0.04005075246238639,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.05005075246238637,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.06005075246238638,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.07005075246238636,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.08005075246238637,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.08995075246238639,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 60,
+      "obstacle": "panel",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": -1.4478241052995977,
+          "contact": false,
+          "passed": false
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": -1.4459241052995977,
+          "contact": false,
+          "passed": false
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": -1.4429241052995976,
+          "contact": false,
+          "passed": false
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": -1.4379241052995977,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": -1.4279241052995977,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": -1.4179241052995977,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": -1.4079241052995977,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": -1.3979241052995977,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.006050752462386372,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.01605075246238638,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.026050752462386376,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.036050752462386385,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.04595075246238638,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 60,
+      "obstacle": "floor",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": -0.054849247537613624,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": -0.052949247537613625,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": -0.04994924753761363,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": -0.044949247537613625,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": -0.03494924753761362,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": -0.024949247537613628,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": -0.014949247537613633,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": -0.004949247537613624,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.005050752462386371,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.01505075246238638,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.025050752462386375,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.035050752462386384,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.044950752462386376,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 120,
+      "obstacle": "cube",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": 0.04011268972588802,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": 0.04201268972588802,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": 0.045012689725888025,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": 0.050012689725888015,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": 0.060012689725888024,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": 0.07001268972588802,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": 0.08001268972588803,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": 0.04003806595708122,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.0500380659570812,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.06003806595708121,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.07003806595708119,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.08003806595708121,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.08993806595708123,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 120,
+      "obstacle": "panel",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": -1.448013728298814,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": -1.4461137282988141,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": 0.0010126897258880205,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": 0.006012689725888025,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": 0.016012689725888027,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": 0.026012689725888022,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": 0.03601268972588802,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": -1.3981137282988143,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.006038065957081201,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.01603806595708121,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.026038065957081205,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.036038065957081214,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.045938065957081206,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 120,
+      "obstacle": "floor",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": -0.004887310274111975,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": -0.002987310274111976,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": 0.000012689725888019587,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": 0.005012689725888024,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": 0.015012689725888026,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": 0.02501268972588802,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": 0.035012689725888016,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": -0.004961934042918795,
+          "contact": true,
+          "passed": false
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.0050380659570812,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.01503806595708121,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.025038065957081204,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.03503806595708121,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.044938065957081205,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 240,
+      "obstacle": "cube",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": 0.06510317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": 0.06700317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": 0.07000317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": 0.07500317263278397,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": 0.08500317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": 0.070009517495728,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": 0.080009517495728,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": 0.0650190341862592,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.0750190341862592,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.08501903418625921,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.07003172230185578,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.08003172230185579,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.08993172230185581,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 240,
+      "obstacle": "panel",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": 0.021103172632783985,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": 0.023003172632783984,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": 0.02600317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": 0.031003172632783984,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": 0.04100317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": 0.026009517495727993,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": 0.03600951749572799,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": 0.02101903418625919,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.031019034186259186,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.0410190341862592,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.02603172230185579,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.0360317223018558,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.04593172230185579,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "hz": 240,
+      "obstacle": "floor",
+      "initialSpeed": 6,
+      "results": [
+        {
+          "gap": 0.0001,
+          "minCenterSeparation": 0.020103172632783984,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.002,
+          "minCenterSeparation": 0.022003172632783983,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.005,
+          "minCenterSeparation": 0.02500317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.01,
+          "minCenterSeparation": 0.030003172632783983,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.02,
+          "minCenterSeparation": 0.04000317263278398,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.03,
+          "minCenterSeparation": 0.025009517495727992,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.04,
+          "minCenterSeparation": 0.03500951749572799,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.05,
+          "minCenterSeparation": 0.02001903418625919,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.06,
+          "minCenterSeparation": 0.030019034186259185,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.07,
+          "minCenterSeparation": 0.0400190341862592,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.08,
+          "minCenterSeparation": 0.02503172230185579,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.09,
+          "minCenterSeparation": 0.0350317223018558,
+          "contact": true,
+          "passed": true
+        },
+        {
+          "gap": 0.0999,
+          "minCenterSeparation": 0.04493172230185579,
+          "contact": true,
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

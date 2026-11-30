@@ -35,3 +35,23 @@ Milisegundos de reloj de pared por fotograma en una ejecución instrumentada ind
 Para reproducir desde la raíz, ejecuta `node tests/benchmark-frame-budget.cjs`. Añade `--mode=profile` para los tiempos por función, `--root=../otra-revision` para el juego de referencia o `--scenes=independent-200,mechanisms-2000` para los controles de escala. El nombre de salida es configurable con `--output=ruta.json`. La frecuencia se aplica antes de crear las bisagras. Se comprueban número de pasos, materia, motores activos, cuerpos dormidos y determinismo entre repeticiones.
 
 [Base de las cuatro escenas y control de 200](base.json) · [64 mecanismos con 2.000 piezas](base-mixed.json) · [perfil](base-profile.json).
+
+### Frecuencia y estabilidad
+
+Se mantiene el valor inicial de 240 Hz y la preferencia explícita de cada jugador. La selección adaptativa introduciría las frecuencias con fallos reproducidos en el mismo recorrido.
+
+| Control | 60 Hz | 120 Hz | 240 Hz |
+|---|---:|---:|---:|
+| Brazo de cuatro bisagras, ciclos de traslado completos | 0 | 1 | 1 |
+| Distancia de la carga del brazo (m) | 0,003 | 0,849 | 0,853 |
+| Servo pivote a 35° tras 3 s (°) | 34,881 | 34,866 | 34,858 |
+| Cubo a 6 m/s contra cubo dormido, fases con cruce / 13 | 3 | 0 | 0 |
+| Cubo contra panel de 2 mm, fases con cruce / 13 | 8 | 3 | 0 |
+| Centro del cubo debajo del plano del suelo, fases / 13 | 8 | 3 | 0 |
+| Con velocidad inicial limitada a 4 cm/paso, fallos / 39 | 0 | 0 | 0 |
+
+El cubo libre se lanza a distintas distancias del primer contacto. El ensayo del suelo registra penetración transitoria del centro. En la prueba del cubo móvil se usa la distancia relativa entre los centros. El tope exploratorio de 2,4 / 4,8 / 6 m/s reduce el alcance y cambia trayectorias. La propuesta para una corrección jugable es un barrido de volumen al acercarse a un sólido que abarque también el desplazamiento relativo. Tendría que cubrir piezas giradas, movimiento relativo, el primer impacto y objetos compuestos antes de usarlo en el juego.
+
+Las nuevas pruebas ejecutan los seis casos conocidos bajo TODO y conservan sus aserciones. El diagnóstico estricto para los cubos devuelve un error mientras haya cruces. El brazo y el agarre usan cuerpos y restricciones reales. Las pruebas existentes de cintas y Producción 19/20 recorren sus tres frecuencias, con entregas e identidades verificadas en la suite.
+
+`node tests/audit-fast-cube.cjs --strict` reproduce el defecto. `--proposal --strict` verifica el alcance del tope experimental. [Lanzamiento a 6 m/s](free-cube.json) · [tope experimental](free-cube-cap-proposal.json) · [servo, brazo y agarre](mechanism-rates.json).

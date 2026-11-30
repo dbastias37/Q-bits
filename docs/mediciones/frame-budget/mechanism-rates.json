@@ -1,0 +1,85 @@
+{
+  "rows": [
+    {
+      "kind": "arm",
+      "hz": 60,
+      "cycles": 0,
+      "seconds": 0.15,
+      "status": "Recorrido bloqueado · despeja el paso o cambia la altura de la postura en P.",
+      "transfer": 0.0026260400741765382,
+      "remainingGrips": 0
+    },
+    {
+      "kind": "pivot",
+      "hz": 60,
+      "gap": 2.220665541698742e-16,
+      "angle": 34.88123087882728
+    },
+    {
+      "kind": "hinge",
+      "hz": 60,
+      "gap": 2.220717083251841e-16,
+      "angle": 34.881234041061894
+    },
+    {
+      "kind": "grab",
+      "hz": 60,
+      "nearest": 0.0056673012747230425,
+      "releaseSpeed": 0
+    },
+    {
+      "kind": "arm",
+      "hz": 120,
+      "cycles": 1,
+      "seconds": 2.075,
+      "status": "Ciclo completado",
+      "transfer": 0.8488671469646962,
+      "remainingGrips": 0
+    },
+    {
+      "kind": "pivot",
+      "hz": 120,
+      "gap": 2.2206686489389555e-16,
+      "angle": 34.865901922617226
+    },
+    {
+      "kind": "hinge",
+      "hz": 120,
+      "gap": 2.2215299868541707e-16,
+      "angle": 34.865902762853416
+    },
+    {
+      "kind": "grab",
+      "hz": 120,
+      "nearest": 0.005669394213084468,
+      "releaseSpeed": 0
+    },
+    {
+      "kind": "arm",
+      "hz": 240,
+      "cycles": 1,
+      "seconds": 1.8416666666666666,
+      "status": "Ciclo completado",
+      "transfer": 0.8534087562097475,
+      "remainingGrips": 0
+    },
+    {
+      "kind": "pivot",
+      "hz": 240,
+      "gap": 2.220721317895647e-16,
+      "angle": 34.858036457498336
+    },
+    {
+      "kind": "hinge",
+      "hz": 240,
+      "gap": 4.441027621704298e-16,
+      "angle": 34.858036667095455
+    },
+    {
+      "kind": "grab",
+      "hz": 240,
+      "nearest": 0.005671123687996625,
+      "releaseSpeed": 0.014802623243581366
+    }
+  ]
+}
