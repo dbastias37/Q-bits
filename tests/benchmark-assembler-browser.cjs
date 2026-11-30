@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {chromium} = require(process.env.QBITS_PLAYWRIGHT || 'playwright');
 const fixture = require('./assembler-stress-fixture.cjs');
+const auditFixtures = require('./cpu-audit-fixtures.cjs');
 const options = Object.fromEntries(process.argv.slice(2).map(s => s.slice(2).split('=')));
 const root = path.resolve(options.root || path.join(__dirname, '..'));
 const gameFile = path.join(root, 'assets/js/game.js');
@@ -13,6 +14,8 @@ const runtime = Object.fromEntries(['cannon.min.js','graphics.js'].map(name =>
   [path.join(root,'assets/js',name),fs.readFileSync(path.join(root,'assets/js',name))]));
 const wasmFile=path.join(root,'assets/physics/contact-sweep.wasm');
 const wasmAvailable=fs.existsSync(wasmFile);
+const blockWasm=options.wasm==='blocked';
+if(blockWasm && !wasmAvailable) throw Error('No contact module to block in this revision');
 if(wasmAvailable) runtime[wasmFile]=fs.readFileSync(wasmFile);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const harness = fs.readFileSync(path.join(__dirname, 'game-harness.cjs'), 'utf8');
@@ -25,6 +28,16 @@ window.stress = (${fixture.toString()})(__testGame, document, (type, fields) => 
   if(fields.timeStamp !== undefined) Object.defineProperty(event,'timeStamp',{value:fields.timeStamp});
   document.dispatchEvent(event);
 });
+window.prepareRestControl=()=>{
+  const t=__testGame;
+  t.clearNarrativeScene();
+  Object.assign(t.story,{ready:true,started:true,scene:'lab',mode:'playing',phase:'idle'});
+  (${auditFixtures.toString()})(t).scene('independent',2000);
+  for(const g of t.groups)g.body.sleep();
+  clearSelection();
+  t.position.splice(0,3,0,1.7,4);t.setLook({camera:[0,1.7,4],yaw:0,pitch:-.32});
+  return {pieces:t.scenePartCount(),selected:t.selectionGroups().length};
+};
 const originalPrepare = QBitsGame.prepare;
 QBitsGame.prepare = async (...args) => {await originalPrepare(...args); running=false; window.stressReady=true;};
 let sample = null;
@@ -76,11 +89,16 @@ async function run() {
     const width=Number(options.width || 960), height=Number(options.height || 540);
     const page = await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
     const errors = [];
+    let blockedWasmRequests=0;
     page.on('pageerror', e=>{errors.push(String(e)); console.error(e);});
     await page.route('http://qbits.test/**', async route=>{
       const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(1)) || 'index.html';
       const file = path.resolve(root,name);
       if (!file.startsWith(root+path.sep) || !fs.existsSync(file)) return route.fulfill({status:404,body:''});
+      if(blockWasm && file===wasmFile) {
+        blockedWasmRequests++;
+        return route.abort('failed');
+      }
       if(file===gameFile) {
         const at=game.lastIndexOf('})();');
         return route.fulfill({contentType:'text/javascript',body:game.slice(0,at)+hooks+game.slice(at)});
@@ -91,26 +109,27 @@ async function run() {
     await page.addInitScript(()=>{let seed=731; Math.random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);});
     await page.goto('http://qbits.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.stressReady,null,{timeout:45000}).catch(e=>{throw Error(e.message+' '+errors.join('\n'));});
-    if(wasmAvailable) await page.waitForFunction(()=>Boolean(window.QBitsContactModule),null,{timeout:10000});
+    if(wasmAvailable && !blockWasm) await page.waitForFunction(()=>Boolean(window.QBitsContactModule),null,{timeout:10000});
     // Drain the boot RAF before starting an isolated production loop.
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const hz=Number(options.hz||240);
     const idleWarmup=Number(options['idle-warmup']||4);
     if(!Number.isInteger(idleWarmup)||idleWarmup<3) throw Error('Invalid idle warm-up');
     const mode=options.mode||'instant';
-    if (!['instant','staged'].includes(mode)) throw Error('Invalid release mode');
+    if (!['instant','staged','rest'].includes(mode)) throw Error('Invalid release mode');
     const data=await page.evaluate(({hz,mode})=>{
       const t=__testGame;
       document.body.dataset.booting='false';
       for(const id of ['boot-screen','main-screen','wake-screen','panel','story-dialogue']) document.getElementById(id).hidden=true;
-      t.applyPreferences({physicsHz:hz,disassemblyMode:mode,shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
+      t.applyPreferences({physicsHz:hz,disassemblyMode:mode==='staged'?'staged':'instant',shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
         music:false,guideVoice:false,footsteps:false,joinSounds:false});
-      const setup=stress.setup();
+      const setup=mode==='rest'?prepareRestControl():stress.setup();
       const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
       return {setup,contactWasmLoaded:Boolean(window.QBitsContactModule),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
         drawingBuffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
     },{hz,mode});
+    if(blockWasm && (!blockedWasmRequests || data.contactWasmLoaded)) throw Error('Wasm download failure was not reproduced');
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
     await page.keyboard.press('F2'); await page.keyboard.press('F3');
@@ -125,7 +144,8 @@ async function run() {
       const after=await ticks();
       // The previous loop scheduled one final RAF, which must drain before a new one starts.
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
-      if(!result.draws || result.tick.physics===start.physics || result.activity.pieces!==2000) throw Error('Incomplete '+name);
+      const mayRetainCanvas=name==='idle'||name==='idle-warmup';
+      if((!mayRetainCanvas&&!result.draws) || result.tick.physics===start.physics || result.activity.pieces!==2000) throw Error('Incomplete '+name);
       const intervals=quantiles(result.intervals);
       const row={name,mainThreadMsPerFrame:(after-before)*1000/count,frameWorkMs:quantiles(result.work),
         renderSubmitMs:quantiles(result.render),rafIntervalMs:intervals, rafHz:1000/intervals.mean,
@@ -137,28 +157,36 @@ async function run() {
     }
     const count=Number(options.frames||24);
     if (!Number.isInteger(count) || count<3 || !(hz===60||hz===120||hz===240) || data.physicsHz!==hz) throw Error('Invalid measurement configuration');
-    await phase('warmup',4);
-    const armed=await phase('armed',count);
-    const action=await page.evaluate(mode=>{__testGame.setRunning(true);return stress.release(mode);},mode);
-    console.error('release', JSON.stringify(action));
     const stages={};
-    if (mode==='staged') {
-      const progress=()=>page.evaluate(()=>({pending:__testGame.pendingDisassemblyCount(),
-        queues:__testGame.disassemblyJobs.length,inFlight:__testGame.disassemblyJobs.reduce((n,j)=>n+j.active.length,0),
-        ...stress.activity()}));
-      const initial=await progress(), delivered=await phase('staged',count), end=await progress();
-      if(end.pending>=initial.pending) throw Error('No staged piece landed during this window');
-      stages.staged={...delivered,initial,end,landed:initial.pending-end.pending};
-    } else {
-      stages.falling=await phase('falling',count);
-      await page.evaluate(()=>stress.placeAtRest());
+    if(mode==='rest'){
       await phase('idle-warmup',idleWarmup);
       stages.idle=await phase('idle',count);
+      if(stages.idle.activity.sleeping!==2000||data.setup.selected) throw Error('Rest control setup changed');
+      await page.evaluate(()=>__testGame.setLook({yaw:.12}));
+      stages.look=await phase('look',4);
+    }else {
+      await phase('warmup',4);
+      stages.armed=await phase('armed',count);
+      stages.action=await page.evaluate(mode=>{__testGame.setRunning(true);return stress.release(mode);},mode);
+      console.error('release', JSON.stringify(stages.action));
+      if (mode==='staged') {
+        const progress=()=>page.evaluate(()=>({pending:__testGame.pendingDisassemblyCount(),
+          queues:__testGame.disassemblyJobs.length,inFlight:__testGame.disassemblyJobs.reduce((n,j)=>n+j.active.length,0),
+          ...stress.activity()}));
+        const initial=await progress(), delivered=await phase('staged',count), end=await progress();
+        if(end.pending>=initial.pending) throw Error('No staged piece landed during this window');
+        stages.staged={...delivered,initial,end,landed:initial.pending-end.pending};
+      } else {
+        stages.falling=await phase('falling',count);
+        await page.evaluate(()=>stress.placeAtRest());
+        await phase('idle-warmup',idleWarmup);
+        stages.idle=await phase('idle',count);
+      }
     }
     if(errors.length) throw Error(errors.join('\n'));
     const report={browser:browser.version(),gameSha256:hash(game),
       runtimeSha256:Object.fromEntries(Object.entries(runtime).map(([file,bytes])=>[path.basename(file),hash(bytes)])),
-      viewport:[width,height],mode,idleWarmup,phaseFrames:count,...data,action,armed,...stages};
+      viewport:[width,height],mode,blockedWasmRequests,idleWarmup,phaseFrames:count,...data,...stages};
     const json=JSON.stringify(report,null,2)+'\n';
     if(options.output) fs.writeFileSync(options.output,json); else process.stdout.write(json);
   } finally {await browser.close();}

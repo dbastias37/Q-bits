@@ -384,7 +384,7 @@
       try {
         const target = access();
         check(typeof target.setItem === 'function', 'No se puede escribir en el almacenamiento local.');
-        const previous = readFrom(target, mode, true);
+        const previous = readFrom(target, mode, true), previousRaw = checked[mode]?.raw ?? null;
         check(previous.status !== 'unavailable', previous.error || 'No se pudo leer el guardado anterior.');
         if (!replace && expected !== undefined && revision(mode) !== expected) return conflict();
         check(replace === true || previous.status === 'empty' || previous.status === 'ready', 'El guardado anterior se conserva: '+previous.error);
@@ -415,7 +415,7 @@
         // Web Storage setItem is atomic on failure. Do not remove the old key,
         // create a second multi-megabyte backup slot, or expose live references.
         const prepared = prepareResult(save, serialized, prepareData);
-        if (!replace && expected !== undefined && (target.getItem(KEYS[mode]) ?? null) !== (checked[mode]?.raw ?? null)) return conflict();
+        if (!replace && expected !== undefined && (target.getItem(KEYS[mode]) ?? null) !== previousRaw) return conflict();
         target.setItem(KEYS[mode], serialized);
         remember(mode, serialized, inspected);
         return prepared;

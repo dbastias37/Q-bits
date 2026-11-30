@@ -809,6 +809,8 @@ document.addEventListener('mousemove', event => {
   noteSpeechLook(event.movementX,event.movementY);
   noteAssemblyShake(event.movementX,event.movementY,event.timeStamp);
   noteFamilyShake(event.movementX,event.movementY,event.timeStamp);
+  // Chromium can send a stationary pointer event after a HUD layout change.
+  if(event.movementX===0&&event.movementY===0)return;
   gamepadActive=false;
   const mouse=savedPreferences.controls?.keyboard||{sensitivity:1,invertY:false};
   yaw -= event.movementX * 0.002 * mouse.sensitivity;
@@ -15569,7 +15571,7 @@ function quietLab(){
   !rotors.length&&!conveyors.length&&!robotArms.length&&!families.length&&!cargos.length&&!blueprints.length&&!coolers.length&&
   !powerCables.length&&!powerReservoirs.length&&!shelves.length&&!ceilingFeeders.length&&!disassemblyJobs.length&&
   !trajectorySystem?.nodes.size&&!cutterRuns.size&&!cutterEffects.length&&
-  !storyWorld.details.length&&!storyWorld.door&&!storyWorld.target&&
+  !storyWorld.door&&!storyWorld.target&&
   (!storyWorld.walls.length||workshopBench?.walls?.length===storyWorld.walls.length&&storyWorld.walls.every((w,i)=>w===workshopBench.walls[i]));
 }
 function quietPiece(g){
@@ -15594,6 +15596,15 @@ function quietSelectionMatches(c){
 }
 function quietBenchMatches(c){
  if(c.bench!==workshopBench||c.walls.length!==storyWorld.walls.length)return false;
+ // drawStoryWorld returns before decorative trim when no lab walls exist.
+ if(c.walls.length){
+  if(c.details.length!==storyWorld.details.length)return false;
+  for(let i=0;i<c.details.length;i++){
+   const d=storyWorld.details[i],r=c.details[i];
+   if(d!==r.detail||d.p.x!==r.x||d.p.y!==r.y||d.p.z!==r.z||d.size.x!==r.sx||d.size.y!==r.sy||d.size.z!==r.sz||
+      d.color[0]!==r.red||d.color[1]!==r.green||d.color[2]!==r.blue)return false;
+  }
+ }
  for(let i=0;i<c.walls.length;i++){
   const w=storyWorld.walls[i],r=c.walls[i],q=w.q;
   if(w!==r.wall||w.p.x!==r.x||w.p.y!==r.y||w.p.z!==r.z||w.half.x!==r.hx||w.half.y!==r.hy||w.half.z!==r.hz||
@@ -15631,6 +15642,8 @@ function rememberQuietCanvas(previous,geometryValid){
  if(!c.multi||!quietSelectionMatches(c)){c.selected=selected?.g||null;c.multi=multiSelection.slice();}
  if(!geometryValid){
   c.shadowGeometry=null;
+  c.details=storyWorld.walls.length?storyWorld.details.map(d=>({detail:d,x:d.p.x,y:d.p.y,z:d.p.z,sx:d.size.x,sy:d.size.y,sz:d.size.z,
+   red:d.color[0],green:d.color[1],blue:d.color[2]})):[];
   c.walls=storyWorld.walls.map(w=>({wall:w,x:w.p.x,y:w.p.y,z:w.p.z,hx:w.half.x,hy:w.half.y,hz:w.half.z,qx:w.q?.x,qy:w.q?.y,
    qz:w.q?.z,qw:w.q?.w,red:w.color[0],green:w.color[1],blue:w.color[2],glass:w.glass,furniture:w.furniture}));
  }

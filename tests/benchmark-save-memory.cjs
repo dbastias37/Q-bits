@@ -30,10 +30,10 @@ function createInstrumentedGame(storage){
  assert.equal(moduleSource.split(exportNeedle).length,2,'The store export insertion must be unique');
  const saveGamesSource=moduleSource.replace(exportNeedle,exportNeedle.replace('});',', __memoryChecked:()=>checked});'));
  const harnessFile=path.join(root,'tests/game-harness.cjs'),harnessSource=fs.readFileSync(harnessFile,'utf8');
- const readNeedle="fs.readFileSync(path.join(root,'assets/js/save-games.js'),'utf8')";
+ const readNeedle='vm.runInContext(source, sandbox,';
  assert.equal(harnessSource.split(readNeedle).length,2,'The diagnostic harness insertion must be unique');
  const compiled=new Module(harnessFile,module);compiled.filename=harnessFile;compiled.paths=Module._nodeModulePaths(path.dirname(harnessFile));
- compiled._compile(harnessSource.replace(readNeedle,`(options.saveGamesSource||${readNeedle})`),harnessFile);
+ compiled._compile(harnessSource.replace(readNeedle,"vm.runInContext(source.includes(\"const FORMAT = 'qbits-save'\") ? options.saveGamesSource : source, sandbox,"),harnessFile);
  return compiled.exports({graphics:false,storage,saveGamesSource});
 }
 function ownedGraph(rootObject){
