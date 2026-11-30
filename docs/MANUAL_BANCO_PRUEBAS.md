@@ -89,10 +89,12 @@ El banco guarda familias, contenido, nombres, colores y posiciones. La campaña 
 
 En **Configuración → Juego → Desarme de conjuntos**, elige una opción y pulsa **Guardar**:
 
-- **Inmediato:** mantiene el desarme actual. Al agitar, conservas en la mano la pieza tomada.
-- **Por etapas · banco de pruebas:** suelta y detiene el montaje; sus piezas salen de arriba hacia abajo hacia huecos libres del suelo. No necesitas volver a agitar. Si aparece «libera espacio», mueve los obstáculos: el proceso seguirá solo.
+- **Inmediato.** Todas las piezas comienzan a caer juntas. Al agitar, conservas en la mano la pieza tomada.
+- **Por etapas · banco de pruebas.** Puedes agitar un segundo acoplador mientras el primero se está desarmando. Cada conjunto envía sus piezas hacia huecos libres del suelo. Todos los desarmes comparten un límite de 16 piezas en vuelo y cuatro entregas por fotograma. Si aparece «libera espacio», mueve los obstáculos y la entrega continuará. Los demás conjuntos siguen usando sus propias salidas.
 
 Activa el desarme en piezas sueltas tomando una estructura y haciendo **Shift + varias sacudidas**, o con **Alt → Desarmar en piezas sueltas** sobre el cuerpo seleccionado. Pausar detiene el proceso; salir a otro nivel y volver al banco conserva las piezas pendientes. El contador las muestra como «en desarme». Para repetir la comparación, vuelve a armar o crear el mismo montaje. La campaña y los puzles mantienen el desarme inmediato. Con muchos cubos separados el coste físico final sigue existiendo.
+
+Con **F2** puedes seguir las piezas «en desarme», las activas y las dormidas. **Num8** abre las mediciones del fotograma, incluido el percentil 95. A 60 FPS el presupuesto es de 16,67 ms. [Mediciones con seis acopladores y 2.000 piezas](mediciones/desarme-acopladores/README.md).
 
 La selección se muestra **abajo a la derecha**, frente al contador de población de la izquierda. Conserva los controles de selección y las páginas cuando hay muchas estructuras.
 

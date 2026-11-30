@@ -4,7 +4,7 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco usa Cannon.js 0.6.2 y el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
-**Siguiente paso de rendimiento.** Repetir la escena de 2.000 piezas y 64 rotores en un equipo de juego con GPU física. Registrar la CPU del hilo principal, el tiempo de dibujo con consultas GPU, la cadencia real y los mecanismos activos. El presupuesto para 60 FPS es 16,67 ms. En paralelo, aislar el coste restante del solver a 240 Hz y del dibujo de cuerpos dormidos, manteniendo las comparaciones de estado. [Escenas, comparaciones y JSON](mediciones/frame-budget/README.md).
+**Siguiente paso de rendimiento.** Repetir el desarme inmediato de seis acopladores en una GPU física con F2, F3 y Num8. En el banco de 2.000 piezas el pico ocurre al soltar 1.524 cuerpos en un paso. Investigar el coste de los contactos entre piezas apiladas y el despertar de las cargas cuando se retira un soporte antes de cambiar los criterios de sueño. El modo por etapas ya atiende las seis solicitudes con un presupuesto común. [Medición y reproducción](mediciones/desarme-acopladores/README.md) · [Escenarios con 64 rotores](mediciones/frame-budget/README.md).
 
 ## Estado vigente
 
