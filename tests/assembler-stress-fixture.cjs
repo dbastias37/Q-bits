@@ -29,9 +29,9 @@ function assemblerStressFixture(t, doc, dispatch) {
   }
 
   function material() {
-    return t.groups.flatMap(g => g.parts.map(p =>
-      [p.id, p.shape, p.weight, p.mood.name, p.mood.energy]
-    )).sort((a,b) => a[0]-b[0]);
+    const parts = t.groups.flatMap(g => g.parts);
+    for (const job of t.disassemblyJobs) parts.push(...job.parts.slice(job.cursor));
+    return parts.map(p=>[p.id,p.shape,p.weight,p.mood.name,p.mood.energy]).sort((a,b)=>a[0]-b[0]);
   }
 
   function activity() {
@@ -42,7 +42,7 @@ function assemblerStressFixture(t, doc, dispatch) {
       constraints:t.world.constraints.length, conveyors:t.conveyors.length};
   }
 
-  function release() {
+  function release(mode='instant') {
     check(doc.pointerLockElement === t.canvas, 'Live dismantling requires pointer lock');
     const initialMaterial = JSON.stringify(material());
     const actionMs = [], grabMs = [], totalStart = performance.now();
@@ -69,11 +69,17 @@ function assemblerStressFixture(t, doc, dispatch) {
         if (j===4) actionMs.push(performance.now()-before);
       }
       dispatch('keyup', {code:'ShiftLeft'});
-      check(t.getHeld()?.g.parts.length === 1 && t.getHeld().part.id === id, 'Shake did not release station');
-      t.releaseQubit();
+      if (mode==='staged') {
+        check(t.getHeld()===null && t.disassemblyJobs.length===index+1, 'Shake did not queue station');
+      } else {
+        check(t.getHeld()?.g.parts.length === 1 && t.getHeld().part.id === id, 'Shake did not release station');
+        t.releaseQubit();
+      }
     }
     const sixActionsMs = performance.now()-totalStart;
-    check(t.groups.length === 2000 && t.groups.every(g => g.parts.length === 1), 'Expected 2000 independent physical pieces');
+    check(t.scenePartCount()===2000, 'Lost bank inventory');
+    if (mode==='staged') check(t.pendingDisassemblyCount()===1524, 'Expected six complete queued stations');
+    else check(t.groups.length===2000 && t.groups.every(g=>g.parts.length===1), 'Expected 2000 independent physical pieces');
     check(t.conveyors.length === 0 && t.rotors.length === 0 && t.world.constraints.length === 0, 'Leaked machine constraints or conveyors');
     check(JSON.stringify(material()) === initialMaterial, 'Lost identity, mass, shape, name or energy during dismantling');
     return {actionMs, grabMs, sixActionsMs};

@@ -91,18 +91,20 @@ async function run() {
     // Drain the boot RAF before starting an isolated production loop.
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const hz=Number(options.hz||240);
-    const data=await page.evaluate(hz=>{
+    const mode=options.mode||'instant';
+    if (!['instant','staged'].includes(mode)) throw Error('Invalid release mode');
+    const data=await page.evaluate(({hz,mode})=>{
       const t=__testGame;
       document.body.dataset.booting='false';
       for(const id of ['boot-screen','main-screen','wake-screen','panel','story-dialogue']) document.getElementById(id).hidden=true;
-      t.applyPreferences({physicsHz:hz,shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
+      t.applyPreferences({physicsHz:hz,disassemblyMode:mode,shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
         music:false,guideVoice:false,footsteps:false,joinSounds:false});
       const setup=stress.setup();
       const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
       return {setup,renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
         webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
-    },hz);
+    },{hz,mode});
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
     await page.keyboard.press('F2'); await page.keyboard.press('F3');
@@ -130,16 +132,26 @@ async function run() {
     if (!Number.isInteger(count) || count<3 || !(hz===60||hz===120||hz===240) || data.physicsHz!==hz) throw Error('Invalid measurement configuration');
     await phase('warmup',4);
     const armed=await phase('armed',count);
-    const action=await page.evaluate(()=>{__testGame.setRunning(true);return stress.release();});
+    const action=await page.evaluate(mode=>{__testGame.setRunning(true);return stress.release(mode);},mode);
     console.error('release', JSON.stringify(action));
-    const falling=await phase('falling',count);
-    await page.evaluate(()=>stress.placeAtRest());
-    await phase('idle-warmup',4);
-    const idle=await phase('idle',count);
+    const stages={};
+    if (mode==='staged') {
+      const progress=()=>page.evaluate(()=>({pending:__testGame.pendingDisassemblyCount(),
+        queues:__testGame.disassemblyJobs.length,inFlight:__testGame.disassemblyJobs.reduce((n,j)=>n+j.active.length,0),
+        ...stress.activity()}));
+      const initial=await progress(), delivered=await phase('staged',count), end=await progress();
+      if(end.pending>=initial.pending) throw Error('No staged piece landed during this window');
+      stages.staged={...delivered,initial,end,landed:initial.pending-end.pending};
+    } else {
+      stages.falling=await phase('falling',count);
+      await page.evaluate(()=>stress.placeAtRest());
+      await phase('idle-warmup',4);
+      stages.idle=await phase('idle',count);
+    }
     if(errors.length) throw Error(errors.join('\n'));
     const report={browser:browser.version(),gameSha256:hash(game),
       runtimeSha256:Object.fromEntries(Object.entries(runtime).map(([file,bytes])=>[path.basename(file),hash(bytes)])),
-      viewport:[width,height],phaseFrames:count,...data,action,armed,falling,idle};
+      viewport:[width,height],mode,phaseFrames:count,...data,action,armed,...stages};
     const json=JSON.stringify(report,null,2)+'\n';
     if(options.output) fs.writeFileSync(options.output,json); else process.stdout.write(json);
   } finally {await browser.close();}

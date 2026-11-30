@@ -10,7 +10,7 @@ function fixture(instancing){
   createBuffer:()=>{const id=++next;live.add(id);return id;},deleteBuffer:id=>live.delete(id),
   bindBuffer:(_,id)=>{bound=id;},bufferData:(_,data)=>{buffers.set(bound,Array.from(data));uploads.push(bound);},
   getAttribLocation:(_,name)=>name,getUniformLocation:(_,name)=>name,
-  uniform1f:(name,...value)=>uniforms.set(name,value),uniform2f:(name,...value)=>uniforms.set(name,value),
+  uniform1i:(name,...value)=>uniforms.set(name,value),uniform1f:(name,...value)=>uniforms.set(name,value),uniform2f:(name,...value)=>uniforms.set(name,value),
   uniform3f:(name,...value)=>uniforms.set(name,value),uniform4f:(name,...value)=>uniforms.set(name,value),
   drawArrays:(mode,first,count)=>draws.push({buffer:bound,first,count,uniforms:Object.fromEntries(uniforms)}),
  },{get:(object,key)=>key in object?object[key]:/^[A-Z_]+$/.test(key)?0:()=>{}});
@@ -23,7 +23,6 @@ function fixture(instancing){
    draws.push({first,count,instances,transforms,uniforms:Object.fromEntries(uniforms)});
   };
   const divisor=(index,value)=>divisors.set(index,value);
-  gl.uniform1i=(name,...value)=>uniforms.set(name,value);
   if(instancing==='native'){gl.drawArraysInstanced=draw;gl.vertexAttribDivisor=divisor;}
   else gl.getExtension=name=>name==='ANGLE_instanced_arrays'?{drawArraysInstancedANGLE:draw,vertexAttribDivisorANGLE:divisor}:null;
  }
@@ -133,4 +132,43 @@ test('ordered opaque and outline instances submit the original per-piece GPU pos
   const batched=render(api);assert.deepEqual(batched.surfaces,scalar.surfaces);
   assert(batched.submissions*4<scalar.submissions);
  }
+});
+
+test('stationary mixed geometry rebuilds on a teleport and yields immediately to waking, mood and selection',()=>{
+ const {t,draws,buffers,live}=fixture();
+ Object.assign(t.getVisuals(),{shadows:'off',culling:false,style:'clean'});
+ for(let i=0;i<160;i++){
+  const q=t.Q();q.setFromEuler(0,.31,0);
+  const g=t.makeGroup([{id:i+1,weight:1,shape:i%8===1?'coupler':i%8===2?'pyramid':'cube',p:t.V(i*.12,.05,0),q}],q);
+  g.body.sleep();
+ }
+ function render(){
+  draws.length=0;t.beginVisibilityFrame();t.drawQubits();
+  return draws.filter(d=>d.uniforms.uUseInstances?.[0]===1&&d.uniforms.uKind[0]===1);
+ }
+ const hasX=(batch,x)=>{
+  const stream=buffers.get(batch.buffer);
+  for(let i=0;i<batch.count;i++)if(stream[(batch.first+i)*20+10]===Math.fround(x))return true;
+  return false;
+ };
+ let batches=[];
+ for(let i=0;i<8;i++)batches=render();
+ assert.equal(batches.length,5);
+ const g=t.groups[70],old=batches.find(batch=>hasX(batch,g.body.position.x));
+ g.body.position.x=39.9;
+ batches=render();
+ assert(!live.has(old.buffer));
+ let cached=batches.find(batch=>hasX(batch,g.body.position.x));assert(cached);
+ g.body.wakeUp();batches=render();assert(!live.has(cached.buffer));
+ assert(!batches.some(batch=>hasX(batch,g.body.position.x)));
+ g.body.sleep();cached=render().find(batch=>hasX(batch,g.body.position.x));assert(cached);
+ g.parts[0].mood.blend=[0,1,0];assert(!render().some(batch=>hasX(batch,g.body.position.x)));
+ g.parts[0].mood.blend=[1,0,0];assert(render().some(batch=>hasX(batch,g.body.position.x)));
+ t.setSelected({g,part:g.parts[0]});t.setMultiSelection([g]);
+ assert(!render().some(batch=>hasX(batch,g.body.position.x)));
+ t.setSelected(null);t.setMultiSelection([]);assert(render().some(batch=>hasX(batch,g.body.position.x)));
+ t.removeGroup(g);assert(!render().some(batch=>hasX(batch,39.9)));
+ const remaining=render().map(b=>b.buffer);
+ t.clearNarrativeScene();
+ assert(remaining.every(id=>!live.has(id)),'scene retirement releases the GPU buffers');
 });

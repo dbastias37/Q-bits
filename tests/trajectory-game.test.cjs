@@ -227,17 +227,23 @@ test('duplicating adapted beacons or receivers cannot clone a reserved route ide
 });
 
 function instrumentGL(){
- const atlas=[],glyphs=[],sources=[],buffers=new Map(),uploads=[];let next=0,bound=null;
+ const atlas=[],glyphs=[],sources=[],samplers=new Map(),buffers=new Map(),uploads=[];let next=0,bound=null;
  const gl=new Proxy({
   getShaderParameter:()=>true,getProgramParameter:()=>true,getAttribLocation:()=>0,getUniformLocation:(_program,name)=>name,
   createShader:()=>({}),createProgram:()=>({}),createTexture:()=>({}),isContextLost:()=>false,
   createBuffer:()=>{const id=++next;buffers.set(id,null);return id;},deleteBuffer:id=>buffers.delete(id),bindBuffer:(_target,id)=>{bound=id;},
   bufferData:(_target,data)=>{buffers.set(bound,Array.from(data));uploads.push(bound);},
   texImage2D:(...args)=>{if(args[3]===256&&args[4]===256&&args[8] instanceof Uint8Array)atlas.push(new Uint8Array(args[8]));},
-  shaderSource:(_shader,source)=>sources.push(source),uniform1f:(name,value)=>{if(name==='uTrajectoryGlyph')glyphs.push(value);}
+  uniform1i:(name,value)=>samplers.set(name,value),shaderSource:(_shader,source)=>sources.push(source),uniform1f:(name,value)=>{if(name==='uTrajectoryGlyph')glyphs.push(value);}
  },{get:(object,key)=>key in object?object[key]:/^[A-Z_]+$/.test(key)?0:()=>{}});
- return {gl,atlas,glyphs,sources,buffers,uploads};
+ return {gl,atlas,glyphs,sources,samplers,buffers,uploads};
 }
+
+test('postprocessing can sample the scene texture before any trajectory atlas exists',()=>{
+ const capture=instrumentGL();createGame({gl:capture.gl});
+ assert.equal(capture.atlas.length,0);
+ assert.equal(capture.samplers.get('uTrajectoryAtlas'),3,'unit zero can be attached as the scene color target');
+});
 
 test('render uploads exact 10 by 10 source faces once and uses a blank unpaired placeholder',()=>{
  const capture=instrumentGL(),{t}=lab({gl:capture.gl}),a=beacon(t,-1,-1),b=beacon(t,1,-1),empty=beacon(t,2,-1),route=pair(t,a,b);

@@ -14,19 +14,7 @@ t.applyPreferences({physicsHz:hz,disassemblyMode:'staged',quality:'custom',shado
 const setup=f.setup();t.setRunning(true);let frame=0;const tick=()=>t.frame(frame++*(1000/60));
 for(let i=0;i<12;i++)tick();
 const inventory=()=>hash(JSON.stringify(f.material().map(([id,shape,mass,name])=>[id,shape,mass,name])));
-const original=inventory(),ids=t.assemblerStations().map(s=>s.C.baseId),actions=[],start=performance.now();
-for(const [i,id] of ids.entries()){
- const hit=t.rotorPart(id);
- for(const g of t.rotorConnectedGroups([hit.g])){g.body.position.y+=.42;g.body.aabbNeedsUpdate=true;}
- const raised=t.rotorPart(id);t.setMultiSelection([]);t.grabQubit({...raised,point:raised.p.clone(),distance:.8});
- assert(t.getHeld());t.getHeld().age=.4;dispatch('keydown',{code:'ShiftLeft',repeat:false});
- for(let j=0;j<5;j++){
-  const begin=performance.now();dispatch('mousemove',{movementX:j%2?-50:50,movementY:0,timeStamp:1000+i*1000+j*70});
-  if(j===4)actions.push(performance.now()-begin);
- }
- dispatch('keyup',{code:'ShiftLeft'});assert.equal(t.getHeld(),null);assert.equal(t.disassemblyJobs.length,i+1);
-}
-const sixActionsMs=performance.now()-start,initial=f.activity();
+const original=inventory(),{actionMs:actions,sixActionsMs}=f.release('staged'),initial=f.activity();
 assert.equal(initial.constraints,0);assert.equal(initial.pieces,2000);assert.equal(t.pendingDisassemblyCount(),1524);
 const durations=[],checkpoints=[],clock=t.getTickState(),begin=performance.now();
 let maxAdded=0,maxFlights=0,maxAwake=0,maxContacts=0,firstLanding=0,cpuUs=0;

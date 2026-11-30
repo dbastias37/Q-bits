@@ -465,6 +465,9 @@ for (const [name, offset] of [['aPosition', 0], ['aNormal', 12], ['aPiecePositio
   gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 24, offset);
 }
 const uniforms = Object.fromEntries(['uUseInstances','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
+// The postprocessing framebuffer uses texture unit 0. Keep the route sampler
+// on its own unit even before the first marker allocates the glyph atlas.
+gl.uniform1i(uniforms.uTrajectoryAtlas,3);
 gl.uniform1f(uniforms.uFocal, heldFocus.focal);
 gl.uniform1f(uniforms.uFocusMask, 0);
 gl.uniform3f(uniforms.uRoomSize,room.width,room.height,room.length);
