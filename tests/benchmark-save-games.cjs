@@ -59,10 +59,10 @@ function instrumentedHarness(directory){
  // all other modules still load from the same reference/optimized checkout.
  const filename=path.join(directory,'tests/game-harness.cjs');
  const text=fs.readFileSync(filename,'utf8');
- const needle="fs.readFileSync(path.join(root,'assets/js/save-games.js'),'utf8')";
+ const needle='vm.runInContext(source, sandbox,';
  assert.equal(text.split(needle).length,2,'Diagnostic harness insertion must be unique');
  const compiled=new Module(filename,module);compiled.filename=filename;compiled.paths=Module._nodeModulePaths(path.dirname(filename));
- compiled._compile(text.replace(needle,`(options.saveGamesSource||${needle})`),filename);return compiled.exports;
+ compiled._compile(text.replace(needle,"vm.runInContext(source.includes(\"const FORMAT = 'qbits-save'\") ? options.saveGamesSource : source, sandbox,"),filename);return compiled.exports;
 }
 function setup(version,pieces){
  const directory=roots[version],m=meter(),values=new Map(),clock={wall:1800000000000,monotonic:0};
@@ -78,7 +78,8 @@ function setup(version,pieces){
   const source=fs.readFileSync(path.join(directory,'assets/js/save-games.js'),'utf8');
   const needle='return Object.freeze({VERSION, FORMAT, KEYS, validate, createStore});';
   assert.equal(source.split(needle).length,2,'Diagnostic save-module insertion must be unique');
-  const storeNeedle='return Object.freeze({read, write});';
+  const storeNeedle=source.match(/return Object\.freeze\(\{read, write(?:, revision, verify)?\}\);/)?.[0];
+  assert(storeNeedle,'Store export missing');
   assert.equal(source.split(storeNeedle).length,2,'Diagnostic store insertion must be unique');
   options.saveGamesSource=source.replace(storeNeedle,wrapFunctions(['read','write','readFrom','remember'])+'\n'+storeNeedle)
    .replace(needle,wrapFunctions(['checkJson','checkParsedJson','checkParsedPrototypes','checkLab','checkCampaign','validate','inspect','inspectParsed'])+'\n'+needle);

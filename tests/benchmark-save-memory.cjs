@@ -25,14 +25,15 @@ const sourceHashes=sources();let commit=null;
 try{commit=cp.execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim();}catch{}
 function createInstrumentedGame(storage){
  const moduleFile=path.join(root,'assets/js/save-games.js'),moduleSource=fs.readFileSync(moduleFile,'utf8');
- const exportNeedle='return Object.freeze({read, write});';
+ const exportNeedle=moduleSource.match(/return Object\.freeze\(\{read, write(?:, revision, verify)?\}\);/)?.[0];
+ assert(exportNeedle,'Store export missing');
  assert.equal(moduleSource.split(exportNeedle).length,2,'The store export insertion must be unique');
- const saveGamesSource=moduleSource.replace(exportNeedle,'return Object.freeze({read, write, __memoryChecked:()=>checked});');
+ const saveGamesSource=moduleSource.replace(exportNeedle,exportNeedle.replace('});',', __memoryChecked:()=>checked});'));
  const harnessFile=path.join(root,'tests/game-harness.cjs'),harnessSource=fs.readFileSync(harnessFile,'utf8');
- const readNeedle="fs.readFileSync(path.join(root,'assets/js/save-games.js'),'utf8')";
+ const readNeedle='vm.runInContext(source, sandbox,';
  assert.equal(harnessSource.split(readNeedle).length,2,'The diagnostic harness insertion must be unique');
  const compiled=new Module(harnessFile,module);compiled.filename=harnessFile;compiled.paths=Module._nodeModulePaths(path.dirname(harnessFile));
- compiled._compile(harnessSource.replace(readNeedle,`(options.saveGamesSource||${readNeedle})`),harnessFile);
+ compiled._compile(harnessSource.replace(readNeedle,"vm.runInContext(source.includes(\"const FORMAT = 'qbits-save'\") ? options.saveGamesSource : source, sandbox,"),harnessFile);
  return compiled.exports({graphics:false,storage,saveGamesSource});
 }
 function ownedGraph(rootObject){

@@ -10,8 +10,31 @@ function readQbitsStorage(key){
 }
 const story={ready:false,mode:'menu',scene:'lab',phase:'idle',started:false,elapsed:0,phaseTime:0,dialogue:null,transition:null,intentionalUnlock:false,preserveGrip:false,progress:{},lab:null,guideId:null,dropAligned:false};
 const saveStore=window.QBitsSavedGames.createStore({storage:()=>window.localStorage});
-const saveSession={preparing:false,restoring:false,restoreWarnings:[],labActive:false,labLoaded:false,campaignActive:false,checkpoint:null,nextAutosave:0,returnMode:'menu',focusMode:'campaign',confirmation:null,message:''};
-const AUTOSAVE_MS=15000;
+const saveSession={preparing:false,restoring:false,restoreWarnings:[],labActive:false,labLoaded:false,campaignActive:false,checkpoint:null,returnMode:'menu',focusMode:'campaign',confirmation:null,message:''};
+const AUTOSAVE_MS=10*60*1000;
+const saveRevisions={lab:undefined,campaign:undefined},saveConflicts={lab:false,campaign:false};
+let saveTimer=null,saveActivity=false,awaitingSaveGesture=false,frozenSaveMode=null;
+function cancelSaveTimer(){if(saveTimer!==null){clearTimeout(saveTimer);saveTimer=null;}}
+function armSaveTimer(delay=AUTOSAVE_MS){
+ if(saveTimer===null&&story.mode==='playing'&&!document.hidden&&saveActivity&&!saveConflicts[savedGameMode()]){
+  saveTimer=setTimeout(autosaveGame,delay);
+ }
+}
+function noteSaveActivity(){
+ if(!story.started||!story.ready||sceneAuthoringActive||saveSession.preparing||saveSession.restoring)return;
+ frozenSaveMode=null;saveActivity=true;
+ if(saveTimer===null)armSaveTimer(awaitingSaveGesture?1000:AUTOSAVE_MS);
+}
+function acceptSave(mode){
+ saveRevisions[mode]=saveStore.revision(mode);saveConflicts[mode]=false;
+ cancelSaveTimer();saveActivity=false;awaitingSaveGesture=false;frozenSaveMode=story.mode==='playing'?null:mode;
+}
+function writeGameSlot(mode,data,prepareData){
+ const result=saveStore.write(mode,data,{expected:saveRevisions[mode],skipUnchanged:true,prepareData});
+ if(result.ok)acceptSave(mode);
+ else if(result.conflict)saveConflicts[mode]=true;
+ return result;
+}
 // Native scene authoring is an isolated, unsaved bank runtime.
 let sceneAuthoringActive=false;
 let sceneAuthoringPlacement=null;
@@ -509,6 +532,7 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
  const token=source+':'+id,holders=controlHolds.get(id)||new Set();
  if(down){if(holders.has(token))return;holders.add(token);controlHolds.set(id,holders);if(holders.size>1)return;}
  else {holders.delete(token);if(holders.size)return;controlHolds.delete(id);}
+ if(down&&story.mode==='playing'&&id!=='pause')noteSaveActivity();
  if(id==='tablet'){if(down)toggleTablet();return;}
  if(id==='hud'){setHudInput(down,source);return;}
  const action=window.QBitsControls?.actions.find(a=>a.id===id);if(!action)return;
@@ -621,6 +645,7 @@ function pollGamepadInput(dt){
  }
  for(const code of gamepadRotationCodes){const action=window.QBitsControls.actions.find(a=>a.code===code)?.id;if(!controlHolds.get(action)?.has('keyboard:'+action))keys.delete(code);}gamepadRotationCodes.clear();
  gamepadMove=mode==='game'&&gamepadActive?sample.move:[0,0];
+ if(mode==='game'&&gamepadActive&&(gamepadMove[0]||gamepadMove[1]||sample.look[0]||sample.look[1]))noteSaveActivity();
  if(gamepadActive&&mode==='game'&&storyLookAllowed()&&!storySuspended()){
   const [x,y]=sample.look,speed=2.1*config.sensitivity;yaw-=x*speed*dt;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));pitch=clamp(pitch-y*speed*dt*(config.invertY?-1:1),-Math.PI/2+.012,Math.PI/2-.012);if(x||y)redraw=true;
   if(held&&shiftDown()){for(const [code,pressed]of [['KeyW',gamepadMove[1]<-.1],['KeyS',gamepadMove[1]>.1],['KeyA',gamepadMove[0]<-.1],['KeyD',gamepadMove[0]>.1]]){if(pressed){keys.add(code);gamepadRotationCodes.add(code);}}}
@@ -780,9 +805,12 @@ document.addEventListener('mousemove', event => {
   // Never simulate capture by merely hiding the cursor.
   if (document.pointerLockElement !== canvas || !storyLookAllowed() || storySuspended() || story.transition) return;
   if (marquee) { updateMarquee(event); return; }
+  if(event.movementX||event.movementY)noteSaveActivity();
   noteSpeechLook(event.movementX,event.movementY);
   noteAssemblyShake(event.movementX,event.movementY,event.timeStamp);
   noteFamilyShake(event.movementX,event.movementY,event.timeStamp);
+  // Chromium can send a stationary pointer event after a HUD layout change.
+  if(event.movementX===0&&event.movementY===0)return;
   gamepadActive=false;
   const mouse=savedPreferences.controls?.keyboard||{sensitivity:1,invertY:false};
   yaw -= event.movementX * 0.002 * mouse.sensitivity;
@@ -795,9 +823,10 @@ document.addEventListener('keyup', onPhysicalKeyUp);
 window.addEventListener('blur',()=>{resetGameInputs();if(story.ready&&story.mode==='playing')openPauseMenu();else pause();});
 document.addEventListener('visibilitychange', () => {
   resetSimulationClock();
-  if(document.hidden){resetGameInputs();if(story.ready&&story.mode==='playing')openPauseMenu();else pause();saveCurrentGame();}
+  if(document.hidden){resetGameInputs();if(story.ready&&story.mode==='playing'&&!story.transition)openPauseMenu();else{pause();saveCurrentGame();}}
 });
 window.addEventListener('pagehide',()=>{saveCurrentGame();});
+document.addEventListener('change',noteSaveActivity,true);
 window.addEventListener('resize', resize);
 canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
@@ -865,15 +894,20 @@ let familySerial=0,familyPlacement=null,familyActive=null,familyUi=null,familySh
 const groups=[],cargos=[],rotors=[];let rotorSerial=0;
 // SLEEPY bodies still integrate. Cannon 0.6.2 emits sleep on its timer,
  // but a direct Body.sleep() clears velocity without dispatching that event.
+const routedGroups=new Set(),linkedSensorParts=new Set();
+let materialCensus=null;
 const awakeGroups=new Set(),mechanicalWakes=new Set(),floorSettleGroups=new Set();
 let idleMoodBatch=null;
 function groupWoke(){
  const g=this.qubitGroup;
+ forgetSleepingSupports(this);
  if(!g.virtualConveyor)awakeGroups.add(g);
  mechanicalWakes.add(g);
  if(idleMoodBatch)flushIdleMoods();
 }
-function groupSlept(){awakeGroups.delete(this.qubitGroup);}
+function groupSlept(){
+ if(awakeGroups.delete(this.qubitGroup))rememberSleepingSupports(this);
+}
 function sleepGroupBody(){CANNON.Body.prototype.sleep.call(this);groupSlept.call(this);}
 const flightStates=new Map();
 // Only ownership and connections survive a substep. Positions, contacts and
@@ -882,8 +916,9 @@ const flightStates=new Map();
 let mechanicalStepCache=null,mechanicalTopology=null,sensorContactsCache=null;
 const emptySensorContacts=Object.freeze([]);
 function invalidateMechanicalIndex(){
+ noteSaveActivity();
  if(idleMoodBatch)flushIdleMoods();
- mechanicalTopology=null;sensorContactsCache=null;
+ mechanicalTopology=null;sensorContactsCache=null;materialCensus=null;
  if(mechanicalStepCache)mechanicalStepCache.groupWeights=null;
  invalidatePowerSupplyCache();
 }
@@ -1306,12 +1341,13 @@ function installCannonGeometryCompatibility(){
  };
  // A convex's first transformed vertex contributes to both extrema. Its
  // vertex ordering must never change which physical points the AABB encloses.
+ const minimum=Math.min,maximum=Math.max;
  CANNON.ConvexPolyhedron.prototype.calculateWorldAABB=function(position,quaternion,min,max){
   min.set(Infinity,Infinity,Infinity);max.set(-Infinity,-Infinity,-Infinity);
   for(const vertex of this.vertices){
    quaternion.vmult(vertex,point);point.vadd(position,point);
-   min.x=Math.min(min.x,point.x);min.y=Math.min(min.y,point.y);min.z=Math.min(min.z,point.z);
-   max.x=Math.max(max.x,point.x);max.y=Math.max(max.y,point.y);max.z=Math.max(max.z,point.z);
+   min.x=minimum(min.x,point.x);min.y=minimum(min.y,point.y);min.z=minimum(min.z,point.z);
+   max.x=maximum(max.x,point.x);max.y=maximum(max.y,point.y);max.z=maximum(max.z,point.z);
   }
  };
  // Match Narrowphase.getContacts: world q = body q * local shape q;
@@ -1327,6 +1363,193 @@ function installCannonGeometryCompatibility(){
  };
 }
 installCannonGeometryCompatibility();
+// The material colliders keep their local hull topology for their lifetime.
+// Cannon revisits the same hull for several neighbours per substep. Transform
+// its normals, edges and the origin used by Cannon's SAT projection once per
+// pose. Use the original first-axis tie break and face clipping order.
+function installMaterialContactHulls(){
+ const prototype=CANNON.ConvexPolyhedron.prototype;
+ const nativeAxis=prototype.findSeparatingAxis,nativeClip=prototype.clipFaceAgainstHull;
+ const sqrt=Math.sqrt;
+ const localDirection=V(),zero=V(),cross=V(),intervalA=[0,0],intervalB=[0,0];
+ const prepared=(hull,position,rotation)=>{
+  let data=hull.materialContactCache;
+  if(!data){
+   const faces=hull.faces,normals=hull.faceNormals;
+   // Use the same neighbours as clipFaceAgainstHull, including its face-index
+   // ordering at vertices shared by three faces.
+   const adjacent=faces.map((face,f)=>faces.map((other,id)=>other.some(v=>face.includes(v))&&id!==f?id:-1).filter(id=>id>=0));
+   const axisIds=[];
+   for(let i=0;i<normals.length;i++){
+    const v=normals[i];
+    if(!axisIds.some(id=>normals[id].x===-v.x&&normals[id].y===-v.y&&normals[id].z===-v.z))axisIds.push(i);
+   }
+   data=hull.materialContactCache={p:V(),q:Q(),inverse:Q(),origin:V(),normals:normals.map(()=>V()),edges:hull.uniqueEdges.map(()=>V()),
+    vertices:hull.vertices,half:hull.materialContactBox,axisIds,adjacent,constants:faces.map((_,i)=>hull.getPlaneConstantOfFace(i)),initialized:false,poseRevision:0};
+  }
+  if(kernel&&!data.packet&&data.vertices.length<=9&&data.axisIds.length<=9&&data.edges.length<=7){
+   const packet=data.packet=new Float64Array(hullDoubles);
+   let slot=topologySlots.get(hull.materialContactHull);
+   if(slot===undefined){
+    slot=topologySlots.size;topologySlots.set(hull.materialContactHull,slot);
+    const at=slot*faceBytes;faceTable[at]=hull.faces.length;
+    for(let i=0;i<hull.faces.length;i++){
+     const face=hull.faces[i];faceTable[at+1+i]=face.length;
+     for(let j=0;j<face.length;j++){faceTable[at+10+4*i+j]=face[j];faceTable[at+46+4*i+j]=data.adjacent[i][j];}
+    }
+   }
+   data.topology=packetBase+dataBytes+slot*faceBytes;
+   for(let i=0;i<hull.faces.length;i++)packet[118+i]=data.constants[i];
+   if(data.half)storeVector(packet,10,data.half);
+   packet[13]=data.vertices.length;packet[14]=data.axisIds.length;packet[15]=data.edges.length;
+   for(let i=0;i<data.vertices.length;i++)storeVector(packet,16+3*i,data.vertices[i]);
+   data.initialized=false;
+  }
+  const rotated=!data.initialized||data.q.x!==rotation.x||data.q.y!==rotation.y||data.q.z!==rotation.z||data.q.w!==rotation.w;
+  if(rotated){
+   data.q.copy(rotation);
+   // This is exactly the quaternion Cannon uses for vectorToLocalFrame.
+   data.inverse.set(rotation.x,rotation.y,rotation.z,-rotation.w);
+   for(let i=0;i<data.normals.length;i++)rotation.vmult(hull.faceNormals[i],data.normals[i]);
+   for(let i=0;i<data.edges.length;i++)rotation.vmult(hull.uniqueEdges[i],data.edges[i]);
+   if(data.packet){
+    storeVector(data.packet,0,data.inverse);data.packet[3]=data.inverse.w;
+    for(let i=0;i<data.axisIds.length;i++)storeVector(data.packet,43+3*i,data.normals[data.axisIds[i]]);
+    for(let i=0;i<data.edges.length;i++)storeVector(data.packet,70+3*i,data.edges[i]);
+    for(let i=0;i<data.normals.length;i++)storeVector(data.packet,91+3*i,data.normals[i]);
+   }
+  }
+  if(rotated||data.p.x!==position.x||data.p.y!==position.y||data.p.z!==position.z){
+   data.poseRevision++;data.p.copy(position);zero.vsub(position,data.origin);rotation.conjugate(contactConjugate).vmult(data.origin,data.origin);
+   if(data.packet){storeVector(data.packet,4,data.origin);storeVector(data.packet,7,position);}
+  }
+  data.initialized=true;return data;
+ };
+ // Each material hull fits the fixed layout in physics/hull-sat.h. Only two
+ // packets and an output axis enter WebAssembly memory regardless of scene size.
+ const hullDoubles=127,faceBytes=82;
+ const topologySlots=new Map();
+ let kernel=null,clipKernel,kernelUnavailable=false,packetView,packetBase,faceTable;
+ const axisAt=hullDoubles*2,contactsAt=axisAt+3;
+ const dataBytes=8*(contactsAt+3+4*16);
+ let savedA=null,savedB=null,savedPoseA=-1,savedPoseB=-1;
+ const storeVector=(array,at,v)=>{array[at]=v.x;array[at+1]=v.y;array[at+2]=v.z;};
+ const loadKernel=()=>{
+  if(kernel||kernelUnavailable||!window.QBitsContactModule)return;
+  try{
+   const instance=new WebAssembly.Instance(window.QBitsContactModule).exports;
+   if(typeof instance.material_sat!=='function'){kernelUnavailable=true;return;}
+   packetBase=Number(instance.__heap_base.value);
+   const bytesNeeded=packetBase+dataBytes+4*faceBytes-instance.memory.buffer.byteLength;
+   if(bytesNeeded>0)instance.memory.grow(Math.ceil(bytesNeeded/65536));
+   packetView=new Float64Array(instance.memory.buffer,packetBase,dataBytes/8);
+   faceTable=new Uint8Array(instance.memory.buffer,packetBase+dataBytes,4*faceBytes);
+   clipKernel=instance.material_clip;
+   kernel=instance.material_sat;
+  }catch{kernelUnavailable=true;}
+ };
+ const contactConjugate=Q();
+ const project=(data,axis,interval)=>{
+  const dir=data.inverse.vmult(axis,localDirection),offset=data.origin.dot(dir);
+  let min,max;
+  if(data.half){
+   // Projection on a local box is extremal at the signed corner. The three
+   // products and their sum retain Cannon's vertex dot-product ordering.
+   const h=data.half,x=dir.x*h.x,y=dir.y*h.y,z=dir.z*h.z;
+   max=(x<0?-x:x)+(y<0?-y:y)+(z<0?-z:z);min=-max;
+  }else{
+   const v=data.vertices;min=max=v[0].dot(dir);
+   for(let i=1;i<v.length;i++){const value=v[i].dot(dir);if(value<min)min=value;else if(value>max)max=value;}
+  }
+  interval[0]=min-offset;interval[1]=max-offset;
+ };
+ const separation=(a,b,axis)=>{
+  project(a,axis,intervalA);project(b,axis,intervalB);
+  if(intervalB[0]>intervalA[1]||intervalA[0]>intervalB[1])return -1;
+  const left=intervalA[1]-intervalB[0],right=intervalB[1]-intervalA[0];return right>left?left:right;
+ };
+ prototype.findSeparatingAxis=function(other,p,q,op,oq,target,faceListA,faceListB){
+  if(!this.materialContactHull||!other.materialContactHull||faceListA||faceListB||this===other||this.uniqueAxes||other.uniqueAxes)return nativeAxis.apply(this,arguments);
+  if(!kernel)loadKernel();
+  const a=prepared(this,p,q),b=prepared(other,op,oq);
+  if(kernel&&a.packet&&b.packet){
+   packetView.set(a.packet,0);packetView.set(b.packet,hullDoubles);
+   savedA=a;savedB=b;savedPoseA=a.poseRevision;savedPoseB=b.poseRevision;
+   if(!kernel(packetBase,packetBase+8*hullDoubles,packetBase+16*hullDoubles))return false;
+   const at=2*hullDoubles;target.set(packetView[at],packetView[at+1],packetView[at+2]);return true;
+  }
+  let best=Number.MAX_VALUE;
+  for(const shape of [a,b])for(const i of shape.axisIds){
+   const axis=shape.normals[i],depth=separation(a,b,axis);
+   if(depth<0)return false;if(depth<best){best=depth;target.copy(axis);}
+  }
+  for(const ea of a.edges)for(const eb of b.edges){
+   ea.cross(eb,cross);
+   const x=cross.x,y=cross.y,z=cross.z;
+   if(x<=1e-6&&x>=-1e-6&&y<=1e-6&&y>=-1e-6&&z<=1e-6&&z>=-1e-6)continue;
+   const scale=1/sqrt(x*x+y*y+z*z);
+   cross.set(x*scale,y*scale,z*scale);const depth=separation(a,b,cross);
+   if(depth<0)return false;if(depth<best){best=depth;target.copy(cross);}
+  }
+  op.vsub(p,cross);if(cross.dot(target)>0)target.negate(target);
+  return true;
+ };
+ // Clip a convex polygon in two reusable buffers. Retained result points are
+ // independent of the buffers; the solver can keep every original contact.
+ const polygonA=[],polygonB=[];
+ const slot=(buffer,i)=>buffer[i]||(buffer[i]=V());
+ const incident=[],nativeClipAgainstHull=prototype.clipAgainstHull;
+ prototype.clipAgainstHull=function(p,q,other,op,oq,axis,minDepth,maxDepth,result){
+  if(!this.materialContactHull||!other.materialContactHull||this===other)return nativeClipAgainstHull.apply(this,arguments);
+  const data=prepared(other,op,oq);
+  if(clipKernel&&savedA&&this.materialContactCache===savedA&&data===savedB&&
+     prepared(this,p,q).poseRevision===savedPoseA&&data.poseRevision===savedPoseB){
+   storeVector(packetView,axisAt,axis);
+   const count=clipKernel(packetBase,savedA.topology,packetBase+8*hullDoubles,savedB.topology,
+    packetBase+axisAt*8,minDepth,maxDepth,packetBase+contactsAt*8);
+   if(count){
+    const normal=V();normal.set(packetView[contactsAt],packetView[contactsAt+1],packetView[contactsAt+2]);
+    for(let i=0;i<count;i++){
+     const at=contactsAt+3+4*i,point=V();point.set(packetView[at],packetView[at+1],packetView[at+2]);
+     result.push({point,normal,depth:packetView[at+3]});
+    }
+   }
+   return;
+  }
+  let face=0,best=-Number.MAX_VALUE;
+  for(let i=0;i<data.normals.length;i++){const dot=data.normals[i].dot(axis);if(dot>best){face=i;best=dot;}}
+  const vertices=other.faces[face];incident.length=vertices.length;
+  for(let i=0;i<vertices.length;i++){const point=slot(incident,i);oq.vmult(other.vertices[vertices[i]],point);op.vadd(point,point);}
+  this.clipFaceAgainstHull(axis,p,q,incident,minDepth,maxDepth,result);
+ };
+ prototype.clipFaceAgainstHull=function(axis,p,q,polygon,minDepth,maxDepth,result){
+  if(!this.materialContactHull)return nativeClip.apply(this,arguments);
+  const data=prepared(this,p,q);
+  let face=-1,best=Number.MAX_VALUE;
+  for(let i=0;i<data.normals.length;i++){const dot=data.normals[i].dot(axis);if(dot<best){face=i;best=dot;}}
+  if(face<0)return;
+  let input=polygon,output=polygonA,count=polygon.length;
+  for(let edge=0;edge<this.faces[face].length;edge++){
+   if(count<2)return;
+   const side=data.adjacent[face][edge],normal=data.normals[side],plane=data.constants[side]-normal.dot(p);
+   let prev=input[count-1],prevDepth=normal.dot(prev)+plane,written=0;
+   for(let i=0;i<count;i++){
+    const next=input[i],nextDepth=normal.dot(next)+plane;
+    if((prevDepth<0)!==(nextDepth<0))prev.lerp(next,prevDepth/(prevDepth-nextDepth),slot(output,written++));
+    if(nextDepth<0)slot(output,written++).copy(next);
+    prev=next;prevDepth=nextDepth;
+   }
+   input=output;output=input===polygonA?polygonB:polygonA;count=written;
+  }
+  const normal=data.normals[face],plane=data.constants[face]-normal.dot(p);
+  for(let i=0;i<count;i++){
+   const point=input[i],distance=normal.dot(point)+plane,depth=minDepth>=distance?minDepth:distance;
+   if(depth<=maxDepth&&depth<=0)result.push({point:V().copy(point),normal,depth});
+  }
+ };
+}
+installMaterialContactHulls();
+
 
 const world=new CANNON.World();world.gravity.set(0,-settings.gravity,0);world.allowSleep=true;
 installTrackedCollisionMatrices(world);
@@ -1490,8 +1713,40 @@ function installSapPassivePairFilter(physicsWorld){
 // equation. Small pairs, planes and unsupported shapes keep the native path.
 function installCompoundNarrowphase(physicsWorld){
  const narrowphase=physicsWorld.narrowphase,nativeGetContacts=narrowphase.getContacts;
+ const nativeFriction=narrowphase.createFrictionEquationsFromContact,same=Object.is;
+ let batchingFriction=false,previousContact=null,tangentA=null,tangentB=null,previousMaterial=null;
+ narrowphase.createFrictionEquationsFromContact=function(contact,result){
+  if(!batchingFriction)return nativeFriction.call(this,contact,result);
+  // Points clipped on one face share their normal, materials, and body pair.
+  // Copy the first pair's exact tangents, limits and SPOOK coefficients; keep
+  // a distinct equation and the actual arm of each individual contact.
+  const c=previousContact;
+  if(c&&!this.enableFrictionReduction&&c.bi===contact.bi&&c.bj===contact.bj&&c.si===contact.si&&c.sj===contact.sj&&
+     this.currentContactMaterial===previousMaterial&&same(c.ni.x,contact.ni.x)&&same(c.ni.y,contact.ni.y)&&same(c.ni.z,contact.ni.z)){
+   const pool=this.frictionEquationPool;
+   for(let i=0;i<2;i++){
+    const source=i?tangentB:tangentA;
+    const eq=pool.length?pool.pop():new CANNON.FrictionEquation(contact.bi,contact.bj,source.maxForce);
+    eq.bi=contact.bi;eq.bj=contact.bj;eq.minForce=source.minForce;eq.maxForce=source.maxForce;
+    eq.ri.copy(contact.ri);eq.rj.copy(contact.rj);eq.t.copy(source.t);
+    eq.a=source.a;eq.b=source.b;eq.eps=source.eps;eq.enabled=contact.enabled;result.push(eq);
+   }
+   return true;
+  }
+  const added=nativeFriction.call(this,contact,result);
+  previousContact=added&&!this.enableFrictionReduction?contact:null;
+  if(previousContact){tangentA=result[result.length-2];tangentB=result[result.length-1];previousMaterial=this.currentContactMaterial;}
+  return added;
+ };
  narrowphase.getContacts=function(pairsA,pairsB,world,result,oldContacts,frictionResult,frictionPool){
   if(traceCall)traceCall('narrowphase.getContacts');
+  batchingFriction=true;previousContact=null;
+  let needsIndex=false;
+  for(let i=0;i<pairsA.length;i++)if(pairsA[i].shapes.length*pairsB[i].shapes.length>=1024){needsIndex=true;break;}
+  if(!needsIndex){
+   try{return nativeGetContacts.call(this,pairsA,pairsB,world,result,oldContacts,frictionResult,frictionPool);}
+   finally{batchingFriction=false;previousContact=null;tangentA=tangentB=previousMaterial=null;}
+  }
   this.contactPointPool=oldContacts;this.frictionEquationPool=frictionPool;this.result=result;this.frictionResult=frictionResult;
   const prepared=new Map(),oneA=[],oneB=[],candidates=[];
   const prepare=body=>{
@@ -1531,7 +1786,7 @@ function installCompoundNarrowphase(physicsWorld){
      }
     }
    }
-  }finally{prepared.clear();oneA.length=oneB.length=candidates.length=0;}
+  }finally{batchingFriction=false;previousContact=null;tangentA=tangentB=previousMaterial=null;prepared.clear();oneA.length=oneB.length=candidates.length=0;}
  };
 }
 // Cannon 0.6.2 keeps each equation's Jacobian and each body's solve inertia
@@ -1539,12 +1794,36 @@ function installCompoundNarrowphase(physicsWorld){
 // times per equation. Prepare those vectors once and keep the impulse loop
 // contiguous. A custom motor can observe each impulse: let Cannon run that
 // entire solve so callbacks see exactly the same intermediate body state.
+const motorImpulseObservers=new WeakMap();
 function installDenseContactSolver(solver){
  const nativeSolve=solver.solve,equationPrototype=CANNON.Equation.prototype;
+ const stockRows=new Set([CANNON.ContactEquation,CANNON.FrictionEquation,CANNON.RotationalEquation,CANNON.RotationalMotorEquation]);
  // Each nine-value Jacobian block stores spatial, rotational and I⁻¹·rotational.
  const sideB=9,massA=18,massB=19,epsilon=20,minimum=21,maximum=22;
  const rhs=23,inverseC=24,accumulated=25,bodyA=26,bodyB=27,rowSize=28,bodySize=6;
- let rows=new Float64Array(0),velocities=new Float64Array(0);
+ let rows=new Float64Array(0),velocities=new Float64Array(0),kernel=null,kernelDisabled=false;
+ // A single reusable linear buffer feeds both the JS preparation and the
+ // optional Wasm sweep. No per-step transfers or state shared across worlds.
+ let rowCapacity=0,bodyCapacity=0;
+ function reserveKernel(rowLength,bodyLength){
+  if(kernelDisabled||!window.QBitsContactModule)return false;
+  try{
+   if(!kernel)kernel=new WebAssembly.Instance(window.QBitsContactModule).exports;
+   if(rowLength>rowCapacity||bodyLength>bodyCapacity){
+    rowCapacity=Math.max(rowLength,Math.ceil(rowCapacity*1.5));
+    bodyCapacity=Math.max(bodyLength,Math.ceil(bodyCapacity*1.5));
+    const start=kernel.__heap_base.value,split=start+rowCapacity*8,end=split+bodyCapacity*8;
+    if(end>kernel.memory.buffer.byteLength)kernel.memory.grow(Math.ceil((end-kernel.memory.buffer.byteLength)/65536));
+    rows=new Float64Array(kernel.memory.buffer,start,rowCapacity);
+    velocities=new Float64Array(kernel.memory.buffer,split,bodyCapacity);
+   }
+   return true;
+  }catch{
+   kernelDisabled=true;kernel=null;
+   rows=new Float64Array(0);velocities=new Float64Array(0);
+   return false;
+  }
+ }
  const writeAxis=(row,offset,element,body)=>{
   const linear=element.spatial,angular=element.rotational,m=body.invInertiaWorldSolve.elements;
   row[offset]=linear.x;row[offset+1]=linear.y;row[offset+2]=linear.z;
@@ -1569,14 +1848,23 @@ function installDenseContactSolver(solver){
  solver.solve=function(dt,physicsWorld){
   const equations=this.equations,bodies=physicsWorld.bodies,count=equations.length;
   if(count<128)return nativeSolve.call(this,dt,physicsWorld);
-  for(const eq of equations){
-   if((eq.constructor!==CANNON.ContactEquation&&eq.constructor!==CANNON.FrictionEquation)||
-      eq.computeB!==eq.constructor.prototype.computeB||eq.computeC!==equationPrototype.computeC||
-      eq.computeGWlambda!==equationPrototype.computeGWlambda||eq.addToWlambda!==equationPrototype.addToWlambda||
+  let meters=null;
+  for(let i=0;i<count;i++){
+   const eq=equations[i];
+   if(!stockRows.has(eq.constructor)||eq.computeB!==eq.constructor.prototype.computeB||
+      eq.computeC!==equationPrototype.computeC||eq.computeGWlambda!==equationPrototype.computeGWlambda||
       bodies[eq.bi.index]!==eq.bi||bodies[eq.bj.index]!==eq.bj)return nativeSolve.call(this,dt,physicsWorld);
+   if(eq.addToWlambda!==equationPrototype.addToWlambda){
+    const meter=motorImpulseObservers.get(eq);
+    // This game's meter starts at zero and sums the same deltas as lambda.
+    // Preserve per-iteration callbacks for any other observer or initial state.
+    if(!meter||meter.callback!==eq.addToWlambda||meter.rotor.motorImpulse)return nativeSolve.call(this,dt,physicsWorld);
+    (meters||=[]).push({rotor:meter.rotor,row:i});
+   }
   }
   for(const body of bodies)body.updateSolveMassProperties();
   const required=count*rowSize,bodyLength=bodies.length*bodySize;
+  const useKernel=reserveKernel(required,bodyLength);
   if(rows.length<required)rows=new Float64Array(Math.max(required,Math.ceil(rows.length*1.5)));
   if(velocities.length<bodyLength)velocities=new Float64Array(Math.max(bodyLength,Math.ceil(velocities.length*1.5)));
   velocities.fill(0,0,bodyLength);
@@ -1592,7 +1880,8 @@ function installDenseContactSolver(solver){
   }
   const toleranceSquared=this.tolerance*this.tolerance;
   let iteration=0;
-  for(;iteration<this.iterations;iteration++){
+  if(useKernel)iteration=kernel.sweep(r.byteOffset,count,v.byteOffset,this.iterations,toleranceSquared);
+  else for(;iteration<this.iterations;iteration++){
    let totalDelta=0;
    for(let at=0;at<required;at+=rowSize){
     const a=r[at+bodyA],b=r[at+bodyB],lambda=r[at+accumulated];
@@ -1605,6 +1894,7 @@ function installDenseContactSolver(solver){
    }
    if(toleranceSquared>totalDelta*totalDelta)break;
   }
+  if(meters&&this.iterations>0)for(const meter of meters)meter.rotor.motorImpulse=r[meter.row*rowSize+accumulated];
   for(let i=0;i<bodies.length;i++){
    const body=bodies[i],at=i*bodySize;
    body.vlambda.set(v[at],v[at+1],v[at+2]);body.wlambda.set(v[at+3],v[at+4],v[at+5]);
@@ -1706,6 +1996,8 @@ function addRigidCollisionShapes(body,parts,retiredShapes=null){
   const part=collider.parts[0],profile=unitProfile(part),previous=retiredShapes?.get(part.id);
   const h=previous?.halfExtents,retained=!collider.half&&(isTBit(part)||(h?.x===HALF&&h.y===HALF&&h.z===HALF))&&previous;
   const shape=retained|| (collider.half?new CANNON.Box(collider.half):isTBit(part)?new CANNON.ConvexPolyhedron(profile.vertices.map(v=>v.clone()),profile.faces.map(f=>f.slice())):cubeShape());
+  const hull=shape.convexPolyhedronRepresentation||shape;
+  hull.materialContactHull=shape.halfExtents?'cube':unitShape(part);hull.materialContactBox=shape.halfExtents;
   // Welds retain individual convexes. A split can also retain the exact
   // single-cell box. A merged run is never assigned to a released piece.
   if(retained){
@@ -1732,11 +2024,12 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null)
  const local=parts.map(p=>{const shape=unitShape(p),mood=newMood(p.id,p.mood);if(!p.mood&&shape!=='cube')mood.name=(shape==='coupler'?'Enganche ':'T-bit ')+p.id;return {id:p.id,weight:p.weight,shape,offset:inv.vmult(sub(p.p,center)),q:inv.mult(p.q),mood};});
  const partShapes=addRigidCollisionShapes(body,local,retiredShapes),materialShapeCount=body.shapes.length;
  body.updateMassProperties();world.addBody(body);
- const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
+ const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
 function removeGroup(g,controllersStopped=false){
  if(traceCall)traceCall('removeGroup');
+ for(const p of g.parts)linkedSensorParts.delete(p);
  feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g,controllersStopped);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
  g.body.removeEventListener('wakeup',groupWoke);g.body.removeEventListener('sleep',groupSlept);delete g.body.sleep;
  awakeGroups.delete(g);mechanicalWakes.delete(g);floorSettleGroups.delete(g);
@@ -2429,7 +2722,19 @@ function aimQubit(max=2.7,dir=direction()){
  const origin=V(...camera),cached=targetAimCache?.find(c=>c.x===origin.x&&c.y===origin.y&&c.z===origin.z&&c.dx===dir.x&&c.dy===dir.y&&c.dz===dir.z&&c.max>=max);
  if(cached)return cached.hit&&cached.hit.distance<max?cached.hit:null;
  let hit=null,best=Math.min(puzzleRayLimit(max,dir),raycastCargo(max,dir)?.distance??max);
- for(const g of groups){const candidates=rayGroupCandidates(g,origin,dir,best);if(!candidates)continue;
+ // Reject whole bodies against the ray segment before allocating a pose or
+ // projecting a sphere. Use live centres so input immediately sees teleports.
+ const prefilter=groups.length>=128;
+ const endX=origin.x+dir.x*best,endY=origin.y+dir.y*best,endZ=origin.z+dir.z*best;
+ const lowX=Math.min(origin.x,endX),highX=Math.max(origin.x,endX);
+ const lowY=Math.min(origin.y,endY),highY=Math.max(origin.y,endY);
+ const lowZ=Math.min(origin.z,endZ),highZ=Math.max(origin.z,endZ);
+ for(const g of groups){
+  if(prefilter&&!g.virtualConveyor){
+   const body=g.body,p=body.position,r=body.boundingRadius+1e-7;
+   if(p.y+r<lowY||p.y-r>highY||p.x+r<lowX||p.x-r>highX||p.z+r<lowZ||p.z-r>highZ)continue;
+  }
+  const candidates=rayGroupCandidates(g,origin,dir,best);if(!candidates)continue;
   for(const part of candidates){const pose=partPose(g,part),r=rayPart(origin,dir,pose,best);if(r&&r.distance<best){best=r.distance;hit={...r,g,part};}}
  }
  // Decorative belt skins, the curtain and the status switch pick their own
@@ -2559,6 +2864,7 @@ function grabQubit(hitOverride=null){
 function releaseQubit(join=false){
  resetAssemblyShake();
  if(!held)return;
+ noteSaveActivity();
  if(held.family){
   const grip=held,b=grip.family.body;world.removeConstraint(grip.joint);world.removeBody(grip.anchorBody);b.angularDamping=grip.familyDamping;b.fixedRotation=false;b.updateMassProperties();b.velocity.set(0,0,0);b.angularVelocity.set(0,0,0);b.force.set(0,0,0);b.torque.set(0,0,0);b.wakeUp();held=null;snap=null;familyShake=null;story.dockCandidate=null;redraw=true;return;
  }
@@ -5870,6 +6176,7 @@ function refreshRotors(rebound=null){
    // Cannon 0.6 caps impulse (not torque) and does not expose a multiplier.
    const motor=rotor.constraint.motorEquation,applyImpulse=motor.addToWlambda;
    motor.addToWlambda=function(impulse){rotor.motorImpulse=(rotor.motorImpulse||0)+impulse;return applyImpulse.call(this,impulse);};
+   if(applyImpulse===CANNON.Equation.prototype.addToWlambda)motorImpulseObservers.set(motor,{rotor,callback:motor.addToWlambda});
    world.addConstraint(rotor.constraint);
   }
  }
@@ -5924,7 +6231,11 @@ const mechanicalRestRecords=new Map(),mechanicalFloorSupports=new Map();
 let mechanicalRestStep=[],mechanicalRestRefine=false;
 function restBodyPose(body){return [body.position.x,body.position.y,body.position.z,body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w];}
 function restPoseUnchanged(body,pose){const p=restBodyPose(body);return p.every((v,i)=>v===pose[i]);}
-function restPoseDistanceSquared(body,old){const p=restBodyPose(body),radius=Math.max(.045,body.boundingRadius),dot=Math.min(1,Math.abs(p[3]*old[3]+p[4]*old[4]+p[5]*old[5]+p[6]*old[6]));return (p[0]-old[0])**2+(p[1]-old[1])**2+(p[2]-old[2])**2+8*(1-dot)*radius*radius;}
+function restPoseDistanceSquared(body,old){
+ const p=body.position,q=body.quaternion,radius=Math.max(.045,body.boundingRadius);
+ const dot=Math.min(1,Math.abs(q.x*old[3]+q.y*old[4]+q.z*old[5]+q.w*old[6]));
+ return (p.x-old[0])**2+(p.y-old[1])**2+(p.z-old[2])**2+8*(1-dot)*radius*radius;
+}
 function restFloorStamp(){return [...restBodyPose(floor),floor.type,floor.mass,floor.collisionResponse,floor.collisionFilterGroup,floor.collisionFilterMask,floor.material,floor.material?.friction,world.gravity.x,world.gravity.y,world.gravity.z,world.defaultContactMaterial.friction,...floor.shapes.flatMap((s,i)=>[s,...floor.shapeOffsets[i].toArray(),...floor.shapeOrientations[i].toArray(),s.collisionResponse,s.material,s.material?.friction])];}
 function restSupportFriction(body){
  let friction=world.defaultContactMaterial.friction;const materials=[body.material,...body.shapes.map(s=>s.material)].filter(Boolean),base=[floor.material,...floor.shapes.map(s=>s.material)].filter(Boolean);
@@ -5949,8 +6260,75 @@ function restTopologyUnchanged(record){
 function discardMechanicalRest(key,record,wake=false){
  for(const g of record.members){mechanicalFloorSupports.delete(g);if(wake&&groups.includes(g)&&g.body.type===CANNON.Body.DYNAMIC)g.body.wakeUp();}mechanicalRestRecords.delete(key);
 }
+// Cannon omits contacts between two sleepers. Remember actual lower bodies
+// when a piece sleeps, so taking out the bottom of a stack wakes the load,
+// including layers that no longer have live equations.
+const sleepingOn=new Map(),sleepingLoads=new Map();
+function forgetSleepingSupports(body){
+ const supports=sleepingOn.get(body);if(!supports)return;
+ sleepingOn.delete(body);
+ for(const support of supports){
+  const record=sleepingLoads.get(support);if(!record)continue;
+  record.loads.delete(body);
+  if(!record.loads.size)sleepingLoads.delete(support);
+ }
+}
+function rememberSleepingSupports(body){
+ if(!world.contacts.length||!body.world||body.type!==CANNON.Body.DYNAMIC)return;
+ const contacts=mechanicalStepCache?conveyorContactIndex().get(body):world.contacts;
+ if(!contacts)return;
+ for(const contact of contacts){
+  const lower=contact.bi===body&&contact.ni.y<-.35?contact.bj:
+   contact.bj===body&&contact.ni.y>.35?contact.bi:null;
+  if(!lower||lower.world!==world||contact.enabled===false||!lower.collisionResponse)continue;
+  let record=sleepingLoads.get(lower);
+  if(!record)sleepingLoads.set(lower,record={loads:new Set(),pose:restBodyPose(lower),
+   mask:lower.collisionFilterMask,group:lower.collisionFilterGroup,shapeCount:lower.shapes.length,shapes:new Map()});
+  // Cannon box contacts may carry its internal convex representation.
+  const shape=lower===contact.bi?contact.si:contact.sj;
+  if(shape&&!record.shapes.has(shape)){
+   const index=lower.shapes.findIndex(s=>s===shape||s.convexPolyhedronRepresentation===shape);
+   if(index>=0)record.shapes.set(shape,{index,shape:lower.shapes[index]});
+  }
+  record.loads.add(body);
+  let supports=sleepingOn.get(body);
+  if(!supports)sleepingOn.set(body,supports=new Set());
+  supports.add(lower);
+ }
+}
+function wakeSleepingLoads(support){
+ if(!sleepingLoads.has(support))return;
+ const queue=[support];
+ for(let index=0;index<queue.length;index++){
+  const lower=queue[index],record=sleepingLoads.get(lower);if(!record)continue;
+  sleepingLoads.delete(lower);
+  for(const load of record.loads){
+   if(sleepingLoads.has(load))queue.push(load);
+   forgetSleepingSupports(load);
+   if(load.world===world&&load.sleepState===CANNON.Body.SLEEPING)load.wakeUp();
+  }
+ }
+}
+world.addEventListener('removeBody',event=>{
+ wakeSleepingLoads(event.body);forgetSleepingSupports(event.body);
+});
+function changedSupportShape(body,shapes){
+ for(const entry of shapes.values())if(body.shapes[entry.index]!==entry.shape||entry.shape.collisionResponse===false)return true;
+ return false;
+}
+function checkMovedSupports(){
+ for(const [b,record] of sleepingLoads){
+  // Let very small solver oscillations continue to settle. 0.25 mm is
+  // below the thickness of the thinnest playable transport/contact skin.
+  if(!b.collisionResponse||b.collisionFilterMask!==record.mask||b.collisionFilterGroup!==record.group||
+     b.shapes.length!==record.shapeCount||changedSupportShape(b,record.shapes)||(b===floor?!restPoseUnchanged(b,record.pose):restPoseDistanceSquared(b,record.pose)>.00025**2)||
+     held?.items?.some(item=>item.g.body===b))wakeSleepingLoads(b);
+ }
+}
 function wakeMechanicalRest(){
  if(traceCall)traceCall('wakeMechanicalRest');
+ if(sleepingLoads.size)checkMovedSupports();
+ if(!mechanicalRestRecords.size)return;
  const floorStamp=restFloorStamp();
  for(const [key,record] of mechanicalRestRecords){
   const floorChanged=!world.bodies.includes(floor)||floorStamp.length!==record.floorStamp.length||!floorStamp.every((v,i)=>v===record.floorStamp[i]);
@@ -5970,6 +6348,7 @@ function restHullContains(points,x,z){
  return hull.every((a,i)=>{const b=hull[(i+1)%hull.length];return (b.x-a.x)*(z-a.z)-(b.z-a.z)*(x-a.x)>.001*Math.hypot(b.x-a.x,b.z-a.z);});
 }
 function clearMechanicalRest(){
+ sleepingOn.clear();sleepingLoads.clear();
  mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
 }
 function prepareMechanicalRest(dt,physicsWorld){
@@ -6077,6 +6456,37 @@ world.solver.solve=function(dt,physicsWorld){
  const originalIterations=this.iterations;if((mechanicalRestRefine||heldChain)&&physicsWorld.contacts.length<=64&&this.equations.length<=256)this.iterations=Math.max(originalIterations,96);
  try{return solveRotorContacts.call(this,dt,physicsWorld);}finally{this.iterations=originalIterations;for(const [eq,min,max]of changed){eq.minForce=min;eq.maxForce=max;}}
 };
+// Cannon still loops over every passive body for gravity, damping, integration,
+// clearing forces and sleep timers. In a completely quiet, unconstrained world
+// all those passes are identities. Keep matrix rotation and the native SAP
+// ordering; the first changed body, hook or contact runs the full substep.
+function installSleepingWorldStep(){
+ const internalStep=world.internalStep,solver=world.solver,solve=solver.solve,sleeping=CANNON.Body.SLEEPING;
+ const broadphase=world.broadphase,pairs=broadphase.collisionPairs;
+ const narrowphase=world.narrowphase,getContacts=narrowphase.getContacts;
+ world.internalStep=function(dt){
+  if(awakeGroups.size||world.bodies.length<128||rotors.length||held||feederDrops.size||
+     world.contacts.length||world.frictionEquations.length||world.constraints.length||
+     world.subsystems.length||world.doProfiling||world._listeners?.preStep?.length||world._listeners?.postStep?.length||
+     world.solver!==solver||solver.solve!==solve||solver.equations.length||
+     world.broadphase!==broadphase||broadphase.collisionPairs!==pairs||
+     world.narrowphase!==narrowphase||narrowphase.getContacts!==getContacts)return internalStep.call(this,dt);
+  for(const b of world.bodies){
+   if(b.sleepState!==sleeping||b.aabbNeedsUpdate||b._wakeUpAfterNarrowphase||
+      b.preStep||b.postStep||b.force.x||b.force.y||b.force.z||b.torque.x||b.torque.y||b.torque.z||
+      b.velocity.x||b.velocity.y||b.velocity.z||b.angularVelocity.x||b.angularVelocity.y||b.angularVelocity.z)
+    return internalStep.call(this,dt);
+  }
+  this.dt=dt;
+  if(broadphase.dirty)broadphase.sortList();
+  this.collisionMatrixTick();
+  solve.call(solver,dt,this);
+  this.broadphase.dirty=true;
+  this.time+=dt;
+  this.stepnumber++;
+ };
+}
+installSleepingWorldStep();
 // Completed conveyor rollers are motor records plus a visual angle. The
 // existing electrical model still charges every motor for idle, acceleration
 // and winding loss; conveyorDriveSurface separately pays for real load work.
@@ -6707,7 +7117,7 @@ function* planRoute(g,goal){
  return {steps,preview,strides,startPosition:startBox.position,startQuaternion:orientations[oi].clone(),end:V(origin.x+found.x*HALF,0,origin.z+found.z*HALF)};
 }
 function stopRoute(g,clearPin=true){
- if(!g)return;cancelNavigation(g);g.routeSearch=null;
+ if(!g)return;routedGroups.delete(g);cancelNavigation(g);g.routeSearch=null;
  if(g.route){g.route=null;g.body.type=CANNON.Body.DYNAMIC;g.body.updateMassProperties();g.body.velocity.set(0,0,0);g.body.angularVelocity.set(0,0,0);g.body.wakeUp();}
  if(clearPin){g.pin=null;g.pendingMoodOrder=null;}
 }
@@ -6732,7 +7142,7 @@ function startRoute(g,goal,quiet=false,remember=!quiet){
   const b=g.body,rotation=Math.abs(b.quaternion.x*sourceQ.x+b.quaternion.y*sourceQ.y+b.quaternion.z*sourceQ.z+b.quaternion.w*sourceQ.w);
   if(b.position.distanceTo(source)>.025||rotation<.999){queueMoodRoute(g,goal,'replan');return;}
   if(!groupWilling(g)){queueMoodRoute(g,goal);return;}
-  g.pendingMoodOrder=null;campaignOrder(g);g.route={steps:plan.steps,preview:plan.preview,strides:plan.strides,index:0,goal,align:{fromP:b.position.clone(),fromQ:b.quaternion.clone(),toP:plan.startPosition,toQ:plan.startQuaternion,t:0},segment:null};
+  g.pendingMoodOrder=null;campaignOrder(g);routedGroups.add(g);g.route={steps:plan.steps,preview:plan.preview,strides:plan.strides,index:0,goal,align:{fromP:b.position.clone(),fromQ:b.quaternion.clone(),toP:plan.startPosition,toQ:plan.startQuaternion,t:0},segment:null};
   g.pin={point:plan.end,arrived:false};b.type=CANNON.Body.KINEMATIC;b.updateMassProperties();b.velocity.set(0,0,0);b.angularVelocity.set(0,0,0);b.wakeUp();
   if(wasBlocked)queueSpeech(g,'helped',{priority:73});else if(!quiet)queueSpeech(g,'order',{kind:changed?'changed':b.position.distanceTo(goal)>2?'long':''});
  },()=>groups.includes(g)&&g.pendingMoodOrder===pending);
@@ -6758,6 +7168,7 @@ function recordHaulFootstep(slot,grounded){
  if(slot.footstepDistance>=.11){slot.footstepDistance%=.11;emitCubeFootstep(slot.g);}
 }
 function updateRoutes(dt){
+ if(!routedGroups.size)return;
  if(traceCall)traceCall('updateRoutes');
  for(const g of groups){const r=g.route;if(!r)continue;const b=g.body;
   if(!groupWilling(g)&&!r.segment&&!r.align){queueMoodRoute(g,r.goal);continue;}
@@ -7128,6 +7539,7 @@ function powerSecondary(dir){
 function powerTargetText(){
  if(trajectoryDraft)return trajectoryDraftHint();
  if(powerDraft){const limit=powerCableLimit(powerDraftMaterials()||[]);return powerDraft.from?'Cable · '+limit.toFixed(1)+' m disponibles · clic: apoyo / entrada · clic derecho: deshacer · Esc: cancelar':'Cable · '+limit.toFixed(1)+' m · clic en batería o máquina: salida · Esc: cancelar';}
+ if(!powerReservoirs.length&&!powerCables.length)return '';
  const port=powerAimPort(),wire=powerAimCable();
  if(port?.reservoir&&(!wire||port.distance<wire.distance))return 'Salida · depósito '+Math.round(port.reservoir.cell.mood.energy*100)+' % · '+(port.reservoir.enabled?'encendido':'apagado')+' · clic derecho: energía';
  if(wire){const a=powerPort(wire.cable.from),b=powerPort(wire.cable.to),role=a&&wire.point.distanceTo(a)<.15?'Salida':b&&wire.point.distanceTo(b)<.15?'Entrada':'Cable';return role+' · '+wire.cable.status+' · '+wire.cable.length.toFixed(1)+' / '+wire.cable.maxLength.toFixed(1)+' m · clic derecho: ampliar / recoger';}
@@ -7889,7 +8301,10 @@ function drawBatteryGlass(pack){
 }
 function drawBatteriesTransparent(){
  const packs=[];
- for(const g of groups)if(renderGroupVisible(g))for(const pack of batteryVisualPacks(g))packs.push(pack);
+ for(const g of groups){
+  if(g.parts.length===1&&!g.parts[0].mood.externalBattery)continue;
+  if(renderGroupVisible(g))for(const pack of batteryVisualPacks(g))packs.push(pack);
+ }
  if(!packs.length)return;
  const eye=V(...camera);packs.sort((a,b)=>b.p.distanceTo(eye)-a.p.distanceTo(eye));
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
@@ -8155,9 +8570,43 @@ function writeSingleShadow(g,sharp){
  const start=groupShadowUsed;drawSharpShadow(pose);
  g.restingShadow={shape:part.shape,x:p.x,y:p.y,z:p.z,qx:q.x,qy:q.y,qz:q.z,qw:q.w,vertices:groupShadowData.slice(start,groupShadowUsed)};
 }
-function drawGroupShadows(){
+let lastShadowBufferPass=null;
+// A stationary casting pose produces identical world-space vertices when the
+// camera turns. Only the shadow-frustum mask changes. Coalesce visible ranges
+// in the original order to keep blending and the single WebGL submission.
+function captureShadowGeometry(sharp){
+ const entries=[],mask=new Uint8Array(groups.length);
  groupShadowUsed=0;
- const sharp=visuals.shadows==='sharp';
+ for(const g of groups){
+  const p=g.body.position,r=renderGroupRadius(g),h=Math.max(0,p.y);
+  entries.push({start:groupShadowUsed,x:sharp?p.x+.6*h:p.x,y:sharp?.0015:.001,z:sharp?p.z-.35*h:p.z,r:sharp?r*1.219+.025:r+.43});
+  writeSingleShadow(g,sharp);
+ }
+ return {sharp,entries,mask,data:groupShadowData.slice(0,groupShadowUsed),pass:null};
+}
+function fillStationaryShadows(state,sharp){
+ let all=state.shadowGeometry;
+ if(!all||all.sharp!==sharp)all=state.shadowGeometry=captureShadowGeometry(sharp);
+ const {entries,mask,data}=all,n=entries.length;
+ let changed=all.pass!==lastShadowBufferPass;
+ for(let i=0;i<n;i++){
+  const e=entries[i],inside=Number(!renderVisibility.enabled||visibilityFrustum.intersectsSphere(e.x,e.y,e.z,e.r));
+  renderVisibility.shadowGroups+=inside;
+  if(inside!==mask[i]){mask[i]=inside;changed=true;}
+ }
+ if(!changed)return false;
+ groupShadowUsed=0;let start=-1;
+ for(let i=0;i<=n;i++){
+  if(i<n&&mask[i]){if(start<0)start=entries[i].start;}
+  else if(start>=0){
+   const end=i===n?data.length:entries[i].start;
+   groupShadowData.set(data.subarray(start,end),groupShadowUsed);groupShadowUsed+=end-start;start=-1;
+  }
+ }
+ return true;
+}
+function fillMovingShadows(sharp){
+ groupShadowUsed=0;
  for(const g of groups){
   if(renderVisibility.active&&!renderShadowVisible(g))continue;
   if(renderVisibility.active)renderVisibility.shadowGroups++;
@@ -8166,9 +8615,25 @@ function drawGroupShadows(){
    if(sharp)drawSharpShadow(pose);else writeSoftShadow(pose.p);
   }
  }
+}
+function drawGroupShadows(quietState=null){
+ const sharp=visuals.shadows==='sharp',previous=quietState?.previous;
+ const samePass=quietState?.sameView&&previous.shadowPass===lastShadowBufferPass&&lastShadowBufferPass?.sharp===sharp;
+ if(samePass)renderVisibility.shadowGroups=lastShadowBufferPass.groups;
+ else{
+  let upload=true;
+  if(previous)upload=fillStationaryShadows(previous,sharp);
+  else fillMovingShadows(sharp);
+  if(upload){
+   if(groupShadowUsed){
+    gl.bindBuffer(gl.ARRAY_BUFFER,groupShadowBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER,groupShadowData.subarray(0,groupShadowUsed),gl.DYNAMIC_DRAW);
+   }
+   lastShadowBufferPass={sharp,groups:renderVisibility.shadowGroups};
+   if(previous?.shadowGeometry)previous.shadowGeometry.pass=lastShadowBufferPass;
+  }
+ }
  if(!groupShadowUsed)return;
- gl.bindBuffer(gl.ARRAY_BUFFER,groupShadowBuffer);
- gl.bufferData(gl.ARRAY_BUFFER,groupShadowData.subarray(0,groupShadowUsed),gl.DYNAMIC_DRAW);
  bindGeometry(groupShadowBuffer);
  gl.uniform1f(uniforms.uKind,sharp?3:22);setPose(V(),Q(),V(1,1,1));
  if(sharp)tint(.04,.06,.06,.23);
@@ -8266,14 +8731,20 @@ function buildRestPage(start,end){
  boundGeometry=null;restBuilds++;
  return {count:end-start,solids,outlines:cursor/20-solids,records,buffer,view:restViewSerial};
 }
-function restPageAt(start){
+function restPageAt(start,quietState){
  const index=start/restPageSize,end=Math.min(start+restPageSize,groups.length);
  const old=restPages[index];
+ if(quietState?.sameSelection&&old&&old.frame===restFrame-1){
+  if(old.view===restViewSerial)return old;
+  let same=true;
+  for(const r of old.records){if(restPieceDrawMask(r.g)!==r.mask){same=false;break;}}
+  if(same){old.view=restViewSerial;return old;}
+ }
  if(restPageMatches(old,start,end))return old;
  releaseRestPage(old);
  // During a pan keep the pieces on their immediate path if their culling
  // changed. When the view settles, build at most 64 pieces per frame.
- return restPages[index]=restBuilds<2&&restViewStable>=2?buildRestPage(start,end):null;
+ return restPages[index]=restBuilds<2&&(restViewStable>=2||quietState)?buildRestPage(start,end):null;
 }
 function drawRestPage(page,outline){
  const count=outline?page.outlines:page.solids;if(!count)return;
@@ -8295,16 +8766,16 @@ function drawRestPage(page,outline){
  gl.disableVertexAttribArray(partMarkAttribute);gl.vertexAttrib1f(partMarkAttribute,0);
 }
 
-function drawQubits(){
+function drawQubits(quietState=null){
  if(traceCall)traceCall('drawQubits');
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
- if(visuals.shadows!=='off')drawGroupShadows();
+ if(visuals.shadows!=='off')drawGroupShadows(quietState);
  gl.depthMask(true);gl.disable(gl.BLEND);
  const instanceBlocks=blockInstances&&groups.length>=32;
  const cacheRest=beginRestPages();
  for(let groupIndex=0;groupIndex<groups.length;groupIndex++){
   if(cacheRest&&groupIndex%restPageSize===0){
-   const page=restPageAt(groupIndex);
+   const page=restPageAt(groupIndex,quietState);
    if(page){flushBlockInstances(false);page.frame=restFrame;drawRestPage(page,false);groupIndex+=page.count-1;continue;}
   }
   const g=groups[groupIndex];
@@ -8482,7 +8953,28 @@ const callout=document.querySelector('#callout'),calloutPath=document.querySelec
 let calloutState={g:null,since:0,nextLayout:0,side:1,dy:-34};
 function placeCallout(g,anchor){
  const view=screenBoundsView(),w=view.width,h=view.height,occupied=[];
- for(const other of groups)if(other!==g){const rect=screenBounds(other,view);if(rect)occupied.push(rect);}
+ // All eight callout candidates lie in this screen rectangle. A bounding
+ // sphere outside one side cannot contribute to any candidate's overlap.
+ // Test the four planes before projecting individual material vertices.
+ const scale=view.focal*h/2;
+ const left=(clamp(anchor.x-128,18,w-18)-164-8-w/2)/scale;
+ const right=(clamp(anchor.x+128,18,w-18)+164+8-w/2)/scale;
+ const top=(h/2-(clamp(anchor.y-64,25,h-115)-5-8))/scale;
+ const bottom=(h/2-(clamp(anchor.y+64,25,h-115)+90+8))/scale;
+ const leftNorm=Math.hypot(1,left),rightNorm=Math.hypot(1,right),topNorm=Math.hypot(1,top),bottomNorm=Math.hypot(1,bottom);
+ for(const other of groups){
+  if(other===g)continue;
+  if(groups.length>=128&&scale>0&&Number.isFinite(scale)){
+   const p=other.body.position,radius=other.body.boundingRadius+1e-6;
+   const x=p.x-view.x,y=p.y-view.y,z=p.z-view.z;
+   const depth=x*view.forward.x+y*view.forward.y+z*view.forward.z;
+   if(depth+radius<.04)continue;
+   const u=x*view.right.x+y*view.right.y+z*view.right.z,v=x*view.up.x+y*view.up.y+z*view.up.z;
+   if(u-left*depth < -radius*leftNorm || u-right*depth > radius*rightNorm ||
+      v-bottom*depth < -radius*bottomNorm || v-top*depth > radius*topNorm)continue;
+  }
+  const rect=screenBounds(other,view);if(rect)occupied.push(rect);
+ }
  let chosen=null;
  for(const side of [-1,1])for(const dy of [-34,34,-64,64]){
   const endX=clamp(anchor.x+side*128,18,w-18),y=clamp(anchor.y+dy,25,h-115),left=side>0?endX+8:endX-164,right=left+156;
@@ -8649,6 +9141,7 @@ function raycastCargo(max=8,dir=direction()){
 }
 function aimCargo(max=8,dir=direction()){const c=raycastCargo(max,dir);if(!c)return null;const q=aimQubit(c.distance,dir);return q?null:c;}
 function newCargo(p,side=settings.cargoSide,required=settings.cargoRequired,color=settings.cargoColor,limit=room.cargoLimit){
+ noteSaveActivity();
  if(!Number.isInteger(side)||side<1||side>12||!Number.isInteger(required)||required<1||required>MAX_QUBITS||!/^#[0-9a-f]{6}$/i.test(color))return null;
  if(cargos.length>=limit)return null;const size=side*CUBE_SIZE;
  const body=new CANNON.Body({mass:0});body.addShape(new CANNON.Box(V(size/2,size/2,size/2)));body.position.set(p.x,size/2,p.z);body.material=world.defaultMaterial;body.fixedRotation=true;body.linearDamping=.08;body.updateMassProperties();world.addBody(body);
@@ -8693,7 +9186,7 @@ function stopHaul(c,status='Detenido'){
  cancelNavigation(c);c.pathSearch=null;const job=c.job;if(job){cancelNavigation(job);job.pathSearch=null;for(const slot of job.slots){cancelNavigation(slot);slot.approachSearch=null;}}
  if(job&&status==='Destino alcanzado'){for(const slot of job.slots)if(queueSpeech(slot.g,'happy',{kind:'delivered'}))break;}if(job)for(const slot of [...job.slots]){stopRoute(slot.g);leaveHaul(slot.g);}c.job=null;c.lastStatus=status;setCargoMoving(c,false);return job;
 }
-function deleteCargo(c,internal=false){if(!internal&&puzzleBlockedEdit())return;if(!c||!cargos.includes(c))return;if(c.robotHeld)releaseGripper(c.robotHeld);stopHaul(c);world.removeBody(c.body);cargos.splice(cargos.indexOf(c),1);if(selectedCargo===c)selectedCargo=null;if(pendingCargo?.cargo===c)pendingCargo=null;announce('Cuerpo borrado');}
+function deleteCargo(c,internal=false){if(!internal&&puzzleBlockedEdit())return;if(!c||!cargos.includes(c))return;noteSaveActivity();if(c.robotHeld)releaseGripper(c.robotHeld);stopHaul(c);world.removeBody(c.body);cargos.splice(cargos.indexOf(c),1);if(selectedCargo===c)selectedCargo=null;if(pendingCargo?.cargo===c)pendingCargo=null;announce('Cuerpo borrado');}
 function selectedTeam(){return [...new Set((multiSelection.length?multiSelection:selected?[selected.g]:[]).filter(g=>groups.includes(g)))];}
 function floorAim(d=direction()){if(d.y>=-.015)return null;const t=-camera[1]/d.y;if(t>Math.hypot(room.width,room.length,room.height)||puzzleRayLimit(t,d)<t-.01)return null;const p=add(V(...camera),mul(d,t));return inRoomXZ(p.x,p.z,.05)?p:null;}
 function* planCargoPath(c,goal,crew=[]){
@@ -10419,10 +10912,10 @@ function saveLab(options={}){syncVirtualConveyors(0);if(!options.passive)cancelP
 function validAssemblerPasses(passes){
  return Array.isArray(passes)&&passes.length<=MAX_QUBITS&&passes.every(r=>r&&Number.isSafeInteger(r.station)&&r.station>0&&['A','B'].includes(r.port))&&new Set(passes.map(r=>r.station)).size===passes.length;
 }
-function hydrateLabSnapshot(saved){
+function hydrateLabSnapshot(saved,owned=false){
  const invalid=()=>{throw new Error('El banco guardado contiene datos inválidos.');};
  if(!saved||typeof saved!=='object'||Array.isArray(saved))return invalid();
- let data;try{data=JSON.parse(JSON.stringify(saved));}catch{return invalid();}
+ let data;try{data=owned?saved:JSON.parse(JSON.stringify(saved));}catch{return invalid();}
  const finite=(n)=>typeof n==='number'&&Number.isFinite(n);
  const values=(value,size)=>{const list=Array.isArray(value)?value:value&&['x','y','z','w'].slice(0,size).map(key=>value[key]);if(!Array.isArray(list)||list.length!==size||!list.every(finite))return invalid();return list;};
  const vector=value=>V(...values(value,3));
@@ -11591,13 +12084,25 @@ function importShapesData(data){const input=data?.version===1?data.shapes:null;i
 function showPuzzleComplete(){
  pause();panel.hidden=true;document.querySelector('#completion-panel').hidden=false;document.querySelector('#completion-detail').textContent='Tres materiales entregados · '+puzzle.earned+' nuevos Q-bits. La última recompensa te espera al volver a la sala.';
 }
-function updateAlphaHUD(){
+function currentMaterialCensus(){
+ if(materialCensus&&robotArms.length===materialCensus.arms.length&&conveyors.length===materialCensus.belts.length&&
+    robotArms.every((arm,i)=>arm===materialCensus.arms[i])&&conveyors.every((belt,i)=>belt===materialCensus.belts[i]))return materialCensus;
  const machineGroups=new Set(),arms=robotArms.filter(a=>rotorPart(a.baseId)),belts=conveyors.filter(c=>rotorPart(c.baseId));
  for(const machine of arms)for(const rotor of robotArmRotors(machine))for(const g of rotorGroups(rotor))if(g)machineGroups.add(g);
  for(const machine of belts)for(const rotor of conveyorRotors(machine))for(const g of rotorGroups(rotor))if(g)machineGroups.add(g);
  let qCount=0,tCount=0,mCount=0,rCount=0,materialCount=0;for(const g of groups)for(const part of g.parts){if(machineGroups.has(g)){materialCount++;continue;}if(part.mood.production){rCount++;continue;}if(unitShape(part)==='coupler')mCount++;else if(isTBit(part))tCount++;else qCount++;}
  const stationCount=belts.length?assemblerStations().length:0,plainBelts=belts.length-3*stationCount;
- const census=document.querySelector('#alpha-census-text');census.textContent='× '+qCount+' Q'+(tCount?' · '+tCount+' T':'')+(mCount?' · '+mCount+' M':'')+(arms.length?' · '+arms.length+' brazos':'')+(plainBelts?' · '+plainBelts+' cintas':'')+(stationCount?' · '+stationCount+(stationCount===1?' Acoplador':' Acopladores'):'')+(rCount?' · '+rCount+' bloques de materia':'');if(pendingDisassemblyCount())census.textContent+=' · '+pendingDisassemblyCount()+' en desarme';if(families.length)census.textContent+=' · '+familyInventoryCount()+' en '+families.length+' familias';census.title=materialCount+' piezas integradas en mecanismos; se conservan al desarmarlos y dentro del límite de la sala.';
+ const text='× '+qCount+' Q'+(tCount?' · '+tCount+' T':'')+(mCount?' · '+mCount+' M':'')+(arms.length?' · '+arms.length+' brazos':'')+(plainBelts?' · '+plainBelts+' cintas':'')+(stationCount?' · '+stationCount+(stationCount===1?' Acoplador':' Acopladores'):'')+(rCount?' · '+rCount+' bloques de materia':'');
+ materialCensus={arms:robotArms.slice(),belts:conveyors.slice(),text,title:materialCount+' piezas integradas en mecanismos; se conservan al desarmarlos y dentro del límite de la sala.'};
+ return materialCensus;
+}
+function updateAlphaHUD(){
+ const summary=currentMaterialCensus(),pending=pendingDisassemblyCount(),census=document.querySelector('#alpha-census-text');
+ let text=summary.text;
+ if(pending)text+=' · '+pending+' en desarme';
+ if(families.length)text+=' · '+familyInventoryCount()+' en '+families.length+' familias';
+ if(census.textContent!==text)census.textContent=text;
+ if(census.title!==summary.title)census.title=summary.title;
  if(!panel.hidden||!commandMenu.hidden||held)return;const h=alphaHit(5);if(!h)return;
  if(h.bp)targetLabel.textContent=h.bp.shape.name+' · '+h.bp.status+' · clic derecho';
  if(h.cooler){const c=h.cooler,values=[...c.entries.values()],remaining=values.length?Math.ceil(Math.max(0,...values.map(v=>(v.duration||c.coolSeconds||alphaSettings.coolSeconds)-v.elapsed))):c.coolSeconds||alphaSettings.coolSeconds;targetLabel.textContent='Enfriador · '+c.occupants+'/'+c.capacity+' · '+(!c.enabled||!alphaSettings.coolingOn?'apagado':values.length&&remaining===0?'listos · energía '+Math.round(alphaSettings.exitEnergy*100)+' %':remaining+' s');}
@@ -11922,9 +12427,13 @@ document.addEventListener('webkitfullscreenchange',syncFullscreenButton);
 const chapters=[['00','El primer encuentro','Prólogo · tomar, mover y enfriar'],['01','Primer contacto','Llevar un Q-bit a un destino'],['02','Cada uno por su camino','Dos destinos independientes'],['03','Dos lados','Dos botones simultáneos'],['04','Juntos pesamos más','Dos Q-bits en un botón'],['05','La primera unión','Dos piezas · circuito de líquido'],['06','Cambiar de forma','Tres puertas · L, cuadrado y T'],['07','Seis piezas','Rectángulo y escalera'],['08','Salimos juntos','Seis compañeros · fin del primer bloque'],['09','La fuente','Conocer al equipo · transformar materia'],['10','El camino de vuelta','Dos estaciones · transporte y descanso'],['11','Dos rutas','Elegir materia y organizar al equipo'],['12','La instalación','Tres estaciones · el equipo completo']];
 const ui={main:document.querySelector('#main-screen'),pause:document.querySelector('#pause-screen'),levels:document.querySelector('#levels-screen'),complete:document.querySelector('#chapter-complete'),dialogue:document.querySelector('#story-dialogue'),text:document.querySelector('#story-text'),speaker:document.querySelector('#story-speaker'),choices:document.querySelector('#story-choices'),objective:document.querySelector('#story-objective'),veil:document.querySelector('#scene-veil'),top:document.querySelector('#eye-top'),bottom:document.querySelector('#eye-bottom'),cooling:document.querySelector('#cooling-track'),marker:document.querySelector('#world-label')};
 function gameMode(mode){
+ if(mode!==story.mode){
+  if(mode==='playing')frozenSaveMode=null;
+  else cancelSaveTimer();
+ }
  if(sceneAuthoringActive&&(mode==='levels'||mode==='saves')){sceneAuthoringActive=false;clearNarrativeScene();story.lab=null;saveSession.labActive=false;saveSession.campaignActive=false;gameScene('intro');story.started=false;}
- if(story.mode!==mode)resetSimulationClock();if(mode!=='playing'){window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);}if(mode!=='playing')closeUnitRadial(false);story.mode=mode;if(mode!=='playing'){cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.lastFrame=null;}updateCullingHud(true);window.QBitsMusic?.setPaused(!['playing','menu','levels','codex','settings','saves'].includes(mode));document.body.dataset.gameMode=mode;for(const [key,el] of [['menu',ui.main],['pause',ui.pause],['levels',ui.levels],['complete',ui.complete],['codex',document.querySelector('#codex-screen')],['saves',document.querySelector('#saves-screen')]])el.hidden=mode!==key;document.querySelector('#pause-button').hidden=mode!=='playing';hint.hidden=true;redraw=true;}
-function gameScene(scene){story.scene=scene;document.body.dataset.gameScene=scene;const label=document.querySelector('#chapter-label');label.hidden=scene==='lab';document.querySelector('#chapter-number').textContent=scene==='intro'?'PRÓLOGO / 00':'NIVEL / '+String(story.level||1).padStart(2,'0');document.querySelector('#chapter-name').textContent=scene==='intro'?'El primer encuentro':chapters[story.level||1][1];}
+ if(story.mode!==mode)resetSimulationClock();if(mode!=='playing'){window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);}if(mode!=='playing')closeUnitRadial(false);story.mode=mode;if(mode==='playing'&&saveActivity)armSaveTimer();if(mode!=='playing'){cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.lastFrame=null;}updateCullingHud(true);window.QBitsMusic?.setPaused(!['playing','menu','levels','codex','settings','saves'].includes(mode));document.body.dataset.gameMode=mode;for(const [key,el] of [['menu',ui.main],['pause',ui.pause],['levels',ui.levels],['complete',ui.complete],['codex',document.querySelector('#codex-screen')],['saves',document.querySelector('#saves-screen')]])el.hidden=mode!==key;document.querySelector('#pause-button').hidden=mode!=='playing';hint.hidden=true;redraw=true;}
+function gameScene(scene){if(scene!==story.scene){cancelSaveTimer();saveActivity=false;awaitingSaveGesture=false;frozenSaveMode=null;}story.scene=scene;document.body.dataset.gameScene=scene;const label=document.querySelector('#chapter-label');label.hidden=scene==='lab';document.querySelector('#chapter-number').textContent=scene==='intro'?'PRÓLOGO / 00':'NIVEL / '+String(story.level||1).padStart(2,'0');document.querySelector('#chapter-name').textContent=scene==='intro'?'El primer encuentro':chapters[story.level||1][1];}
 // Context menus release input capture, but their machines and the world stay live.
 function storySuspended(){return !!story.dialogue?.modal||!!trajectoryPanel?.isOpen||!!familyGroupingJob||!!familyUi?.isOpen()||radialOpen()||story.ready&&(story.mode!=='playing'||document.hidden);}
 function modalReadingActive(){return !!story.dialogue?.modal&&story.mode==='playing'&&!document.hidden&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!settingsScreen?.isOpen&&!radialOpen()&&!trajectoryPanel?.isOpen&&!familyUi?.isOpen();}
@@ -12039,6 +12548,7 @@ function drawStoryGlass(){
 }
 const storyTargetMesh=buildLathe([[.88,.006],[1,.006]],72);
 function clearNarrativeScene(){
+ quietCanvas=null;
  while(restPages.length)releaseRestPage(restPages.pop());
  restSelection=null;
  clearOpeningScene();
@@ -12053,13 +12563,17 @@ function clearNarrativeScene(){
  closeUnitRadial(false);
  releaseQubit();story.preserveGrip=false;clearCampaign();clearStoryWalls();clearPuzzleScene();puzzle.active=false;puzzle.savedLab=null;setRoom();puzzle.delivery=null;clearSelection();speech.queue.length=0;for(const slot of speech.slots)clearSpeechSlot(slot);hideStoryDialogue();storyObjective('');ui.marker.hidden=true;story.guideId=null;story.phaseTime=0;story.dropAligned=false;story.lost=0;story.arrival=0;story.routeIssued=false;story.phase='idle';ui.top.style.height='0';ui.bottom.style.height='0';canvas.style.filter='none';document.querySelector('#notice').textContent='';document.querySelector('#wake-screen').hidden=true;
 }
-function rememberLab(){if(story.scene==='lab'&&!(saveSession.labLoaded&&!saveSession.labActive)){if(!saveSession.preparing&&story.started)saveCurrentGame();story.lab=puzzle.active?puzzle.savedLab:saveLab();story.labAlpha={...alphaSettings};}}
+function rememberLab(){
+ if(story.scene!=='lab'||saveSession.restoring||saveSession.labLoaded&&!saveSession.labActive)return true;
+ if(!saveSession.preparing&&story.started&&story.ready)return saveCurrentGame({beforeSwitch:true}).ok;
+ story.lab=puzzle.active?puzzle.savedLab:saveLab();story.labAlpha={...alphaSettings};return true;
+}
 function applyStageDefaults(){Object.assign(settings,{mass:1,gravity:9.8,force:60,maxCarry:2000,maxSelect:2000,speed:.32});world.gravity.set(0,-settings.gravity,0);alphaSettings.coolingOn=true;posture.height=EYE_HEIGHT;bobHeight=0;bobSide=0;world.broadphase.dirty=true;}
 function storyGuide(){return groups.find(g=>g.parts.some(p=>p.id===story.guideId));}
 function spawnGuide(floating=true){const g=addQubit(floating?[0,1.49,2.45]:[-.85,HALF+.004,.3],1);story.guideId=g.parts[0].id;g.parts[0].mood.name='Q-bit';g.storyFloat=floating;if(floating){g.body.type=CANNON.Body.KINEMATIC;g.body.updateMassProperties();const m=g.parts[0].mood;m.energy=.12;m.state='restless';m.reason='acalorado';m.restLeft=120;m.agitation=.8;}return g;}
 function ensureTutorialCooler(){if(!story.cooler||!coolers.includes(story.cooler)){story.cooler=createCooler(V(-1.05,0,2.28));if(story.cooler){story.cooler.coolSeconds=4.5;story.cooler.capacity=1;story.cooler.storyOwned=true;}}}
 function beginIntro(replay=false){
- rememberLab();clearNarrativeScene();applyStageDefaults();gameScene('intro');gameMode('playing');story.phase=replay?'pickup':'invocation';story.elapsed=0;story.started=true;story.moved=false;story.guideSeen=0;story.cooler=null;spawnGuide();ensureTutorialCooler();position.splice(0,3,0,EYE_HEIGHT,1.3);yaw=replay?Math.PI:0;pitch=replay?-.16:0;camera.splice(0,3,...position);story.moveOrigin=null;document.querySelector('#notice').textContent='';
+ if(!rememberLab())return false;clearNarrativeScene();applyStageDefaults();gameScene('intro');gameMode('playing');story.phase=replay?'pickup':'invocation';story.elapsed=0;story.started=true;story.moved=false;story.guideSeen=0;story.cooler=null;spawnGuide();ensureTutorialCooler();position.splice(0,3,0,EYE_HEIGHT,1.3);yaw=replay?Math.PI:0;pitch=replay?-.16:0;camera.splice(0,3,...position);story.moveOrigin=null;document.querySelector('#notice').textContent='';
  buildWhiteRooms();
  if(replay){ui.veil.style.opacity='0';askPickup('Va de nuevo. Esta vez sin crear el universo.');}
  else{ui.veil.style.opacity='1';ui.top.style.height='52%';ui.bottom.style.height='52%';beginCreationNarration();}
@@ -12279,7 +12793,7 @@ function writeCampaignSave(checkpoint=saveSession.checkpoint){
   const occupied=familyExistingIds();
   if(story.openingReserve.reserveParts.some(part=>occupied.has(part.id)))return {ok:false,error:'Una pieza de la reserva inicial aparece también en la escena. La partida anterior se conserva.'};
  }
- return saveStore.write('campaign',campaignSaveData(checkpoint));
+ return writeGameSlot('campaign',campaignSaveData(checkpoint));
 }
 
 function openStoryDoor(dt){const d=storyWorld.door;if(!d)return;storyWorld.doorProgress=Math.min(1,storyWorld.doorProgress+dt/.95);const t=storyWorld.doorProgress,u=t*t*(3-2*t);d.p.y=d.initialY+2.65*u;d.body.position.copy(d.p);d.min=sub(d.p,d.half);d.max=add(d.p,d.half);d.body.aabbNeedsUpdate=true;}
@@ -12296,9 +12810,15 @@ function normalizedCampaignProgress(value){
  if(Number.isInteger(value.torqueTier))progress.torqueTier=QBitsProgression.effectiveTier(value.torqueTier,progress);
  return progress;
 }
-function writeLegacyCampaignProgress(){try{window.localStorage.setItem('qbits.campaign.v1',JSON.stringify(story.progress));}catch{}}
+function writeLegacyCampaignProgress(){
+ try{
+  const storage=window.localStorage,key='qbits.campaign.v1',progress=JSON.stringify(story.progress);
+  if(storage.getItem(key)!==progress)storage.setItem(key,progress);
+ }catch{}
+}
 function initializeSavedGames(){
  const campaign=saveStore.read('campaign'),lab=saveStore.read('lab');
+ for(const mode of ['campaign','lab'])saveRevisions[mode]=saveStore.revision(mode);
  saveSession.labLoaded=lab.status==='ready';saveSession.labActive=false;saveSession.campaignActive=false;
  if(campaign.status==='ready'){
   story.progress=normalizedCampaignProgress(campaign.save.data.progress);saveSession.checkpoint={...campaign.save.data.checkpoint};
@@ -12307,11 +12827,10 @@ function initializeSavedGames(){
   const completed=Array.from({length:LEVELS.length-1},(_,i)=>i+1).filter(n=>story.progress['level'+n]);
   const last=completed.length?Math.max(...completed):0,level=last?Math.min(LEVELS.length-1,last+1):story.progress.intro?1:0;
   saveSession.checkpoint={scene:level?'campaign':'intro',level,completed:last===LEVELS.length-1};
-  const result=saveStore.write('campaign',{checkpoint:{...saveSession.checkpoint},progress:{...story.progress}});
+  const result=writeGameSlot('campaign',{checkpoint:{...saveSession.checkpoint},progress:{...story.progress}});
   if(!result.ok)savedGameStatus('Tu progreso anterior sigue disponible. No se pudo crear la partida guardada.');
  }
  if(lab.status==='ready')try{story.lab=hydrateLabSnapshot(lab.save.data.snapshot);story.labAlpha={...lab.save.data.alphaSettings};}catch{savedGameStatus('No se pudo restaurar el banco guardado. La copia original se conserva.');}
- saveSession.nextAutosave=performance.now()+AUTOSAVE_MS;
 }
 function bankSaveBlocked({ignoreAuthoringGhost=false}={}){
  const pendingCreation=creationPreview&&!(ignoreAuthoringGhost&&sceneAuthoringActive&&(creationPreview.authoring||faceBuildActive(creationPreview)));
@@ -12331,35 +12850,44 @@ function saveCurrentGame(options={}){
  if(traceCall)traceCall('saveCurrentGame');
  if(sceneAuthoringActive){const error='El Editor guarda escenas con Capturar y guardar, no en la ranura del banco.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
  if(!story.ready||!story.started||saveSession.preparing||saveSession.restoring)return {ok:false,deferred:true};
- if(story.transition){const error='Espera a que termine el cambio de escena.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
+ if(story.transition&&!(options.beforeSwitch&&story.transition.swapped)){const error='Espera a que termine el cambio de escena.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
  const mode=savedGameMode();let result;
+ if(frozenSaveMode===mode&&!saveActivity&&story.mode!=='playing'){
+  const verified=saveStore.verify(mode,saveRevisions[mode]);
+  if(!verified.ok){if(verified.conflict)saveConflicts[mode]=true;savedGameStatus(verified.error);}
+  return verified;
+ }
  if(mode==='lab'){
   const blocked=puzzle.active?'':bankSaveBlocked();
-  if(story.transition||blocked){const error=blocked||'Espera a que termine el cambio de escena.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
+  if(blocked){const error=blocked;if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
   let snapshot,hydrated;
-  try{snapshot=puzzle.active?puzzle.savedLab:saveLab({passive:true});if(snapshot)hydrated=hydrateLabSnapshot(snapshot);}
+  try{snapshot=puzzle.active?puzzle.savedLab:saveLab({passive:true});}
   catch{const error='No se pudo validar el banco actual. La partida anterior se conserva.';savedGameStatus(error);return {ok:false,error};}
   if(!snapshot)return {ok:false,deferred:true};
-  result=saveStore.write('lab',{snapshot,alphaSettings:{...alphaSettings}});
-  if(result.ok){story.lab=hydrated;story.labAlpha={...result.save.data.alphaSettings};saveSession.labLoaded=true;saveSession.labActive=true;}
+  const savedAlpha={...alphaSettings};
+  result=writeGameSlot('lab',{snapshot,alphaSettings:savedAlpha},data=>{
+   hydrated=hydrateLabSnapshot(data.snapshot,true);
+  });
+  if(result.ok){story.lab=hydrated;story.labAlpha=savedAlpha;saveSession.labLoaded=true;saveSession.labActive=true;}
  }else{
   const checkpoint=saveSession.checkpoint||{scene:story.scene,level:story.scene==='campaign'?story.level:0,completed:story.phase==='complete'};
   result=writeCampaignSave(checkpoint);
  }
- saveSession.nextAutosave=performance.now()+AUTOSAVE_MS;
  if(result.ok)savedGameStatus((mode==='lab'?'Banco de pruebas':'Campaña')+' guardado'+(puzzle.active?' · se conserva el banco anterior al puzle':'')+'.');
  else savedGameStatus('No se pudo guardar. La partida anterior se conserva. '+(result.error||''));
  return result;
 }
-function autosaveGame(time=performance.now()){
+function autosaveGame(){
+ cancelSaveTimer();
+ if(!saveActivity||story.mode!=='playing'||document.hidden||sceneAuthoringActive||!story.started)return;
  if(traceCall)traceCall('autosaveGame');
- if(sceneAuthoringActive)return;
- if(story.mode!=='playing'||document.hidden||story.transition||saveSession.preparing||saveSession.restoring||!story.started||time<saveSession.nextAutosave)return;
- saveSession.nextAutosave=time+AUTOSAVE_MS;const result=saveCurrentGame();
- // An unfinished gesture is transient; retry shortly without cancelling it.
- if(result.deferred)saveSession.nextAutosave=time+1000;
+ const result=saveCurrentGame();
+ if(result.deferred)awaitingSaveGesture=true;
+ else if(!result.ok&&!result.conflict)armSaveTimer();
+ // A held movement key can stay down longer than one checkpoint interval.
+ else if(result.ok&&gameInputActive()&&['KeyW','KeyA','KeyS','KeyD'].some(key=>keys.has(key)))noteSaveActivity();
 }
-function liveSavedGame(mode){return !sceneAuthoringActive&&story.started&&!saveSession.preparing&&savedGameMode()===mode&&(mode==='lab'?saveSession.labActive:saveSession.campaignActive);}
+function liveSavedGame(mode){return !saveConflicts[mode]&&!sceneAuthoringActive&&story.started&&!saveSession.preparing&&savedGameMode()===mode&&(mode==='lab'?saveSession.labActive:saveSession.campaignActive);}
 function refreshSavedGames(){
  for(const mode of ['campaign','lab']){
   const record=saveStore.read(mode),live=liveSavedGame(mode),summary=document.querySelector('#saves-'+mode+'-summary'),date=document.querySelector('#saves-'+mode+'-date');
@@ -12423,7 +12951,7 @@ function saveBeforeSwitch(discardMode=null){
 }
 function runSavedGame(action,fade){
  saveSession.confirmation=null;document.querySelector('#saves-confirm').hidden=true;
- const run=()=>{saveSession.restoring=true;saveSession.restoreWarnings=[];try{action();resetSimulationClock(performance.now(),true);}finally{saveSession.restoring=false;saveSession.nextAutosave=performance.now()+AUTOSAVE_MS;}};
+ const run=()=>{saveSession.restoring=true;saveSession.restoreWarnings=[];try{action();resetSimulationClock(performance.now(),true);}finally{saveSession.restoring=false;cancelSaveTimer();saveActivity=false;awaitingSaveGesture=false;frozenSaveMode=null;}};
  if(fade){sceneFade(run);captureForTransition();}else run();
  return true;
 }
@@ -12432,10 +12960,11 @@ function continueSavedGame(mode,options={}){
  if(liveSavedGame(mode)){resumeGame();return true;}
  if(!saveBeforeSwitch(mode)){refreshSavedGames();return false;}
  const record=saveStore.read(mode);if(record.status!=='ready'){savedGameStatus('No hay una partida válida para continuar. La copia guardada se conserva.');refreshSavedGames();return false;}
+ const loadedRevision=saveStore.revision(mode);
  let snapshot,opening,passage;try{if(mode==='lab')snapshot=hydrateLabSnapshot(record.save.data.snapshot);else if(record.save.data.firstCycle)opening=hydrateOpeningPayload(record.save.data.firstCycle);else if(record.save.data.passage)passage=hydratePassagePayload(record.save.data.passage);}catch{savedGameStatus('No se pudo restaurar la partida. La situación actual y la copia guardada se conservan.');return false;}
  sceneAuthoringActive=false;
  return runSavedGame(()=>{
-  const data=record.save.data;
+  const data=record.save.data;saveRevisions[mode]=loadedRevision;saveConflicts[mode]=false;
   if(mode==='lab'){
    story.lab=snapshot;story.labAlpha={...data.alphaSettings};saveSession.labLoaded=true;
    // enterLab normally returns early when already in the lab. A loaded slot
@@ -12473,6 +13002,7 @@ function newSavedGame(mode,options={}){
  const data=mode==='lab'?freshSavedLab():{checkpoint:{scene:'intro',level:0,completed:false},progress:{}};
  const result=saveStore.write(mode,data,{replace:true});
  if(!result.ok){savedGameStatus('No se pudo crear la partida. La anterior se conserva. '+(result.error||''));refreshSavedGames();return false;}
+ acceptSave(mode);
  if(mode==='campaign')window.QBitsMusic?.next?.();
  sceneAuthoringActive=false;
  return runSavedGame(()=>{
@@ -12679,7 +13209,7 @@ function updateCampaignPressure(dt){
 function moveCampaignDoor(gate,dt){if(!gate.solved)return;gate.open=Math.min(1,gate.open+dt/.95);const t=gate.open,u=t*t*(3-2*t),d=gate.door;d.p.y=d.initialY+2.65*u;d.body.position.copy(d.p);d.min=sub(d.p,d.half);d.max=add(d.p,d.half);d.body.aabbNeedsUpdate=true;}
 function campaignOrder(g){if(story.scene==='campaign'&&story.campaign)for(const part of g.parts)story.campaign.ordered.add(part.id);}
 function beginCampaignLevel(number,guideParts=null){
- number=clamp(Math.floor(number),1,LEVELS.length-1);const carry=number===9&&story.level===8&&story.phase==='complete'?groups.flatMap(g=>worldParts(g)):null;rememberLab();clearNarrativeScene();applyStageDefaults();story.level=number;story.phase='challenge';story.started=true;story.elapsed=0;gameScene('campaign');gameMode('playing');position.splice(0,3,0,EYE_HEIGHT,2.3);yaw=0;pitch=number<=4?-.6:-.25;camera.splice(0,3,...position);
+ number=clamp(Math.floor(number),1,LEVELS.length-1);const carry=number===9&&story.level===8&&story.phase==='complete'?groups.flatMap(g=>worldParts(g)):null;if(!rememberLab())return false;clearNarrativeScene();applyStageDefaults();story.level=number;story.phase='challenge';story.started=true;story.elapsed=0;gameScene('campaign');gameMode('playing');position.splice(0,3,0,EYE_HEIGHT,2.3);yaw=0;pitch=number<=4?-.6:-.25;camera.splice(0,3,...position);
  const definition=LEVELS[number],zs=definition.gates.map((_,i)=>definition.gates.length===1?-3.4:-1.6-i*4),c={number,definition,stage:0,gates:[],crew:[],ordered:new Set(),labelsAt:0,hintAt:0};story.campaign=c;storyWorld.buttons=[];campaignBoundary(zs);
  definition.gates.forEach((def,index)=>{const gate=campaignGate(zs[index],index,def);c.gates.push(gate);
   if(def.weights)for(let i=0;i<def.weights.length;i++){const x=def.weights.length===1?(def.kind==='combo'?1.65:0):i===0?-1.4:1.4;makeCampaignPad(gate,x,gate.z+1.4,def.weights[i],i);}
@@ -13605,7 +14135,7 @@ function batteryWorkshopCheck(id,count){
 function createExternalBattery(id,count){
  const error=batteryWorkshopCheck(id,count);if(error){announce(error);return false;}
  const hit=rotorPart(id),parts=hit.g.parts,packId=Math.min(...parts.map(p=>p.id));
- for(const part of parts){const storedJ=part.mood.energy*gameBatteryCapacity(part);part.mood.externalBattery={version:1,ownerId:part.id,packId,enabled:false};delete part.mood.workshop;delete part.mood.sensorLink;part.mood.energy=clamp(storedJ/externalBatteryCapacity(part),0,1);Object.assign(part.mood,{state:'neutral',blend:[1,0,0],agitation:0,restLeft:0,reason:'',idle:0});}
+ for(const part of parts){const storedJ=part.mood.energy*gameBatteryCapacity(part);part.mood.externalBattery={version:1,ownerId:part.id,packId,enabled:false};delete part.mood.workshop;linkedSensorParts.delete(part);delete part.mood.sensorLink;part.mood.energy=clamp(storedJ/externalBatteryCapacity(part),0,1);Object.assign(part.mood,{state:'neutral',blend:[1,0,0],agitation:0,restLeft:0,reason:'',idle:0});}
  invalidatePowerSupplyCache();
  automationIntervention();clearRotorSelection();multiSelection=[];selected={g:hit.g,part:hit.part};redraw=true;
  announce('Batería '+['','I','II','III'][count]+' creada · conserva su carga · actívala después de acoplarla');return true;
@@ -13801,9 +14331,10 @@ function sensorFace(part){const profile=unitProfile(part),index=profile.faceNorm
 function linkContactSensor(sensorId,target){
  const hit=rotorPart(sensorId);if(certifiedAutomation()||!hit||!QBitsWorkshop.hasSensor(hit.part)||!(target?.members||[target]).every(r=>rotors.includes(r)&&rotorGroups(r).every(Boolean))){announce('Elige un sensor adaptado y un destino completo.');return false;}
  if(sensorNearest(hit,target).distance>3){announce('Acerca sensor y rotor: el enlace alcanza 3 m.');return false;}
+ linkedSensorParts.add(hit.part);
  hit.part.mood.sensorLink={aId:target.aId,bId:target.bId,...(target.members?{kind:target.kind,signature:target.signature}:{})};contactStates.delete(sensorId);announce('Sensor conectado al mecanismo');return true;
 }
-function unlinkContactSensor(sensorId){const hit=rotorPart(sensorId);if(!hit)return false;delete hit.part.mood.sensorLink;contactStates.delete(sensorId);return true;}
+function unlinkContactSensor(sensorId){const hit=rotorPart(sensorId);if(!hit)return false;linkedSensorParts.delete(hit.part);delete hit.part.mood.sensorLink;contactStates.delete(sensorId);return true;}
 function showSensorMenu(hit){
  clearRotorSelection();selected={g:hit.g,part:hit.part};closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');sensorField('panel').scrollIntoView?.({block:'start'});
 }
@@ -14028,11 +14559,12 @@ function sensorCommand(r,action){
  return ok;
 }
 function tickContactSensors(dt){
+ if(!linkedSensorParts.size&&!contactStates.size&&!rotorContactStates.size)return;
  if(traceCall)traceCall('tickContactSensors');
  if(storySuspended()||story.transition||certifiedAutomation()||!Number.isFinite(dt)||dt<=0)return;
  const live=new Set(),inputs=new Map();
  for(const g of groups)for(const part of g.parts){if(!part.mood.workshop||!QBitsWorkshop.hasSensor(part))continue;live.add(part.id);const hit={g,part,...partPose(g,part)},r=sensorTarget(part);
-  if(part.mood.sensorLink&&!r){if(!familyStoresSensorTarget(part.mood.sensorLink))delete part.mood.sensorLink;contactStates.delete(part.id);continue;}
+  if(part.mood.sensorLink&&!r){if(!familyStoresSensorTarget(part.mood.sensorLink)){delete part.mood.sensorLink;linkedSensorParts.delete(part);}contactStates.delete(part.id);continue;}
   if(!r){contactStates.delete(part.id);continue;}
   const cfg=sensorConfig(part),key=sensorOutputKey(r,cfg.action);
   const touching=!held?.items?.some(item=>item.g===g)&&sensorNearest(hit,r).distance<=3&&sensorReading(hit,cfg).active;
@@ -14295,11 +14827,11 @@ function drawCutterTube(beam,rayLength){
  drawAsset(mesh,beam.origin,beam.q,V(length,.0048,.0048),[1,.76,.26,1],3);
 }
 function drawCutters(){
- for(const g of groups){if(!renderGroupVisible(g))continue;for(const part of g.parts){
-  if(!validCutterConfig(part.mood.cutter))continue;
+ for(const g of groups)for(const part of g.parts){
+  if(!validCutterConfig(part.mood.cutter)||!renderGroupVisible(g))continue;
   const run=cutterRuns.get(part.id),active=!!run?.enabled,color=run?.status?.includes('ocupada')||run?.status?.startsWith('Sin energía')?[1,.18,.08,1]:active?[1,.48,.09,1]:[.32,.25,.14,1];drawCutterHead(partPose(g,part),part.mood.cutter,color);
   if(active&&run.role==='source'&&run.beam)drawCutterTube(run.beam,run.rayLength??run.beam.distance);
- }}
+ }
  for(const effect of cutterEffects){
   const remaining=Math.max(0,effect.left/CUTTER_FLASH_SECONDS),spread=(1-remaining)*.065,size=.020*Math.sqrt(remaining);
   drawBox(effect.p,effect.q,V(size*1.5,size*1.5,size*1.5),[1,.52,.12,1]);
@@ -14326,6 +14858,7 @@ LEVELS.push(...QBitsAutomation.levels);
 function certifiedAutomation(){return story.scene==='campaign'&&!!(story.campaign?.automation||story.campaign?.production);}
 function campaignTorqueCap(){return (story.campaign?.production?.goal?.maxTorque??story.campaign?.automation?.certified?.maxTorque)??QBitsProgression.capFor(QBitsProgression.effectiveTier(Number(story.progress.torqueTier||1),story.progress));}
 function automationIntervention(reason){
+ noteSaveActivity();
  productionIntervention(reason);
  const s=story.scene==='campaign'&&story.campaign?.automation;
  if(!s||s.internal||s.run.complete)return;
@@ -15024,7 +15557,104 @@ function updateCullingHud(force=false){
 }
 for(const [id,action]of [['culling-toggle',toggleCulling],['culling-observer',()=>{const enabled=toggleCullingObserver();if(enabled){panel.hidden=true;captureMouse();}}],['culling-stats',toggleCullingStats],['culling-benchmark',startCullingBenchmark]])document.querySelector('#'+id).addEventListener('click',action);
 
-function renderScene(time=performance.now()){
+// The browser compositor retains the last presented canvas until a drawing-buffer
+// write. Skip that write only in a plain lab whose complete visible state still
+// matches the frame presented. Input, HUD, simulation and its clocks keep ticking.
+let quietCanvas=null;
+function quietLab(){
+ return story.scene==='lab'&&story.mode==='playing'&&!story.transition&&!story.passage&&!story.firstCycle&&!story.campaign&&
+  groups.length>=128&&groups.length<=MAX_QUBITS&&!awakeGroups.size&&!puzzle.active&&
+  !cullingLab.stats&&!cullingLab.observer&&!cullingLab.benchmark&&!held&&!snap&&!heldFocus.amount&&
+  !selectedRotorIds.length&&!partSelection&&!selectedCargo&&
+  panel.hidden&&!panel.dataset.stowing&&!radialOpen()&&!settingsScreen?.isOpen&&!marquee&&
+  !sceneAuthoringActive&&!robotPoseDraft&&!creationPreview&&!shelfPreview&&!familyPlacement&&!powerDraft&&!trajectoryDraft&&!routeInspection&&
+  !rotors.length&&!conveyors.length&&!robotArms.length&&!families.length&&!cargos.length&&!blueprints.length&&!coolers.length&&
+  !powerCables.length&&!powerReservoirs.length&&!shelves.length&&!ceilingFeeders.length&&!disassemblyJobs.length&&
+  !trajectorySystem?.nodes.size&&!cutterRuns.size&&!cutterEffects.length&&
+  !storyWorld.door&&!storyWorld.target&&
+  (!storyWorld.walls.length||workshopBench?.walls?.length===storyWorld.walls.length&&storyWorld.walls.every((w,i)=>w===workshopBench.walls[i]));
+}
+function quietPiece(g){
+ if(g.parts.length!==1||g.body.sleepState!==CANNON.Body.SLEEPING||g.virtualConveyor||g.family||g.route||g.pin)return false;
+ const m=g.parts[0].mood;
+ return m.blend[1]+m.blend[2]<.001&&!m.externalBattery&&!m.gripper&&!m.production&&!m.cutter&&!m.workshop&&!m.trajectory;
+}
+function quietPoseMatches(g,s,i){
+ const p=g.body.position,q=g.body.quaternion,part=g.parts[0],o=part.offset,l=part.q,b=g.block;
+ return p.x===s[i]&&p.y===s[i+1]&&p.z===s[i+2]&&q.x===s[i+3]&&q.y===s[i+4]&&q.z===s[i+5]&&q.w===s[i+6]&&
+  o.x===s[i+7]&&o.y===s[i+8]&&o.z===s[i+9]&&l.x===s[i+10]&&l.y===s[i+11]&&l.z===s[i+12]&&l.w===s[i+13]&&
+  (!b||b.center.x===s[i+14]&&b.center.y===s[i+15]&&b.center.z===s[i+16]&&b.size.x===s[i+17]&&b.size.y===s[i+18]&&b.size.z===s[i+19]);
+}
+function writeQuietPose(g,s,i){
+ const p=g.body.position,q=g.body.quaternion,part=g.parts[0],o=part.offset,l=part.q,b=g.block;
+ s[i]=p.x;s[i+1]=p.y;s[i+2]=p.z;s[i+3]=q.x;s[i+4]=q.y;s[i+5]=q.z;s[i+6]=q.w;
+ s[i+7]=o.x;s[i+8]=o.y;s[i+9]=o.z;s[i+10]=l.x;s[i+11]=l.y;s[i+12]=l.z;s[i+13]=l.w;
+ if(b){s[i+14]=b.center.x;s[i+15]=b.center.y;s[i+16]=b.center.z;s[i+17]=b.size.x;s[i+18]=b.size.y;s[i+19]=b.size.z;}
+}
+function quietSelectionMatches(c){
+ return c.selected===(selected?.g||null)&&c.multi.length===multiSelection.length&&c.multi.every((g,i)=>g===multiSelection[i]);
+}
+function quietBenchMatches(c){
+ if(c.bench!==workshopBench||c.walls.length!==storyWorld.walls.length)return false;
+ // drawStoryWorld returns before decorative trim when no lab walls exist.
+ if(c.walls.length){
+  if(c.details.length!==storyWorld.details.length)return false;
+  for(let i=0;i<c.details.length;i++){
+   const d=storyWorld.details[i],r=c.details[i];
+   if(d!==r.detail||d.p.x!==r.x||d.p.y!==r.y||d.p.z!==r.z||d.size.x!==r.sx||d.size.y!==r.sy||d.size.z!==r.sz||
+      d.color[0]!==r.red||d.color[1]!==r.green||d.color[2]!==r.blue)return false;
+  }
+ }
+ for(let i=0;i<c.walls.length;i++){
+  const w=storyWorld.walls[i],r=c.walls[i],q=w.q;
+  if(w!==r.wall||w.p.x!==r.x||w.p.y!==r.y||w.p.z!==r.z||w.half.x!==r.hx||w.half.y!==r.hy||w.half.z!==r.hz||
+    q?.x!==r.qx||q?.y!==r.qy||q?.z!==r.qz||q?.w!==r.qw||w.color[0]!==r.red||w.color[1]!==r.green||
+    w.color[2]!==r.blue||w.glass!==r.glass||w.furniture!==r.furniture)return false;
+ }
+ return true;
+}
+function quietGeometryMatches(){
+ if(!quietCanvas||!quietLab())return false;
+ const c=quietCanvas;
+ if(c.count!==groups.length||!quietBenchMatches(c))return false;
+ for(let i=0;i<groups.length;i++){
+  const g=groups[i],p=g.parts[0],r=c.records[i];
+  if(g!==r.g||p!==r.part||p.shape!==r.shape||g.block!==r.block||g.body.boundingRadius!==r.radius||
+     !quietPiece(g)||!quietPoseMatches(g,c.stamp,i*20))return false;
+ }
+ return true;
+}
+function quietViewMatches(c){
+ return c.visuals===visuals&&c.width===canvas.width&&c.height===canvas.height&&c.cssWidth===canvas.clientWidth&&
+  c.cssHeight===canvas.clientHeight&&c.focal===heldFocus.focal&&c.x===camera[0]&&c.y===camera[1]&&c.z===camera[2]&&
+  c.yaw===yaw&&c.pitch===pitch&&c.roomW===room.width&&c.roomL===room.length&&c.roomH===room.height;
+}
+function rememberQuietCanvas(previous,geometryValid){
+ if(!geometryValid&&!quietLab())return;
+ // Reuse the numeric snapshot during camera movement and recheck its shape
+ // inputs before allowing any draw to be skipped.
+ if(!geometryValid)for(const g of groups)if(!quietPiece(g))return;
+ const n=groups.length,c=previous?.count===n?previous:{count:n,records:new Array(n),stamp:new Float64Array(n*20)};
+ if(!geometryValid)for(let i=0;i<n;i++){
+  const g=groups[i],p=g.parts[0],r=c.records[i]||(c.records[i]={});
+  r.g=g;r.part=p;r.shape=p.shape;r.block=g.block;r.radius=g.body.boundingRadius;writeQuietPose(g,c.stamp,i*20);
+ }
+ if(!c.multi||!quietSelectionMatches(c)){c.selected=selected?.g||null;c.multi=multiSelection.slice();}
+ if(!geometryValid){
+  c.shadowGeometry=null;
+  c.details=storyWorld.walls.length?storyWorld.details.map(d=>({detail:d,x:d.p.x,y:d.p.y,z:d.p.z,sx:d.size.x,sy:d.size.y,sz:d.size.z,
+   red:d.color[0],green:d.color[1],blue:d.color[2]})):[];
+  c.walls=storyWorld.walls.map(w=>({wall:w,x:w.p.x,y:w.p.y,z:w.p.z,hx:w.half.x,hy:w.half.y,hz:w.half.z,qx:w.q?.x,qy:w.q?.y,
+   qz:w.q?.z,qw:w.q?.w,red:w.color[0],green:w.color[1],blue:w.color[2],glass:w.glass,furniture:w.furniture}));
+ }
+ c.shadowPass=lastShadowBufferPass;
+ Object.assign(c,{visuals,width:canvas.width,height:canvas.height,cssWidth:canvas.clientWidth,cssHeight:canvas.clientHeight,focal:heldFocus.focal,
+    x:camera[0],y:camera[1],z:camera[2],yaw,pitch,roomW:room.width,roomL:room.length,roomH:room.height,bench:workshopBench});
+ quietCanvas=c;
+}
+
+function renderScene(time=performance.now(),quietState=null){
+ quietCanvas=null;
  if(traceCall)traceCall('renderScene');
   const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
   beginVisibilityFrame();renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
@@ -15044,7 +15674,7 @@ function renderScene(time=performance.now()){
   bindGeometry(geometry);
   gl.uniform1f(uniforms.uKind,0);
   submitDraw(gl.TRIANGLES,0,36);
-  drawStoryWorld();drawQubits();drawStoryGlass();
+  drawStoryWorld();drawQubits(quietState);drawStoryGlass();
   if(cullingLab.renderView)drawCullingObserver();
   if(focused)compositeHeldFocus(destination);
   if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();if(measured){const passes=visuals.bloom&&visuals.bloomStrength>0?3:1;renderCounts.calls+=passes;renderCounts.triangles+=passes*2;}}
@@ -15216,12 +15846,16 @@ function frame(time=performance.now()) {
     updateTarget();
     updateSpeechLayout();updateStoryMarker();
     if(cullingLab.stats)cullingLab.simulationMs=performance.now()-simulationStart;
-    redraw = true;
   }else{accumulator=0;}
-  autosaveGame(time);
+
   if(frozen&&tabletAcceptsSelection()&&!tabletReducedMotion.matches&&tabletMeshCharge>=0&&tabletMeshCharge<=.15)redraw=true;
-  if (redraw && !document.hidden && visualFrameDue(time,visuals.fps)) {
-    renderScene(time);
+  if ((redraw||!frozen) && !document.hidden && visualFrameDue(time,visuals.fps)) {
+    const previous=quietCanvas,geometryValid=!!previous&&quietGeometryMatches();
+    const sameView=geometryValid&&quietViewMatches(previous),sameSelection=geometryValid&&quietSelectionMatches(previous);
+    const movingMarker=visuals.markers&&visuals.markerMotion&&(selected||multiSelection.length);
+    if(redraw||!sameView||!sameSelection||movingMarker){
+     renderScene(time,geometryValid?{previous,sameView,sameSelection}:null);rememberQuietCanvas(previous,geometryValid);
+    }
   }
   requestAnimationFrame(frame);
 }

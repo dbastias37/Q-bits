@@ -1,0 +1,343 @@
+{
+  "schema": 1,
+  "date": "2026-11-30",
+  "scope": "Latencia de desarmar seis Acopladores con 2.000 piezas. Finaliza antes del siguiente paso de física. Medición Node con Cannon real y DOM/GPU simulados.",
+  "baseline": "120450c669e55bf4130a8e5856be6f7b1434c0b7",
+  "sources": {
+    "base": {
+      "game": "51bf34afda49db032e159fa6bfb8790e8098b854be02a95e0e7b76dce188ae75",
+      "graphics": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+      "harness": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8",
+      "cannon": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+      "fixture": "4d5622a95687cab680b6bd1c49670ede456db3825919a43c149bf36b764f46bb",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor"
+    },
+    "final": {
+      "game": "8825ebeb50d17997753d467d6f7dd63f7a55deb544ac2fbf69e4631d984f48dd",
+      "graphics": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+      "harness": "8882a850f910970303b26fbf5b2a502d38e10f4416a6ad36a0e2af7da124d9d9",
+      "cannon": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+      "fixture": "4d5622a95687cab680b6bd1c49670ede456db3825919a43c149bf36b764f46bb",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor"
+    }
+  },
+  "method": {
+    "command": "taskset -c 3 node tests/benchmark-assembler-stress.cjs --root=/ruta/al/checkout --hz=240 --samples=72 --releaseOnly=true",
+    "order": "Cinco pares, alternando AB, BA, AB, BA, AB. Un proceso Node nuevo por muestra, asignado al CPU lógico 3. El ejecutor no ofrece exclusividad física del núcleo.",
+    "warmup": "12 más 72 fotogramas a 60 Hz nominales con física a 240 Hz. Los seis gestos se realizan sin avance del reloj simulado entre ellos.",
+    "sixActionsMs": "Tiempo de pared desde la preparación del primer agarre hasta soltar la última pieza; incluye levantar, agarrar y soltar, excluye comprobación final del inventario.",
+    "inputCpuMs": "CPU user+system de todo el proceso en las llamadas a dispatchEvent de teclado/ratón; no incluye agarrar mediante el fixture ni sus comprobaciones.",
+    "boundaries": "No hay escrituras, fotogramas de caída ni recolección de basura forzada dentro de la ventana.",
+    "stateAfter": {
+      "pieces": 2000,
+      "groups": 2000,
+      "physicalBodies": 2006,
+      "awake": 1524,
+      "sleeping": 476,
+      "contacts": 0,
+      "constraints": 0,
+      "conveyors": 0
+    },
+    "commonMaterialSha256": "54c0d2daf59f116242206abbbdd95d4e977a2dc4e055a0fc5e87428a55c1691f"
+  },
+  "result": {
+    "base": {
+      "sixActionsMs": {
+        "medianMs": 117.428,
+        "minMs": 107.027,
+        "maxMs": 135.677
+      },
+      "inputCpuMs": {
+        "medianMs": 104.798,
+        "minMs": 96.384,
+        "maxMs": 127.587
+      }
+    },
+    "final": {
+      "sixActionsMs": {
+        "medianMs": 126.235,
+        "minMs": 109.95,
+        "maxMs": 174.95
+      },
+      "inputCpuMs": {
+        "medianMs": 117.485,
+        "minMs": 100.086,
+        "maxMs": 166.002
+      }
+    },
+    "pairsWithSlowerFinalWall": 3,
+    "interpretation": "La mediana sube en esta muestra (+7,5% de pared, +12,1% de CPU de entrada), con solapamiento y dos pares en que el candidato fue más rápido. No se repitió la magnitud de la subida de la serie completa. Cinco pares no establecen equivalencia ni una regresión uniforme."
+  },
+  "samples": [
+    {
+      "pair": 1,
+      "version": "base",
+      "actionMs": [
+        18.836,
+        17.015,
+        15.638,
+        22.906,
+        14.261,
+        18.976
+      ],
+      "grabMs": [
+        1.964,
+        3.196,
+        2.141,
+        0.573,
+        0.473,
+        0.255
+      ],
+      "sixActionsMs": 120.614,
+      "inputCpuMs": 110.132
+    },
+    {
+      "pair": 1,
+      "version": "final",
+      "actionMs": [
+        24.544,
+        14.869,
+        29.867,
+        19.799,
+        14.574,
+        58.334
+      ],
+      "grabMs": [
+        1.932,
+        1.934,
+        2.231,
+        0.617,
+        0.384,
+        0.253
+      ],
+      "sixActionsMs": 174.95,
+      "inputCpuMs": 166.002
+    },
+    {
+      "pair": 2,
+      "version": "final",
+      "actionMs": [
+        23.567,
+        15.176,
+        15.0,
+        6.314,
+        22.692,
+        14.525
+      ],
+      "grabMs": [
+        2.334,
+        1.89,
+        3.43,
+        0.577,
+        0.314,
+        0.285
+      ],
+      "sixActionsMs": 109.95,
+      "inputCpuMs": 100.086
+    },
+    {
+      "pair": 2,
+      "version": "base",
+      "actionMs": [
+        24.482,
+        16.074,
+        18.123,
+        7.66,
+        15.331,
+        18.385
+      ],
+      "grabMs": [
+        1.998,
+        2.438,
+        2.085,
+        0.596,
+        0.411,
+        0.263
+      ],
+      "sixActionsMs": 113.371,
+      "inputCpuMs": 104.002
+    },
+    {
+      "pair": 3,
+      "version": "base",
+      "actionMs": [
+        26.963,
+        19.771,
+        16.781,
+        7.562,
+        14.106,
+        39.875
+      ],
+      "grabMs": [
+        2.477,
+        2.33,
+        0.533,
+        0.556,
+        0.404,
+        0.29
+      ],
+      "sixActionsMs": 135.677,
+      "inputCpuMs": 127.587
+    },
+    {
+      "pair": 3,
+      "version": "final",
+      "actionMs": [
+        25.897,
+        16.891,
+        14.95,
+        7.399,
+        22.655,
+        16.599
+      ],
+      "grabMs": [
+        2.15,
+        1.934,
+        2.215,
+        0.606,
+        0.302,
+        0.274
+      ],
+      "sixActionsMs": 117.515,
+      "inputCpuMs": 107.394
+    },
+    {
+      "pair": 4,
+      "version": "final",
+      "actionMs": [
+        23.072,
+        15.206,
+        12.82,
+        6.459,
+        87.489,
+        14.066
+      ],
+      "grabMs": [
+        2.014,
+        1.849,
+        3.672,
+        0.567,
+        0.295,
+        0.305
+      ],
+      "sixActionsMs": 171.817,
+      "inputCpuMs": 161.589
+    },
+    {
+      "pair": 4,
+      "version": "base",
+      "actionMs": [
+        19.145,
+        17.173,
+        15.377,
+        22.983,
+        14.565,
+        15.832
+      ],
+      "grabMs": [
+        1.905,
+        2.406,
+        2.546,
+        0.568,
+        0.454,
+        0.249
+      ],
+      "sixActionsMs": 117.428,
+      "inputCpuMs": 104.798
+    },
+    {
+      "pair": 5,
+      "version": "base",
+      "actionMs": [
+        17.082,
+        19.696,
+        13.781,
+        7.53,
+        21.828,
+        14.051
+      ],
+      "grabMs": [
+        1.92,
+        2.273,
+        3.695,
+        0.601,
+        0.361,
+        0.276
+      ],
+      "sixActionsMs": 107.027,
+      "inputCpuMs": 96.384
+    },
+    {
+      "pair": 5,
+      "version": "final",
+      "actionMs": [
+        22.657,
+        15.655,
+        20.997,
+        7.276,
+        34.776,
+        13.595
+      ],
+      "grabMs": [
+        1.892,
+        1.991,
+        2.167,
+        0.6,
+        0.29,
+        0.252
+      ],
+      "sixActionsMs": 126.235,
+      "inputCpuMs": 117.485
+    }
+  ],
+  "diagnostic": {
+    "method": "Tres pares de procesos independientes con el profiler de muestreo de Node/V8, intervalo 400 µs. Se inicia inmediatamente antes de f.release(), se detiene tras sus aserciones. Los valores de las funciones son tiempo propio muestreado; no deben sumarse a los tiempos sin instrumentación.",
+    "baseSelfMsPerRun": {
+      "n.setNumObjects": [
+        105.562,
+        28.449,
+        120.862
+      ],
+      "mechanicalTopologyIndex": [
+        8.721,
+        7.796,
+        12.956
+      ],
+      "(garbage collector)": [
+        8.091,
+        17.584,
+        6.789
+      ],
+      "makeGroup": [
+        8.369,
+        5.896,
+        8.7
+      ]
+    },
+    "finalSelfMsPerRun": {
+      "n.setNumObjects": [
+        91.053,
+        26.39,
+        24.884
+      ],
+      "mechanicalTopologyIndex": [
+        15.675,
+        13.826,
+        18.742
+      ],
+      "(garbage collector)": [
+        18.492,
+        14.4,
+        15.16
+      ],
+      "makeGroup": [
+        5.008,
+        5.86,
+        7.429
+      ]
+    },
+    "interpretation": "El redimensionado de la matriz de contactos de Cannon es el mayor coste medio en ambas revisiones y es muy variable. El candidato mostró más muestras en topología y GC. Los perfiles no identifican un único cambio responsable de una ralentización consistente."
+  }
+}

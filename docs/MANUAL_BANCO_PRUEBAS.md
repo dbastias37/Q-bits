@@ -8,6 +8,12 @@ Empieza con una máquina y un cubo. P muestra los ajustes mientras la simulació
 
 Para alimentar máquinas separadas desde un depósito grande, consulta [Cables y depósito de energía](CABLES_ENERGIA_QBITS.md): creación con Q → Equipo, tendido, extensión, inspección y recuperación del material.
 
+## Guardar la partida
+
+Al pausar con **Esc** se guarda el banco. También puedes pulsar **Guardar** en la pausa. Si la escena sigue igual, se conserva la copia con su fecha original. Al ocultar o cerrar la pestaña, el juego intenta guardar los cambios pendientes.
+
+Una edición o una acción durante la partida programa un guardado automático a diez minutos. Durante el reposo no se repiten escrituras periódicas. Si el plazo vence mientras sostienes una pieza o preparas una colocación, el juego conserva el último guardado e intenta de nuevo después de continuar la interacción. Cuando otra pestaña ya escribió una copia más reciente, **Partidas guardadas → Continuar** permite abrirla.
+
 ## Monitores durante el juego
 
 **F2** abre **Materia en escena**. Las columnas muestran todas las piezas y, dentro de ellas, los Q-bits cúbicos. El total incluye piezas desplegadas, guardadas en familias o repisas, destinadas al desarme e incorporadas a cables. El cupo del banco sigue las reglas de creación de la sala. El estado físico distingue piezas activas, próximas a dormir, en reposo y fijas o guiadas.

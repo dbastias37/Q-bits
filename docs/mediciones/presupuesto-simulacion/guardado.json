@@ -1,0 +1,351 @@
+{
+  "schema": 1,
+  "scope": "Persistencia del banco. Etapas de guardado, latencia de pausa y escrituras, independientes de FPS.",
+  "baselineCommit": "120450c669e55bf4130a8e5856be6f7b1434c0b7",
+  "candidate": "Implementación del mismo árbol que este archivo",
+  "method": {
+    "driver": "tests/benchmark-save-policy.cjs",
+    "commands": [
+      "node tests/benchmark-save-policy.cjs /ruta/al/checkout",
+      "node tests/benchmark-save-policy.cjs /ruta/al/checkout --pause"
+    ],
+    "node": "v24.22.3",
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "clock": "Tiempo transcurrido medido con performance.now() de Node y CPU de todo el proceso medida con process.cpuUsage(). Reloj virtual del juego para reproducir plazos.",
+    "fixture": "1.999 cubos físicos en reposo al arrancar; una creación en el banco lleva a 2.000. Cannon del proyecto. DOM/WebGL simulados y almacenamiento Map en memoria.",
+    "policy": "120 callbacks reales a cadencia nominal de 60 Hz. Tras la edición, se adelanta el reloj 15 s y se entrega un fotograma en cada uno de los 40 plazos durante diez minutos. La fase repeat pulsa Guardar y dispara visibilitychange y pagehide tras pausar.",
+    "pauseSamples": "Dos procesos frescos por revisión, orden base/candidato y luego candidato/base. Dos operaciones de calentamiento por proceso y ocho muestras válidas. Cada muestra reanuda, mueve un cubo y abre la pausa, comprobando una escritura y bytes distintos.",
+    "limitations": "Las duraciones dependen del equipo. El Map no mide el acceso real al disco y estos ensayos no miden GPU ni cadencia del monitor."
+  },
+  "policy": {
+    "base": {
+      "frames": {
+        "calls": {
+          "autosaveGame": 120,
+          "saveCurrentGame": 0,
+          "saveLab": 0,
+          "hydrateLabSnapshot": 0
+        },
+        "writes": 0,
+        "bytes": 0,
+        "saveMs": []
+      },
+      "activityAndIdle": {
+        "calls": {
+          "autosaveGame": 40,
+          "saveCurrentGame": 40,
+          "saveLab": 40,
+          "hydrateLabSnapshot": 40
+        },
+        "writes": 40,
+        "bytes": 42389448,
+        "saveMs": [
+          210.28,
+          202.994,
+          231.297,
+          191.279,
+          187.378,
+          188.057,
+          201.372,
+          195.047,
+          244.606,
+          195.014,
+          301.749,
+          223.048,
+          248.808,
+          267.309,
+          203.051,
+          218.549,
+          210.533,
+          235.192,
+          191.963,
+          205.652,
+          223.311,
+          192.198,
+          188.632,
+          194.24,
+          189.863,
+          190.8,
+          187.019,
+          212.244,
+          215.581,
+          183.969,
+          227.603,
+          193.944,
+          186.643,
+          186.568,
+          190.744,
+          238.958,
+          187.049,
+          189.93,
+          191.942,
+          191.441
+        ]
+      },
+      "pause": {
+        "calls": {
+          "autosaveGame": 0,
+          "saveCurrentGame": 1,
+          "saveLab": 1,
+          "hydrateLabSnapshot": 1
+        },
+        "writes": 1,
+        "bytes": 1058651,
+        "saveMs": [
+          205.185
+        ]
+      },
+      "repeat": {
+        "calls": {
+          "autosaveGame": 0,
+          "saveCurrentGame": 3,
+          "saveLab": 3,
+          "hydrateLabSnapshot": 3
+        },
+        "writes": 3,
+        "bytes": 3175953,
+        "saveMs": [
+          232.419,
+          190.908,
+          221.022
+        ]
+      }
+    },
+    "candidate": {
+      "frames": {
+        "calls": {
+          "autosaveGame": 0,
+          "saveCurrentGame": 0,
+          "saveLab": 0,
+          "hydrateLabSnapshot": 0
+        },
+        "writes": 0,
+        "bytes": 0,
+        "saveMs": []
+      },
+      "activityAndIdle": {
+        "calls": {
+          "autosaveGame": 1,
+          "saveCurrentGame": 1,
+          "saveLab": 1,
+          "hydrateLabSnapshot": 1
+        },
+        "writes": 1,
+        "bytes": 1058656,
+        "saveMs": [
+          99.209
+        ]
+      },
+      "pause": {
+        "calls": {
+          "autosaveGame": 0,
+          "saveCurrentGame": 1,
+          "saveLab": 1,
+          "hydrateLabSnapshot": 1
+        },
+        "writes": 1,
+        "bytes": 1058651,
+        "saveMs": [
+          86.1
+        ]
+      },
+      "repeat": {
+        "calls": {
+          "autosaveGame": 0,
+          "saveCurrentGame": 3,
+          "saveLab": 0,
+          "hydrateLabSnapshot": 0
+        },
+        "writes": 0,
+        "bytes": 0,
+        "saveMs": [
+          0.11,
+          0.007,
+          0.005
+        ]
+      }
+    }
+  },
+  "pauseWithChanges": {
+    "base": {
+      "n": 16,
+      "medianWallMs": 191.074,
+      "p95WallMs": 264.785,
+      "maxWallMs": 264.785,
+      "medianProcessCpuMs": 202.194,
+      "samples": [
+        {
+          "wallMs": 192.979,
+          "cpuMs": 208.076,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 184.451,
+          "cpuMs": 188.839,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 191.359,
+          "cpuMs": 198.539,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 188.646,
+          "cpuMs": 201.969,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 190.789,
+          "cpuMs": 199.718,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 196.706,
+          "cpuMs": 208.158,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 198.443,
+          "cpuMs": 203.651,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 187.543,
+          "cpuMs": 192.016,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 198.249,
+          "cpuMs": 209.002,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 188.267,
+          "cpuMs": 192.55,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 194.664,
+          "cpuMs": 203.78,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 189.091,
+          "cpuMs": 202.419,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 190.423,
+          "cpuMs": 195.201,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 264.785,
+          "cpuMs": 275.85,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 207.087,
+          "cpuMs": 210.275,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 180.997,
+          "cpuMs": 181.042,
+          "bytes": 996722
+        }
+      ]
+    },
+    "candidate": {
+      "n": 16,
+      "medianWallMs": 89.745,
+      "p95WallMs": 142.389,
+      "maxWallMs": 142.389,
+      "medianProcessCpuMs": 96.29,
+      "samples": [
+        {
+          "wallMs": 116.681,
+          "cpuMs": 127.931,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 142.389,
+          "cpuMs": 138.949,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 85.302,
+          "cpuMs": 91.633,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 87.326,
+          "cpuMs": 105.265,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 89.49,
+          "cpuMs": 91.016,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 86.701,
+          "cpuMs": 92.831,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 90.0,
+          "cpuMs": 95.144,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 85.315,
+          "cpuMs": 84.134,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 97.07,
+          "cpuMs": 96.434,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 87.594,
+          "cpuMs": 93.955,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 101.507,
+          "cpuMs": 104.381,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 100.722,
+          "cpuMs": 101.872,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 81.267,
+          "cpuMs": 81.63,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 87.404,
+          "cpuMs": 96.146,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 101.235,
+          "cpuMs": 106.217,
+          "bytes": 996722
+        },
+        {
+          "wallMs": 100.399,
+          "cpuMs": 112.419,
+          "bytes": 996722
+        }
+      ]
+    },
+    "medianWallSpeedup": 2.129,
+    "medianCpuSpeedup": 2.1
+  }
+}

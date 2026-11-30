@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+let contactModule;
 module.exports = function createGame(options = {}) {
   const root = path.join(__dirname, '..');
   let nextBuffer = 0, nextFrame = 0, seed = 731, nextTimer=0, timerTime=0;
@@ -84,6 +85,10 @@ module.exports = function createGame(options = {}) {
     innerWidth: 1280, innerHeight: 720, devicePixelRatio: 1
   });
   sandbox.window = sandbox; sandbox.self = sandbox;
+  if(options.contactWasm!==false){
+    contactModule ||= new WebAssembly.Module(fs.readFileSync(path.join(root,'assets/physics/contact-sweep.wasm')));
+    sandbox.QBitsContactModule=contactModule;
+  }
   vm.createContext(sandbox);
   let scripts;
   const gameFile = path.join(root, 'assets/js/game.js');

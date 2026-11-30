@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const createGame=require('./game-harness.cjs');
 const source=fs.readFileSync(path.join(__dirname,'../assets/js/game.js'),'utf8');
-const {sandbox:{CANNON:C,installDense}}=createGame({graphics:false,gameSource:source.replace(
+const {sandbox:{CANNON:C,installDense},sandbox}=createGame({graphics:false,gameSource:source.replace(
  'installDenseContactSolver(world.solver);','window.installDense=installDenseContactSolver;installDenseContactSolver(world.solver);')});
 
 function scene(optimized,observeImpulse=false){
@@ -45,7 +45,9 @@ function snapshot(run){
   world.contacts.map(c=>[c.bi.index,c.bj.index,...c.ni.toArray(),...c.ri.toArray(),...c.rj.toArray()]),
  ];
 }
-for(const observeImpulse of [false,true])test(observeImpulse?'a custom per-iteration impulse callback observes every impulse in a dense pile':'dense contact and friction sweeps match native Cannon at every step, including lambdas',()=>{
+const compiled=sandbox.QBitsContactModule;
+for(const wasm of [false,true])for(const observeImpulse of [false,true])test((wasm?'Wasm: ':'JS: ')+(observeImpulse?'a custom per-iteration impulse callback observes every impulse in a dense pile':'dense contact and friction sweeps match native Cannon at every step, including lambdas'),()=>{
+ sandbox.QBitsContactModule=wasm?compiled:null;
  const original=scene(false,observeImpulse),optimized=scene(true,observeImpulse);
  for(let i=0;i<14;i++){
   original.world.step(1/120);optimized.world.step(1/120);
