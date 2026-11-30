@@ -110,7 +110,7 @@ const postEffects=window.QBitsGraphics?.create(gl),surfaceTexture=window.QBitsGr
 // their normal simulation even when none of their geometry reaches the GPU.
 const visibilityFrustum=window.QBitsCulling?.createFrustum();
 const renderVisibility={active:false,enabled:false,serial:0,groups:0,culled:0,pieces:0,hiddenPieces:0,shadowGroups:0};
-const cullingLab={observer:false,stats:false,renderView:null,benchmark:null,result:null,last:null,frameSamples:[],simulationMs:0,lastFrame:null,nextHud:0,gpu:null};
+const cullingLab={observer:false,stats:false,renderView:null,benchmark:null,result:null,last:null,frameSamples:[],physicsSamples:[],simulationMs:0,lastFrame:null,nextHud:0,gpu:null};
 const renderCounts={active:false,calls:0,triangles:0,lines:0};
 const geometryRadii=new Map();
 let sceneGeometryBindings=null;
@@ -1347,6 +1347,15 @@ let serial=0, held=null, selected=null, snap=null, accumulator=0, simTime=0, not
 const panel=document.querySelector('#panel'),targetLabel=document.querySelector('#target'),crosshair=document.querySelector('#crosshair');
 function installCannonGeometryCompatibility(){
  const point=new CANNON.Vec3(),offset=new CANNON.Vec3(),orientation=new CANNON.Quaternion(),shapeAABB=new CANNON.AABB();
+ // Stock Cannon constructs a Vec3 for every velocity-at-contact query.
+ // The intermediate offset is private and only lives through this cross product.
+ const contactOffset=new CANNON.Vec3();
+ CANNON.Body.prototype.getVelocityAtWorldPoint=function(worldPoint,result){
+  worldPoint.vsub(this.position,contactOffset);
+  this.angularVelocity.cross(contactOffset,result);
+  this.velocity.vadd(result,result);
+  return result;
+ };
  // In 0.6.2 computeEdges compares the same direction twice. In the SAT an
  // edge and its exact negative define the same separating axis. Keep the
  // first occurrence so equal penetrations still pick the native contact
@@ -1518,7 +1527,8 @@ function installMaterialContactHulls(){
   if(!kernel)loadKernel();
   const a=prepared(this,p,q),b=prepared(other,op,oq);
   if(kernel&&a.packet&&b.packet){
-   packetView.set(a.packet,0);packetView.set(b.packet,hullDoubles);
+   if(savedA!==a||savedPoseA!==a.poseRevision)packetView.set(a.packet,0);
+   if(savedB!==b||savedPoseB!==b.poseRevision)packetView.set(b.packet,hullDoubles);
    savedA=a;savedB=b;savedPoseA=a.poseRevision;savedPoseB=b.poseRevision;
    if(!kernel(packetBase,packetBase+8*hullDoubles,packetBase+16*hullDoubles))return false;
    const at=2*hullDoubles;target.set(packetView[at],packetView[at+1],packetView[at+2]);return true;
@@ -2006,6 +2016,7 @@ function installDenseContactSolver(solver){
     let delta=r[at+inverseC]*(r[at+rhs]-projected-r[at+epsilon]*lambda);
     if(lambda+delta<r[at+minimum])delta=r[at+minimum]-lambda;
     else if(lambda+delta>r[at+maximum])delta=r[at+maximum]-lambda;
+    if(delta===0)continue; // Same saturated row fast path as the Wasm sweep.
     r[at+accumulated]=lambda+delta;totalDelta+=delta>0?delta:-delta;
     applyImpulse(r,at,v,a,r[at+massA],delta);applyImpulse(r,at+sideB,v,b,r[at+massB],delta);
    }
@@ -5504,7 +5515,10 @@ function conveyorDriveSurface(conveyor,dt){
  const members=conveyorRotors(conveyor),rpm=members.length?Math.min(...members.map(r=>Math.abs(r.actualRpm||0))):0;conveyor.speed=rpm*2*Math.PI/60*HALF;conveyor.tractionWatts=0;
  if(conveyor.speed<.002||!conveyor.running)return;conveyor.phase=(conveyor.phase||0)+conveyor.speed*dt*conveyor.direction;
  const loads=conveyorContactLoads(conveyor),load=loads.reduce((sum,item)=>sum+item.weight,0);if(load>conveyor.capacity){stopConveyor(conveyor,'Sobrecarga · retira objetos');return;}
+ if(!loads.length)return;
+ const work=conveyor.tractionScratch??={desired:V(),carrier:V(),velocity:V(),relative:V(),normal:V(),force:V(),up:V()};
  const hit=rotorPart(conveyor.baseId),pose=partPose(hit.g,hit.part),inverse=pose.q.inverse(),points=conveyor.direction===1?conveyor.path:[...conveyor.path].reverse(),forceBudget=members.reduce((sum,r)=>sum+Math.max(0,r.maxTorque-Math.abs(r.actualTorque||0))/HALF,0);
+ work.up.set(0,1,0);pose.q.vmult(work.up,work.up);
  const station=conveyor.direction===1&&assemblerForBelt(conveyor);
  for(const item of loads){const body=item.body,queue=station?.C?.assemblyQueue;
   const owner=queue?.get(body)||(queue?.size&&body.qubitGroup&&rotorForGroup(body.qubitGroup)?queue.get(assemblerLoadRoot(body.qubitGroup)?.body):null);
@@ -5531,7 +5545,13 @@ function conveyorDriveSurface(conveyor,dt){
   const speed=parking?Math.min(conveyor.speed,distance*5):conveyor.speed;
   // Belt speed is relative to its carrier. Include translation and rotation
   // at the load's position so a flying chassis cannot slide out from under it.
-  const desired=pose.q.vmult(mul(delta,speed)),base=hit.g.body,carrierVelocity=base.getVelocityAtWorldPoint(body.position,V()),velocity=sub(body.velocity,carrierVelocity),up=pose.q.vmult(V(0,1,0)),relative=sub(sub(desired,velocity),mul(up,sub(desired,velocity).dot(up))),force=mul(relative,body.mass*24),limit=Math.min(body.mass*settings.gravity*.9,forceBudget*(load?item.weight/load:1)),length=force.norm();if(length>limit)force.scale(limit/length,force);
+  const {desired,carrier,velocity,relative,normal,up,force}=work,base=hit.g.body;
+  delta.scale(speed,desired);pose.q.vmult(desired,desired);
+  base.getVelocityAtWorldPoint(body.position,carrier);
+  body.velocity.vsub(carrier,velocity);desired.vsub(velocity,relative);
+  up.scale(relative.dot(up),normal);relative.vsub(normal,relative);relative.scale(body.mass*24,force);
+  const limit=Math.min(body.mass*settings.gravity*.9,forceBudget*(load?item.weight/load:1)),length=force.norm();
+  if(length>limit)force.scale(limit/length,force);
   const watts=Math.max(0,force.dot(desired))/.7+force.norm()*.005;if(!conveyorSpendTraction(conveyor,watts*dt)){stopConveyor(conveyor,'Sin energía');return;}
   conveyor.tractionWatts+=watts;body.force.vadd(force,body.force);body.wakeUp();
   // A free carrier takes the opposite impulse; fixed installations retain
@@ -6942,7 +6962,7 @@ world.solver.solve=function(dt,physicsWorld){
   if(story.scene==='lab'&&Math.abs(contact.ni.y)>.97&&Math.abs(contact.getImpactVelocityAlongNormal())<.35)contact.restitution=0;
  }
  const articulated=new Set();for(const rotor of rotors){const pair=rotorGroups(rotor);if(pair.some(g=>!articulated.has(g.body)))for(const g of rotorConnectedGroups(pair))articulated.add(g.body);}
- for(const g of awakeGroups)if(!(held?.items||[]).some(item=>item.g===g))g.body.angularDamping=articulated.has(g.body)||g.route||g.haulJob||g.blueprintJob||g.parts.some(p=>p.mood.flight?.enabled)?settings.damping:groupAngularDamping(g.parts.length);
+ for(const g of awakeGroups)if(!held?.items?.some(item=>item.g===g))g.body.angularDamping=articulated.has(g.body)||g.route||g.haulJob||g.blueprintJob||g.parts.some(p=>p.mood.flight?.enabled)?settings.damping:groupAngularDamping(g.parts.length);
  if(story.scene==='lab')settleSupportedGroups(dt,physicsWorld.contacts,driven,articulated);
  const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];
  if(footLimits||productionLimits||skinPairs.size||driven.size)for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
@@ -7616,7 +7636,7 @@ function* planRoute(g,goal){
  if(!sweepClear(initial,startBox,Math.max(initial.size.y,startBox.size.y),obstacleBounds))return null;
  const heap=new MinHeap();heap.push(start);const costs=new Map([[keyOf(0,0,oi),0]]);let examined=0,found=null;
  while(heap.items.length&&examined++<35000){
-  if((examined&15)===0)yield;
+  if(obstacleBounds.length>=128||(examined&15)===0)yield;
   const n=heap.pop(),key=keyOf(n.x,n.z,n.o);if(n.g>costs.get(key)+1e-8)continue;
   if(Math.hypot(origin.x+n.x*HALF-goal.x,origin.z+n.z*HALF-goal.z)<=tolerance){found=n;break;}
   for(let dir=0;dir<4;dir++){
@@ -7819,12 +7839,37 @@ function powerCableBlocked(cable,path){
  }
  return false;
 }
+// Endpoints can move during a physics step. Read them live even when the
+// cable is stationary. Bends may also be edited in place by the scene editor.
+function electricalRoute(cable,from,to){
+ const count=cable.points.length+2;
+ let route=cable._electricalRoute;
+ const fresh=!route||route.points.length!==count;
+ if(fresh)route=cable._electricalRoute={points:new Array(count),xyz:new Float64Array(count*3),testWalls:true};
+ let moved=fresh;
+ for(let i=0;i<count;i++){
+  const point=i===0?from:i===count-1?to:cable.points[i-1],at=3*i;
+  route.points[i]=point;
+  const old=route.xyz;
+  if(!fresh&&old[at]===point.x&&old[at+1]===point.y&&old[at+2]===point.z)continue;
+  moved=true;
+  // Same 0.1 mm obstruction tolerance as the original cable signature.
+  if(!route.testWalls)route.testWalls=Math.round(old[at]*10000)!==Math.round(point.x*10000)||
+   Math.round(old[at+1]*10000)!==Math.round(point.y*10000)||Math.round(old[at+2]*10000)!==Math.round(point.z*10000);
+  old[at]=point.x;old[at+1]=point.y;old[at+2]=point.z;
+ }
+ if(moved)route.length=powerCableLength(route.points);
+ if(route.walls!==storyWorld.walls.length){route.testWalls=true;route.walls=storyWorld.walls.length;}
+ return route;
+}
 function refreshPowerCable(cable){
- const path=powerCablePath(cable),wasActive=cable.active;cable.length=powerCableLength(path);cable.maxLength=powerCableLimit(cable.materials);
- if(!path){cable.active=false;cable.status='Extremo desconectado';if(wasActive)invalidatePowerSupplyCache();return false;}
+ const from=powerPort(cable.from),to=powerPort(cable.to),wasActive=cable.active;
+ cable.maxLength=powerCableLimit(cable.materials);
+ if(!from||!to){cable.length=Infinity;cable.active=false;cable.status='Extremo desconectado';if(wasActive)invalidatePowerSupplyCache();return false;}
+ const route=electricalRoute(cable,from,to);
+ cable.length=route.length;
  if(cable.length>cable.maxLength+1e-5){cable.active=false;cable.status='Cable corto · añade cubos o acerca la máquina';if(wasActive)invalidatePowerSupplyCache();return false;}
- const signature=path.map(p=>[p.x,p.y,p.z].map(v=>Math.round(v*10000)).join(',')).join(';')+'|'+storyWorld.walls.length;
- if(cable._pathSignature!==signature){cable._pathSignature=signature;cable._blocked=powerCableBlocked(cable,path);}
+ if(route.testWalls){cable._blocked=powerCableBlocked(cable,route.points);route.testWalls=false;}
  cable.active=!cable._blocked;cable.status=cable._blocked?'Trayecto obstruido · vuelve a tender el cable':'Conectado';if(wasActive!==cable.active)invalidatePowerSupplyCache();return cable.active;
 }
 function powerCableMaterials(materials,exclude=null){
@@ -7850,7 +7895,7 @@ function extendPowerCable(subject,materials){
  const cable=typeof subject==='number'?powerCables.find(c=>c.id===subject):subject;if(!powerCables.includes(cable))return {ok:false,error:'Cable no encontrado.'};
  const copies=powerCableMaterials([...cable.materials,...(Array.isArray(materials)?materials:[])],cable);
  if(!copies||!materials?.length)return {ok:false,error:'El cable admite hasta 8 cubos normales, sin material repetido.'};
- cable.materials=copies;cable._pathSignature=null;refreshPowerCable(cable);invalidatePowerSupplyCache();redraw=true;return {ok:true,cable};
+ cable.materials=copies;cable._electricalRoute=null;refreshPowerCable(cable);invalidatePowerSupplyCache();redraw=true;return {ok:true,cable};
 }
 function reroutePowerCable(subject,to,points=[]){
  const cable=typeof subject==='number'?powerCables.find(c=>c.id===subject):subject,b=powerEndpoint(to);
@@ -7859,7 +7904,7 @@ function reroutePowerCable(subject,to,points=[]){
  if(powerCables.some(c=>c!==cable&&[c.from,c.to].some(e=>powerEndpointKey(e)===powerEndpointKey(cable.from))&&[c.from,c.to].some(e=>powerEndpointKey(e)===powerEndpointKey(b))))return {ok:false,error:'Estos extremos ya tienen cable.'};
  const route=Array.isArray(points)&&points.length<=64?points.map(powerVector):null;
  if(!route||route.some(p=>!p||p.y<-.01||p.y>room.height||!inRoomXZ(p.x,p.z)))return {ok:false,error:'El trayecto queda fuera de la sala.'};
- const draft={...cable,to:b,points:route,_pathSignature:null};if(!refreshPowerCable(draft))return {ok:false,error:draft.status};
+ const draft={...cable,to:b,points:route,_electricalRoute:null};if(!refreshPowerCable(draft))return {ok:false,error:draft.status};
  Object.assign(cable,draft,{progress:0});invalidatePowerSupplyCache();redraw=true;return {ok:true,cable};
 }
 function removePowerCable(subject){
@@ -7876,7 +7921,7 @@ function updatePowerNetwork(dt){
  if(traceCall)traceCall('updatePowerNetwork');
  invalidatePowerSupplyCache();
  const seconds=Number.isFinite(dt)?Math.max(0,dt):0;
- for(const c of powerCables){if(!seconds)c._pathSignature=null;refreshPowerCable(c);c.progress=Math.min(1,c.progress+seconds*1.8);}
+ for(const c of powerCables){if(!seconds)c._electricalRoute=null;refreshPowerCable(c);c.progress=Math.min(1,c.progress+seconds*1.8);}
 }
 function powerElectricalGraph(){
  if(mechanicalStepCache?.electricalGraph)return mechanicalStepCache.electricalGraph;
@@ -8308,7 +8353,7 @@ function settleSupportedGroups(dt,contacts,driven,articulated){
  for(const g of floorSettleGroups)if((world.defaultContactMaterial.friction<=0||simTime>g.floorSettleUntil||g.body.sleepState===CANNON.Body.SLEEPING||driven.has(g.body))){
   g.body.sleepSpeedLimit=.025;delete g.floorSettleUntil;floorSettleGroups.delete(g);
  }
- if(world.defaultContactMaterial.friction<=0)return;
+ if(!contacts.length||world.defaultContactMaterial.friction<=0)return;
  const supports=new Map(),passive=new Map(),fixedDrives=new Set();
  for(const r of rotors)if(r.enabled&&r.mount!=='wheel')for(const g of rotorGroups(r))fixedDrives.add(g);
  function quietAssembly(group){
@@ -8318,20 +8363,34 @@ function settleSupportedGroups(dt,contacts,driven,articulated){
    !fixedDrives.has(g)&&!driven.has(g.body)&&g.body.type===CANNON.Body.DYNAMIC&&
    !g.robotGrip&&!g.robotHeld&&!g.route&&!g.haulJob&&!g.blueprintJob&&
    g.body.velocity.norm2()<.0064&&g.body.angularVelocity.norm2()<.0225&&
-   !g.parts.some(p=>p.mood.flight?.enabled)&&!(held?.items||[]).some(i=>i.g===g)
+   !g.parts.some(p=>p.mood.flight?.enabled)&&!held?.items?.some(i=>i.g===g)
   ));
   for(const g of members)passive.set(g,quiet);
   return quiet;
  }
+ // Several consecutive manifold points normally have the same ordered support
+ // pair. Eligibility cannot change until damping is applied after this loop.
+ let lastBody,lastBase,patch;
  for(const contact of contacts){
-  const up=contact.ni.y;if(Math.abs(up)<.995)continue;
-  const body=up>0?contact.bj:contact.bi,base=up>0?contact.bi:contact.bj,g=body.qubitGroup;
-  if(!g||body.type!==CANNON.Body.DYNAMIC||body.sleepState===CANNON.Body.SLEEPING||driven.has(body)||driven.has(base)||g.robotHeld||g.route||g.haulJob||g.blueprintJob||(held?.items||[]).some(i=>i.g===g))continue;
-  if(Math.abs(body.velocity.y)>.03||body.velocity.norm2()>.0064||body.angularVelocity.norm2()>.0225||base.velocity.norm2()>.0001||base.angularVelocity.norm2()>.0025||g.parts.some(p=>p.mood.flight?.enabled))continue;
-  if(articulated.has(body)&&!quietAssembly(g))continue;
+  const up=contact.ni.y;if(up>-.995&&up<.995)continue;
+  const body=up>0?contact.bj:contact.bi,base=up>0?contact.bi:contact.bj;
+  if(body!==lastBody||base!==lastBase){
+   lastBody=body;lastBase=base;patch=null;
+   const g=body.qubitGroup;
+   if(!g||body.type!==CANNON.Body.DYNAMIC||body.sleepState===CANNON.Body.SLEEPING||driven.has(body)||driven.has(base)||g.robotHeld||g.route||g.haulJob||g.blueprintJob||held?.items?.some(i=>i.g===g))continue;
+   if(Math.abs(body.velocity.y)>.03||body.velocity.norm2()>.0064||body.angularVelocity.norm2()>.0225||base.velocity.norm2()>.0001||base.angularVelocity.norm2()>.0025||g.parts.some(p=>p.mood.flight?.enabled))continue;
+   if(articulated.has(body)&&!quietAssembly(g))continue;
+   patch=supports.get(body);
+   if(!patch){patch={floorOnly:true,count:0,x0:Infinity,x1:-Infinity,z0:Infinity,z1:-Infinity};supports.set(body,patch);}
+   if(base!==floor)patch.floorOnly=false;
+  }
+  if(!patch)continue;
   const r=up>0?contact.rj:contact.ri;
-  let patch=supports.get(body);if(!patch){patch={floorOnly:true,count:0,x0:Infinity,x1:-Infinity,z0:Infinity,z1:-Infinity};supports.set(body,patch);}
-  patch.floorOnly&&=base===floor;patch.count++;patch.x0=Math.min(patch.x0,r.x);patch.x1=Math.max(patch.x1,r.x);patch.z0=Math.min(patch.z0,r.z);patch.z1=Math.max(patch.z1,r.z);
+  patch.count++;
+  if(r.x<patch.x0)patch.x0=r.x;
+  if(r.x>patch.x1)patch.x1=r.x;
+  if(r.z<patch.z0)patch.z0=r.z;
+  if(r.z>patch.z1)patch.z1=r.z;
  }
  const decay=Math.exp(-16*dt*Math.min(1,world.defaultContactMaterial.friction/.38));
  for(const [body,p] of supports)if(p.count>=3&&p.x0<0&&p.x1>0&&p.z0<0&&p.z1>0){
@@ -9721,7 +9780,13 @@ document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElemen
 // participating Q-bit pieces; payload size and required crew are independent.
 function cargoBounds(c,p=c.body.position){if(c.robotPhysical){const points=corners({...cargoPose(c),p}),min=V(...['x','y','z'].map(k=>Math.min(...points.map(v=>v[k])))),max=V(...['x','y','z'].map(k=>Math.max(...points.map(v=>v[k]))));return {min,max,center:mul(add(min,max),.5),size:sub(max,min)};}if(c.dimensions){const h=mul(c.dimensions,.5);return {min:sub(p,h),max:add(p,h),center:p.clone(),size:c.dimensions.clone()};}const r=c.size/2;return {min:V(p.x-r,p.y-r,p.z-r),max:V(p.x+r,p.y+r,p.z+r),center:p.clone(),size:V(c.size,c.size,c.size)};}
 function cargoPose(c){return {p:c.body.position,q:c.body.quaternion,half:c.dimensions?mul(c.dimensions,.5):V(c.size/2,c.size/2,c.size/2)};}
-function navigationObstacles(g){return groups.filter(o=>o!==g).map(o=>bounds(o)).concat(cargos.map(c=>cargoBounds(c)),puzzleObstacleBounds(),alphaObstacles());}
+function* navigationObstacleBounds(g){
+ for(const other of groups)if(other!==g)yield bounds(other);
+ for(const cargo of cargos)yield cargoBounds(cargo);
+ yield* puzzleObstacleBounds();
+ yield* alphaObstacles();
+}
+function navigationObstacles(g){return Array.from(navigationObstacleBounds(g));}
 function raycastCargo(max=8,dir=direction()){
  let result=null,best=puzzleRayLimit(max,dir);for(const c of cargos){if(c.intake!==undefined&&c.intake!==null)continue;const hit=rayPart(V(...camera),dir,cargoPose(c),best,c.size/2);if(hit&&hit.distance<best){best=hit.distance;result={...hit,cargo:c};}}return result;
 }
@@ -11873,7 +11938,27 @@ function moodSpeed(g){
 }
 function crewMoodSpeed(c){const slots=c.job?.slots.filter(s=>s.ready&&groupWilling(s.g))||[];const count=slots.reduce((n,s)=>n+groupWorkUnits(s.g),0);return count?slots.reduce((n,s)=>n+moodSpeed(s.g)*groupWorkUnits(s.g),0)/count:1;}
 function frustrate(g,reason){if(!cubeEmotions)return;for(const p of g.parts)beginMoodEpisode(p.mood,reason);}
-function moodObstacleStamp(g){return [g.body.position.x,g.body.position.y,g.body.position.z,...navigationObstacles(g).flatMap(b=>[b.min.x,b.min.y,b.min.z,b.max.x,b.max.y,b.max.z])].map(n=>Math.round(n*100)).join(',');}
+// Snapshot the geometry that blocked an order. Polling it again is background
+// navigation work: hundreds of blocked orders must not each scan the room in
+// a single physics substep. Preserve the original centimetre quantization.
+const obstacleCoordinate=n=>Math.round(n*100);
+function moodObstacleStamp(g){
+ const p=g.body.position,stamp=[obstacleCoordinate(p.x),obstacleCoordinate(p.y),obstacleCoordinate(p.z)];
+ for(const {min,max} of navigationObstacleBounds(g))stamp.push(obstacleCoordinate(min.x),obstacleCoordinate(min.y),obstacleCoordinate(min.z),
+  obstacleCoordinate(max.x),obstacleCoordinate(max.y),obstacleCoordinate(max.z));
+ return stamp;
+}
+function* sameMoodObstacles(g,stamp){
+ const p=g.body.position;
+ if(stamp[0]!==obstacleCoordinate(p.x)||stamp[1]!==obstacleCoordinate(p.y)||stamp[2]!==obstacleCoordinate(p.z))return false;
+ let i=3,visited=0;
+ for(const {min,max} of navigationObstacleBounds(g)){
+  if(stamp[i++]!==obstacleCoordinate(min.x)||stamp[i++]!==obstacleCoordinate(min.y)||stamp[i++]!==obstacleCoordinate(min.z)||
+     stamp[i++]!==obstacleCoordinate(max.x)||stamp[i++]!==obstacleCoordinate(max.y)||stamp[i++]!==obstacleCoordinate(max.z))return false;
+  if(++visited%8===0)yield;
+ }
+ return i===stamp.length;
+}
 function queueMoodRoute(g,goal,reason='descanso'){
  stopRoute(g,false);g.pendingMoodOrder={goal:goal.clone(),reason,nextTry:simTime+1,obstacleStamp:reason==='bloqueo'?moodObstacleStamp(g):null};g.pin={point:goal.clone(),arrived:false};
  if(cubeEmotions&&reason==='bloqueo'){for(const p of g.parts)p.mood.blocked=Math.max(p.mood.blocked,3);queueSpeech(g,g.parts.some(p=>p.mood.strikes>0)?'calm':'blocked',{kind:'retry-blocked',priority:68});}
@@ -12023,7 +12108,13 @@ function updateMoods(dt){
   g.moodHadTask=task;g.moodDuty=duty;g.moodCarried=carried;
   const pending=g.pendingMoodOrder;
   if(pending&&groupWilling(g)&&!carried&&!job&&!retried&&simTime>=pending.nextTry){
-   if(pending.reason==='bloqueo'&&pending.obstacleStamp===moodObstacleStamp(g)){pending.nextTry=simTime+1;continue;}
+   if(pending.reason==='bloqueo'&&pending.obstacleStamp){
+    if(!navigationJobs.has(g))scheduleNavigation(g,sameMoodObstacles(g,pending.obstacleStamp),same=>{
+     if(same)pending.nextTry=simTime+1;
+     else pending.obstacleStamp=null; // Replan from live geometry on the next eligible tick.
+    },()=>liveGroups.has(g)&&g.pendingMoodOrder===pending);
+    continue;
+   }
    retried=true;pending.nextTry=simTime+3;
    const goal=pending.goal.clone();startRoute(g,goal,true);
    if(g.pendingMoodOrder)g.pendingMoodOrder.nextTry=simTime+3;
@@ -12086,15 +12177,20 @@ function updateHeldFocus(dt,enabled=true){
  if(Math.abs(previous-heldFocus.amount)>.000001)redraw=true;
  syncHeldFocusHUD();
 }
+let lastMoodReadPart=null,lastMoodReadTime=-Infinity,lastMoodReadMode;
 function updateMoodCallout(hit){
  syncHeldFocusHUD();
- const el=document.querySelector('#mood-callout');setHudHidden(el,!hit);if(!hit)return;
- const part=hit.part||hit.g.parts[0],m=part.mood,summary=cubeEmotions?moodSummary([hit.g]):null;
+ const el=document.querySelector('#mood-callout');setHudHidden(el,!hit);
+ if(!hit){lastMoodReadPart=null;return;}
+ const part=hit.part||hit.g.parts[0],m=part.mood;
+ if(lastMoodReadPart===part&&lastMoodReadMode===cubeEmotions&&simTime>=lastMoodReadTime&&simTime-lastMoodReadTime<.1)return;
+ lastMoodReadPart=part;lastMoodReadTime=simTime;lastMoodReadMode=cubeEmotions;
  setHudText(document.querySelector('#mood-unit-name'),m.name);
  setHudText(document.querySelector('#mood-state-description'),cubeEmotions?moodName(m)+(m.reason?' · '+m.reason:''):'Sin emociones');
  const percent=Math.round(m.energy*100),bar=document.querySelector('#mood-energy-fill');bar.style.width=percent+'%';bar.style.background=moodCSS(m);document.querySelector('#mood-energy-track').setAttribute('aria-valuenow',String(percent));
  setHudText(document.querySelector('#mood-energy-label'),'Energía '+percent+' %'+(cubeEmotions&&m.state==='restless'?' · calma en ~'+Math.ceil(m.restLeft)+' s':'')+(hit.g.cooler?' · enfriando':''));
  const rotor=rotorForPart(part.id)||rotorForGroup(hit.g);
+ const summary=!rotor&&cubeEmotions&&hit.g.parts.length>1?moodSummary([hit.g]):null;
  setHudText(document.querySelector('#mood-group-count'),rotor?rotorPowerDescription(rotor,true):summary?.total>1?summary.counts.neutral+' neutros · '+summary.counts.excited+' entusiasmados · '+summary.counts.restless+' inquietos':'');
 }
 function updateMoodSelection(){
@@ -15166,7 +15262,8 @@ function sensorMotion(hit,range,own){
   const speed=body.velocity.norm()+body.angularVelocity.norm()*body.boundingRadius;if(speed<=fastest)continue;
   if(body.aabbNeedsUpdate)body.computeAABB();
   const {lowerBound:lo,upperBound:hi}=body.aabb;
-  const distance=Math.hypot(...['x','y','z'].map(k=>hit.p[k]-clamp(hit.p[k],lo[k],hi[k])));
+  const p=hit.p;
+  const distance=Math.hypot(p.x-clamp(p.x,lo.x,hi.x),p.y-clamp(p.y,lo.y,hi.y),p.z-clamp(p.z,lo.z,hi.z));
   if(distance<=range/100)fastest=speed;
  }
  return fastest*100;
@@ -15174,10 +15271,14 @@ function sensorMotion(hit,range,own){
 function sensorReading(hit,cfg=sensorConfig(hit.part)){
  if(cfg.mode==='contact')return {active:sensorContactActive(hit)};
  const previous=sensorSamples.get(hit.part);
- if(cfg.mode!=='weight'&&previous&&simTime>=previous.time&&simTime-previous.time<1/30)return previous;
+ if(cfg.mode!=='weight'&&previous?.mode===cfg.mode&&simTime>=previous.time&&simTime+TICK_EPS<previous.next)return previous;
  const own=new Set(rotorConnectedGroups([hit.g]).map(g=>g.body));
  const value=cfg.mode==='laser'?sensorBeam(hit,cfg.range,own).distance*100:cfg.mode==='motion'?sensorMotion(hit,cfg.range,own):sensorWeight(hit,own);
- const sample={time:simTime,value,active:cfg.mode==='laser'?Number.isFinite(value):value>=(cfg.mode==='motion'?cfg.speed:cfg.weight)};
+ // First reading is immediate. Spread subsequent 30 Hz polls over four phases
+ // of simulation time. Contacts and weight release are checked every step.
+ const phase=(hit.part.id%4)/4;
+ const next=(Math.floor((simTime+TICK_EPS)*30-phase)+1+phase)/30;
+ const sample={time:simTime,mode:cfg.mode,next,value,active:cfg.mode==='laser'?Number.isFinite(value):value>=(cfg.mode==='motion'?cfg.speed:cfg.weight)};
  sensorSamples.set(hit.part,sample);return sample;
 }
 function sensorOutputKey(r,action){return r.aId+':'+r.bId+(r.members?':group:'+r.signature:'')+(action==='reverse'?'':':'+action);}
@@ -15927,7 +16028,7 @@ function applyPhysicsRate(hz){
  for(const constraint of world.constraints)for(const equation of constraint.equations)if(equation.qbitsSpook){const {stiffness,relaxation}=equation.qbitsSpook;equation.setSpookParams(stiffness,relaxation,step);}
 }
 function applyPreferences(next){
- cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;
+ cullingLab.lastFrame=null;cullingLab.frameSamples.length=cullingLab.physicsSamples.length=0;
  resetGameInputs();
  savedPreferences=preferences.sanitize(next);tabletPreferences();visuals=preferences.effective(savedPreferences);syncCubeEmotions();applyPhysicsRate(savedPreferences.physicsHz);
  window.qbitsSelectionHud?.setHint?.('Mantén '+inputLabel('hud')+' para elegir · Ctrl + clic para quitar');
@@ -16191,14 +16292,14 @@ function toggleCulling(){
  if(cullingLab.benchmark)return false;
  savedPreferences.culling=visuals.culling===false;visuals=preferences.effective(savedPreferences);
  try{window.localStorage.setItem(preferences.KEY,JSON.stringify(savedPreferences));}catch{}
- cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;redraw=true;announce('Culling '+(visuals.culling?'activado':'desactivado')+' · física y máquinas siguen activas');updateCullingHud(true);return visuals.culling;
+ cullingLab.lastFrame=null;cullingLab.frameSamples.length=cullingLab.physicsSamples.length=0;redraw=true;announce('Culling '+(visuals.culling?'activado':'desactivado')+' · física y máquinas siguen activas');updateCullingHud(true);return visuals.culling;
 }
 function toggleCullingObserver(){
  if(cullingLab.benchmark||story.scene!=='lab'||story.mode!=='playing'||story.transition||held||creationPreview||shelfPreview||radialOpen()){announce('Observador: entra al banco y suelta o cancela la pieza primero.');return false;}
- cullingLab.observer=!cullingLab.observer;cullingLab.stats=true;cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;resetGameInputs();finishMarquee(true);redraw=true;
+ cullingLab.observer=!cullingLab.observer;cullingLab.stats=true;cullingLab.lastFrame=null;cullingLab.frameSamples.length=cullingLab.physicsSamples.length=0;resetGameInputs();finishMarquee(true);redraw=true;
  document.body.dataset.cullingObserver=String(cullingLab.observer);announce(cullingLab.observer?'Observador · WASD y mouse mueven al jugador · 7 numérico para volver':'Vista del jugador');updateCullingHud(true);return cullingLab.observer;
 }
-function toggleCullingStats(){cullingLab.stats=!cullingLab.stats;cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;updateCullingHud(true);redraw=true;return cullingLab.stats;}
+function toggleCullingStats(){cullingLab.stats=!cullingLab.stats;cullingLab.lastFrame=null;cullingLab.frameSamples.length=cullingLab.physicsSamples.length=0;updateCullingHud(true);redraw=true;return cullingLab.stats;}
 function startCullingBenchmark(){
  if(disassemblyJobs.length){announce('A/B: espera a que termine el desarme.');return false;}
  if(cullingLab.benchmark)return false;
@@ -16211,7 +16312,7 @@ function startCullingBenchmark(){
 function finishCullingBenchmark(cancelled=false){
  const bench=cullingLab.benchmark;if(!bench)return;
  if(!cancelled){const summary=rows=>({samples:rows.length,cpu:window.QBitsCulling.summarize(rows.map(r=>r.cpuMs)),calls:window.QBitsCulling.summarize(rows.map(r=>r.calls)),triangles:window.QBitsCulling.summarize(rows.map(r=>r.triangles)),hidden:window.QBitsCulling.summarize(rows.map(r=>r.hiddenPieces))});cullingLab.result={off:summary(bench.off),on:summary(bench.on),config:bench.config};}
- cullingLab.benchmark=null;cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;cullingLab.gpu?.dispose();cullingLab.gpu=null;resetSimulationClock();redraw=true;updateCullingHud(true);
+ cullingLab.benchmark=null;cullingLab.lastFrame=null;cullingLab.frameSamples.length=cullingLab.physicsSamples.length=0;cullingLab.gpu?.dispose();cullingLab.gpu=null;resetSimulationClock();redraw=true;updateCullingHud(true);
  if(cancelled)announce('Comparación cancelada · configuración conservada');
 }
 function cancelCullingBenchmark(){finishCullingBenchmark(true);}
@@ -16234,6 +16335,8 @@ function updateCullingHud(force=false){
  else lines.push('Culling '+(visuals.culling===false?'OFF':'ON')+' · / alternar · Num7 observador · Num8 panel · Num9 A/B');
  if(r){lines.push('Q-bits omitidos: '+r.hiddenPieces+'/'+r.pieces+' · conjuntos '+r.culled+'/'+r.groups);lines.push('Dibujo escena: '+r.calls+' llamadas · '+Math.round(r.triangles)+' triángulos');lines.push('CPU render: '+fmt(r.cpuMs)+' ms · simulación: '+(b?'pausada':fmt(cullingLab.simulationMs)+' ms'));}
  const samples=window.QBitsCulling.summarize(cullingLab.frameSamples);if(samples.count&&!b)lines.push('Fotograma p50 / p95: '+fmt(samples.median)+' / '+fmt(samples.p95)+' ms · '+fmt(1000/samples.mean)+' FPS');
+ const physics=window.QBitsCulling.summarize(cullingLab.physicsSamples);
+ if(physics.count&&!b)lines.push('Física y lógica p95: '+fmt(physics.p95)+' ms · '+physics.count+' cuadros');
  if(!b)lines.push('GPU: '+(cullingLab.gpu?.supported?fmt(cullingLab.gpu.latestMs)+' ms':'no disponible'));
  if(cullingLab.observer)lines.push('Avatar y cámara externa añaden coste · líneas: tramo de 8 m · alcance real 60 m');
  lines.push('Física, energía y máquinas continúan fuera de cámara.');
@@ -16545,7 +16648,13 @@ function frame(time=performance.now()) {
     const simulationStart=cullingLab.stats?performance.now():0;
     if(window.QBitsFootsteps){if(traceCall)traceCall('QBitsFootsteps.update');window.QBitsFootsteps.update(camera,yaw,walkingAudioGroups(),dt);}
     if(window.QBitsJoinAudio){if(traceCall)traceCall('QBitsJoinAudio.update');window.QBitsJoinAudio.update(camera,yaw,dt);}
+    const physicsStart=cullingLab.stats?performance.now():0;
     const simulatedDt=advanceSimulation(rawDt);
+    if(cullingLab.stats){
+     const samples=cullingLab.physicsSamples;
+     samples.push(performance.now()-physicsStart);
+     if(samples.length>180)samples.shift();
+    }
     updateDisassembly(dt);
     updateFamilies(dt);
     updateBatteryLiquids(simulatedDt);

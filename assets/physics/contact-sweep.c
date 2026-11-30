@@ -41,6 +41,10 @@ int sweep(Row *rows, int count, double *velocities, int iterations, double toler
             double delta = r->inv_c * (r->rhs - relative - r->eps * r->lambda);
             if (r->lambda + delta < r->min) delta = r->min - r->lambda;
             else if (r->lambda + delta > r->max) delta = r->max - r->lambda;
+            /* A clamped row can stay at its limit for the rest of this sweep.
+             * A zero impulse changes neither accumulated error nor velocity.
+             * Recompute it next iteration, after the other constraints moved. */
+            if (delta == 0.0) continue;
             r->lambda += delta;
             total += delta > 0 ? delta : -delta;
             apply(&r->a, a, r->inv_mass_a, delta);

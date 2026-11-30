@@ -92,3 +92,17 @@ test('weight detects a stack already asleep when the sensor is configured',()=>{
  t.showSensorMenu(hit);change(field,'mode','weight');change(field,'weight',2);
  assert.equal(t.sensorReading(t.rotorPart(hit.part.id)).value,2);
 });
+
+test('four laser phases read immediately on activation and share subsequent ticks',()=>{
+ const {t}=lab();
+ const sensors=Array.from({length:4},(_,i)=>sensor(t,[0,.045,i*.2]));
+ const cfg={mode:'laser',range:100};
+ let rays=0;
+ t.world.raycastAll=()=>{rays++;};
+ const poll=()=>{const before=rays;for(const hit of sensors)t.sensorReading(hit,cfg);return rays-before;};
+ assert.equal(poll(),4);
+ const counts=[];
+ for(let i=0;i<16;i++){t.stepPhysics(1/240);counts.push(poll());}
+ assert.equal(Math.max(...counts),1);
+ assert.equal(rays,12);
+});

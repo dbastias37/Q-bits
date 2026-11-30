@@ -94,3 +94,26 @@ test('cargo planning completes asynchronously and cancellation releases crew and
   t.stepPhysics(1 / 60); t.stopHaul(cargo);
   assert.equal(t.navigationJobs.size, 0); assert(team.every(g => !g.haulJob));
 });
+
+test('unchanged blockers yield to navigation and a removed support invalidates a blocked retry', () => {
+  const fs=require('node:fs'), path=require('node:path');
+  const source=fs.readFileSync(path.join(__dirname,'../assets/js/game.js'),'utf8');
+  const end=source.lastIndexOf('})();');
+  const {t,sandbox}=createGame({gameSource:source.slice(0,end)+
+    'window.blockedChecks={moodObstacleStamp,sameMoodObstacles,queueMoodRoute};'+source.slice(end)});
+  t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});
+  const g=t.addQubit([0,.045,0]), blockers=[];
+  for(let i=0;i<24;i++)blockers.push(t.addQubit([.3+i*.15,.045,0]));
+  const checks=sandbox.blockedChecks, stamp=checks.moodObstacleStamp(g);
+  const scan=checks.sameMoodObstacles(g,stamp);
+  assert.equal(scan.next().done,false);
+  assert.equal(drain(scan),true);
+  t.removeGroup(blockers.pop());
+  assert.equal(drain(checks.sameMoodObstacles(g,stamp)),false);
+  checks.queueMoodRoute(g,t.V(2,0,0),'bloqueo');g.pendingMoodOrder.nextTry=0;
+  t.updateMoods(1/240);
+  assert(t.navigationJobs.has(g));
+  t.stopRoute(g);
+  assert(!t.navigationJobs.has(g));
+  assert.equal(g.pendingMoodOrder,null);
+});
