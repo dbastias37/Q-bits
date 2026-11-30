@@ -458,3 +458,20 @@ test('welding and splitting change body indices without changing matter, mass or
  for(const g of games)for(const id of g.ids)g.t.rotorPart(id).g.body.sleep();
  stepGames(games,2,'split sleep');for(const g of games)g.t.rotorPart(g.ids[1]).g.body.wakeUp();stepGames(games,15,'wake one piece');
 });
+
+test('deferred storage matches Cannon before and after its first backing array read',()=>{
+ const pair=matrices(),next=random(417);
+ for(let step=0;step<170;step++){
+  const i=Math.floor(next()*129),j=Math.floor(next()*129);
+  if(step%13===0)applyBoth(pair,'setNumObjects',i);
+  else if(step%9===0)applyBoth(pair,'reset');
+  else applyBoth(pair,'set',{index:Math.max(i,1)},{index:j},step%3!==0);
+  // Read through the live sparse path before anybody requests the native array.
+  for(let a=1;a<129;a++)for(let b=0;b<a;b++){
+   assert.equal(pair.tracked.get({index:b},{index:a}),pair.native.get({index:a},{index:b}));
+  }
+ }
+ compareLargeBacking(pair.tracked,pair.native,'materialized sparse history');
+ const a={index:3},b={index:1},index=6;
+ pair.tracked.matrix[index]=17;assert.equal(pair.tracked.get(a,b),17);
+});

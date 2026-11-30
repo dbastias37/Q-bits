@@ -37,3 +37,17 @@ test('compound bounds track a moved and rotated body without retaining a previou
  const {t,sandbox}=fixture(),C=sandbox.CANNON,body=new C.Body({mass:1}),local=t.Q();local.setFromEuler(.4,.6,.8);body.addShape(new C.Box(t.V(.08,.03,.05)),t.V(.25,-.1,.07),local);
  exactBounds(body);const old=body.aabb.lowerBound.clone();body.position.set(2,3,-4);body.quaternion.setFromEuler(-.8,.5,.2);body.aabbNeedsUpdate=true;exactBounds(body);assert(body.aabb.lowerBound.distanceTo(old)>1);
 });
+test('box bounds match all eight corners after translation, rotation and live half-extent edits',()=>{
+ const {t,sandbox}=fixture(),box=new sandbox.CANNON.Box(t.V(.3,.21,.123)),q=t.Q(),p=t.V(),lo=t.V(),hi=t.V();
+ for(let i=0;i<64;i++){
+  if(i%3===0)q.setFromEuler(i*.085,i*.061,-i*.13);
+  if(i%7===0)box.halfExtents.x+=.007;
+  p.set(i*1.13,-i*.75,i*.25);
+  const coordinates=[[],[],[]];
+  box.forEachWorldCorner(p,q,(x,y,z)=>{coordinates[0].push(x);coordinates[1].push(y);coordinates[2].push(z);});
+  box.calculateWorldAABB(p,q,lo,hi);
+  for(const [axis,key] of ['x','y','z'].entries()){
+   assert.equal(lo[key],Math.min(...coordinates[axis]));assert.equal(hi[key],Math.max(...coordinates[axis]));
+  }
+ }
+});

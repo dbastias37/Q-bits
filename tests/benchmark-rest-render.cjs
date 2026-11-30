@@ -10,7 +10,8 @@ const setupFixture=require('./assembler-stress-fixture.cjs');
 const options=Object.fromEntries(process.argv.slice(2).map(a=>a.slice(2).split('=')));
 const root=path.resolve(options.root||path.join(__dirname,'..'));
 const hash=source=>createHash('sha256').update(source).digest('hex');
-const warmup=120,frames=180,hz=60;
+const warmup=120,frames=180,hz=Number(options.hz||60);
+assert([60,120,240].includes(hz));
 
 function capture(mode){
  const original=fs.readFileSync(path.join(root,'assets/js/game.js'),'utf8'),at=original.lastIndexOf('})();');
@@ -33,7 +34,7 @@ function capture(mode){
  const ticks=t.getTickState(),draws=sandbox.drawCount,times=[],cpu=process.cpuUsage();
  for(let i=0;i<frames;i++){const start=performance.now();frame();times.push(performance.now()-start);}
  const used=process.cpuUsage(cpu),end=t.getTickState(),activity=fixture.activity();
- assert.equal(end.physics-ticks.physics,frames);assert.equal(end.droppedSeconds,ticks.droppedSeconds);
+ assert.equal(end.physics-ticks.physics,frames*hz/60);assert.equal(end.droppedSeconds,ticks.droppedSeconds);
  assert.equal(activity.sleeping,2000);assert.equal(activity.pieces,2000);
  if(mode!=='clear')assert.equal(sandbox.drawCount-draws,frames);
  times.sort((a,b)=>a-b);
@@ -50,7 +51,7 @@ if(options.case){
  for(let repetition=1;repetition<=3;repetition++){
   const scenarios=repetition%2?modes:[...modes].reverse();
   for(const mode of scenarios)for(const label of (repetition+modes.indexOf(mode))%2?['base','candidate']:['candidate','base']){
-   const text=execFileSync(process.execPath,[__filename,'--root='+roots[label],'--case='+mode],{encoding:'utf8'});
+   const text=execFileSync(process.execPath,[__filename,'--root='+roots[label],'--case='+mode,'--hz='+hz],{encoding:'utf8'});
    runs.push({repetition,label,...JSON.parse(text)});
   }
  }
@@ -61,7 +62,7 @@ if(options.case){
   summary[mode]={baseCpuMsPerFrame:base,candidateCpuMsPerFrame:candidate,speedup:base/candidate};
  }
  const report={node:process.version,cpu:os.cpus()[0].model,warmup,frames,hz,
-  method:'Proceso Node, Cannon real, DOM/WebGL simulados sin instancing. La CPU se divide por todos los RAF; las ventanas conservan 180 pasos de física. Medianas de tres pares alternados.',
+  method:'Proceso Node, Cannon real, DOM/WebGL simulados sin instancing. La CPU se divide por todos los RAF; cada ventana conserva tres segundos de física a la frecuencia elegida. Medianas de tres pares alternados.',
   fixture:'Seis acopladores de catálogo desarmados por gesto, 1.524 piezas liberadas y 476 cubos adicionales. Reposo controlado con todas las piezas apoyadas y separadas. Sombras suaves, estilo clean. marker mantiene la última selección, clear la deselecciona y pan gira la cámara con la selección animada.',
   fixtureSha256:hash(fs.readFileSync(require.resolve('./assembler-stress-fixture.cjs'))),summary,runs};
  const json=JSON.stringify(report,null,2)+'\n';
