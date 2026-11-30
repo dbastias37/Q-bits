@@ -80,7 +80,7 @@
   }
   function beginPhase(index,time){
    const r=run;
-   r.index=index;r.intervals=[];r.drawIntervals=[];r.lastDraw=null;phaseStart=time;phaseDraws=0;r.droppedAt=engine.dropped();
+   r.index=index;r.work=[];r.intervals=[];r.drawIntervals=[];r.lastDraw=null;phaseStart=time;phaseDraws=0;r.droppedAt=engine.dropped();
    if(index===1)drop(r.config.cubes);
    if(index===2){r.released=dismantle(r.config.release);r.releaseMs=lastActionMs;}
    if(index===3)engine.stopFeed();
@@ -89,9 +89,11 @@
   function endPhase(time){
    const r=run,dt=time-phaseStart,sorted=r.intervals.slice().sort((a,b)=>a-b);
    const p95=sorted.length?sorted[Math.ceil(sorted.length*.95)-1]:0;
+   r.work.sort((a,b)=>a-b);
+   const workP95=r.work.length?r.work[Math.ceil(r.work.length*.95)-1]:null;
    r.drawIntervals.sort((a,b)=>a-b);
    const drawP95=r.drawIntervals.length?r.drawIntervals[Math.ceil(r.drawIntervals.length*.95)-1]:null;
-   r.rows.push({name:r.index===2&&r.config.mode!=='loose'?'Transferencia a '+modeLabel(r.config.mode):phases[r.index][0],peak:sorted.at(-1)||0,frames:sorted.length,ms:dt,hz:dt?sorted.length*1000/dt:0,fps:dt?phaseDraws*1000/dt:0,p95,drawP95,
+   r.rows.push({name:r.index===2&&r.config.mode!=='loose'?'Transferencia a '+modeLabel(r.config.mode):phases[r.index][0],peak:sorted.at(-1)||0,frames:sorted.length,ms:dt,hz:dt?sorted.length*1000/dt:0,fps:dt?phaseDraws*1000/dt:0,p95,drawP95,workP95,
     draws:phaseDraws,droppedSeconds:Math.max(0,engine.dropped()-r.droppedAt)});
   }
   const format=(v,n=1)=>v.toLocaleString('es-CL',{minimumFractionDigits:n,maximumFractionDigits:n});
@@ -109,14 +111,14 @@
    lastCompleted=result;
    for(const [index,r] of result.rows.entries()){
     const tr=doc.createElement('tr');
-    for(const value of [r.name,format(r.fps),format(r.hz),format(r.p95)]){
+    for(const value of [r.name,format(r.fps),format(r.hz),format(r.p95),r.workP95===null?'—':format(r.workP95)]){
      const cell=doc.createElement('td');cell.textContent=value;tr.appendChild(cell);
     }
     if(compare){const cell=doc.createElement('td');cell.textContent=format(result.otherFPS[index]);tr.appendChild(cell);}
     el('rows').appendChild(tr);
    }
    const lost=result.rows.reduce((sum,r)=>sum+r.droppedSeconds,0);
-   result.note='Pasada '+emotionLabel(result.emotions)+'. FPS de dibujo · Hz del navegador · p95 entre llamadas de animación. Objetivo a 60 FPS: 16,67 ms. '+cubes(result.cubes)+' · '+(result.config.mode==='loose'?machines(result.released):result.released+' acopladores procesados')+' en '+format(result.releaseMs)+' ms. '+result.pieces+' piezas al final · '+modeLabel(result.config.mode)+' · pico RAF durante el desarme '+format(result.rows[2].peak)+' ms'+(compare?' (pasada anterior: '+previous.pieces+')':'')+'. '+result.device+' · simulación descartada: '+format(lost,2)+' s · cámara '+(result.moved?'recorrida':'fija')+'.';
+   result.note='Pasada '+emotionLabel(result.emotions)+'. FPS de dibujo · Hz del navegador · RAF mide el intervalo entre cuadros. Trabajo mide la duración del bucle del juego en el hilo principal. Meta de trabajo p95: 2 ms. '+cubes(result.cubes)+' · '+(result.config.mode==='loose'?machines(result.released):result.released+' acopladores procesados')+' en '+format(result.releaseMs)+' ms. '+result.pieces+' piezas al final · '+modeLabel(result.config.mode)+' · pico RAF durante el desarme '+format(result.rows[2].peak)+' ms'+(compare?' (pasada anterior: '+previous.pieces+')':'')+'. '+result.device+' · simulación descartada: '+format(lost,2)+' s · cámara '+(result.moved?'recorrida':'fija')+'.';
    text(el('notes'),result.note);el('results').hidden=false;status(compare?'Pasada completa · comparación con la anterior':'Pasada completa. Cambia las emociones y repite con la cámara fija para comparar.');buttons();
   }
   function read(time){
@@ -182,7 +184,7 @@
    if(!result)return;
    const copied=result,c=copied.config;
    const report=['Benchmark de Q-bits · '+c.stations+' acopladores, '+c.drones+' drones, '+c.belts+' cintas',
-    ...result.rows.map((r,i)=>r.name+' · '+format(r.fps)+' FPS · '+format(r.hz)+' Hz · p95 RAF '+format(r.p95)+' ms · máximo RAF '+format(r.peak)+' ms · p95 dibujo '+(r.drawP95===null?'—':format(r.drawP95)+' ms')+' · '+r.draws+' dibujos'+(result.otherFPS?' · '+emotionLabel(!result.emotions)+' '+format(result.otherFPS[i])+' FPS':'')),result.note].join('\n');
+    ...result.rows.map((r,i)=>r.name+' · '+format(r.fps)+' FPS · '+format(r.hz)+' Hz · p95 RAF '+format(r.p95)+' ms · p95 trabajo '+(r.workP95===null?'—':format(r.workP95)+' ms')+' · máximo RAF '+format(r.peak)+' ms · p95 dibujo '+(r.drawP95===null?'—':format(r.drawP95)+' ms')+' · '+r.draws+' dibujos'+(result.otherFPS?' · '+emotionLabel(!result.emotions)+' '+format(result.otherFPS[i])+' FPS':'')),result.note].join('\n');
    try{await root.navigator.clipboard.writeText(report);if(active&&result===copied)status('Resultado copiado');}
    catch{if(active&&result===copied){const field=el('report');field.hidden=false;field.value=report;field.focus();field.select();status('Selecciona y copia el resultado.');}}
   });
@@ -198,7 +200,9 @@
    if(run.lastDraw!==null&&last>run.lastDraw)run.drawIntervals.push(last-run.lastDraw);
    run.lastDraw=last;phaseDraws++;
   }
-  return {open,leave,tick,interrupt,drawn,moved(){if(run)run.moved=true;},
+  return {open,leave,tick,interrupt,drawn,
+   get measuring(){return !!run;},recordWork(ms){if(run?.index>=0)run.work.push(ms);},
+   moved(){if(run)run.moved=true;},
    get active(){return active;},get building(){return !!build;}};
  }
  root.QBitsPlayBenchmark={create};

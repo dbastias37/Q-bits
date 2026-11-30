@@ -102,6 +102,7 @@ test('a 30 FPS visual cap is distinguished from 60 Hz RAF cadence',async()=>{
  node('play').click();advance(1350);
  const row=node('rows').children[0];assert(row);
  const values=row.children.slice(1).map(cell=>Number(cell.textContent.replace(',','.')));
+ assert(Number.isFinite(values[3])&&values[3]>=0,'se registra la duración del callback');
  assert(Math.abs(values[0]-30)<.3&&Math.abs(values[1]-60)<.3&&Math.abs(values[2]-16.67)<.1,JSON.stringify(values));
 });
 
@@ -135,7 +136,7 @@ test('opposite emotion settings label both runs and compare only the same load a
  change(false);assert.equal(JSON.parse(data.get('qbits.preferences.v1')).cubeEmotions,false);
  run();assert.match(node('notes').textContent,/sin emociones/);assert.equal(node('previous').textContent,'FPS con emociones');
  assert.deepEqual(t.groups.map(g=>[g.parts[0].id,g.parts[0].mood.personality]),original);
- assert(node('rows').children.every(row=>row.children.length===5));
+ assert(node('rows').children.every(row=>row.children.length===6));
  change(true);node('cubes').value='3';run();assert(node('previous').hidden);
 });
 

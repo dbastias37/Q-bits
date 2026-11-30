@@ -12,7 +12,7 @@
   // Keep these axes and clipping distances in sync with game.js vertexSource.
   // Plane normals face inward; normalized normals make sphere radius world-space.
   function createFrustum(){
-    const planes=new Float64Array(24);
+    const planes=new Float64Array(24),finite=Number.isFinite,abs=Math.abs;
     let valid=false;
     function plane(i,x,y,z,d){
       const inverseLength=1/Math.hypot(x,y,z);
@@ -44,8 +44,8 @@
     }
     function intersectsSphere(x,y,z,r){
       // Unknown bounds must stay visible. Never hide geometry on invalid input.
-      if(!valid||!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)||!Number.isFinite(r))return true;
-      const radius=Math.abs(r)+1e-7;
+      if(!valid||!finite(x)||!finite(y)||!finite(z)||!finite(r))return true;
+      const radius=abs(r)+1e-7;
       for(let i=0;i<24;i+=4){
         if(planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3]<-radius)return false;
       }

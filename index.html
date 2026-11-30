@@ -451,7 +451,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <p id="bench-help">WASD para moverte. Arrastra la escena para mirar. Reproducir reconstruye la escena con estas cantidades.</p>
     </div>
     <p id="bench-status" role="status"></p><div id="bench-summary" aria-live="off"></div>
-    <div id="bench-results" hidden><h3>Resultado de la pasada</h3><table><thead><tr><th>Fase</th><th>FPS</th><th>Hz</th><th>p95 (ms)</th><th id="bench-previous" hidden></th></tr></thead><tbody id="bench-rows"></tbody></table><p id="bench-notes"></p><button id="bench-copy" type="button">Copiar resultado</button><textarea id="bench-report" aria-label="Resultado para copiar" readonly hidden></textarea></div>
+    <div id="bench-results" hidden><h3>Resultado de la pasada</h3><table><thead><tr><th>Fase</th><th>FPS</th><th>Hz</th><th>RAF p95 (ms)</th><th>Trabajo p95 (ms)</th><th id="bench-previous" hidden></th></tr></thead><tbody id="bench-rows"></tbody></table><p id="bench-notes"></p><button id="bench-copy" type="button">Copiar resultado</button><textarea id="bench-report" aria-label="Resultado para copiar" readonly hidden></textarea></div>
   </section>
   <div id="touch-navigation" hidden>
     <div id="touch-stick" role="group" aria-label="Palanca de movimiento"><i></i></div>
@@ -966,6 +966,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261128-toma-sala-1" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261128-toma-sala-1" defer></script>
-  <script src="assets/js/boot.js?v=20261130-cpu-1" defer></script>
+  <script src="assets/js/boot.js?v=20261130-cpu-2" defer></script>
 </body>
 </html>
