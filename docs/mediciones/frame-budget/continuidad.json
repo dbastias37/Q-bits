@@ -1,0 +1,30 @@
+{
+  "originalState": {
+    "bytes": 242917,
+    "lines": 1158,
+    "sha256": "29d18dbd5c5e5c40baf5419da232c8497d806d955f179a3ab9d1410b8f167868"
+  },
+  "previousPrState": {
+    "bytes": 243354,
+    "lines": 1162,
+    "sha256": "10fd5edec00e89de89964ac4b9feeac738a9454b9746cc20757f7743ea8c7a72"
+  },
+  "currentState": {
+    "bytes": 4899,
+    "lines": 32,
+    "sha256": "0752d474f2f9b9e643fd1ea1c6b652beef6c5fd7985356141bc72613a863f0f4"
+  },
+  "archive": {
+    "bytes": 243076,
+    "lines": 1158,
+    "sha256": "845f280807f21390cf145396d3f8d8011af85e182b003c75d4368144fb2cf75c"
+  },
+  "archiveSource": "0585f9159788032cc8e079b34ea300ad73ff013a",
+  "relocatedRelativeLinks": 53,
+  "originalRecoveredAfterUndoingLinkRelocation": true,
+  "archivedTrailingBlankLineAlreadyPresent": true,
+  "verifiedRelativeTargets": {
+    "docs/ESTADO_PROYECTO.md": 9,
+    "docs/historial/ESTADO_PROYECTO_2026-11-28.md": 53
+  }
+}
