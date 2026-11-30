@@ -85,7 +85,7 @@ test('cold large-body query builds one local index and warm queries reuse it wit
 test('Ctrl projection excludes 940 distant pieces before any of the 576 exact sample rays',()=>{
  const game=setup(),{t,query}=game;distant(t,94);const g=grid(t,4,4,4,t.V(0,1,0));t.setHeld({g,items:[{g}]});
  query.counts={};const baseline=query.referenceLanding(g);assert.equal(query.counts.rayPart,541440);
- query.counts={};assert.equal(t.landingProjection(g).delta,baseline.delta);assert.equal(query.counts.rayPart||0,0);assert.equal(query.counts.partPose,64);assert.equal(query.counts.builds||0,0);
+ query.counts={};assert.equal(t.landingProjection(g).delta,baseline.delta);assert.equal(query.counts.rayPart||0,0);assert.equal(query.counts.partPose||0,0,'an empty support column needs no material poses');assert.equal(query.counts.builds||0,0);
 });
 
 test('Ctrl column keeps rotated furniture, welded holes, loads, held exclusions and current poses',()=>{
