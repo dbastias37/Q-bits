@@ -1,0 +1,37 @@
+## Presupuesto de fotograma del banco
+
+Mediana de tres medias de CPU del proceso por fotograma simulado de 1/60 s. El calentamiento ejecuta 240 fotogramas y la muestra 60. Las repeticiones invierten el orden de las escenas y frecuencias. Cada caso usa su propio proceso Node, Cannon real, DOM y GPU simulados. La operación sigue la matriz de auditoría del repositorio (avance fijo, líquidos, mira y preparación de un dibujo, sombras apagadas). La GPU, presentación, audio, entrada y el resto del callback de navegador quedan fuera. El JSON conserva también el reloj de pared, inventarios y SHA-256 del estado físico, guardable y de los relojes.
+
+| Escena | Referencia recibida 60 Hz | Recibida 240 Hz | Base 60 Hz | Base 120 Hz | Base 240 Hz |
+|---|---:|---:|---:|---:|---:|
+| 200 dormidas | — | — | 0,93 | 1,68 | 4,16 |
+| 1.000 dormidas | 5,8 | 12,2 | 4,69 | 6,84 | 9,98 |
+| 2.000 dormidas | 7,9 | 18,9 | 12,65 | 15,06 | 23,65 |
+| 64 rotores / 500 piezas | 9,4 | 39,9 | 12,90 | 21,53 | 47,58 |
+| 64 rotores / 2.000 piezas | — | — | 14,77 | 28,27 | 51,55 |
+| 400 en caída y apilado | 17,7 | 30,5 | 17,47 | 31,22 | 55,58 |
+
+La escena de mecanismos tiene 128 cuerpos articulados y un bloque soldado de lastre. El montón mide los mismos 400 cuerpos en diez por diez columnas de cuatro, soltados otra vez después de calentar para que el segundo medido incluya contactos. La referencia recibida carece de las posiciones originales y de información del procesador. Las comparaciones entre revisiones usan este mismo montaje y máquina. Los procesos de medición se fijaron a un núcleo cada uno, con las demás verificaciones en núcleos separados cuando coincidieron.
+
+### Perfil de referencia
+
+Milisegundos de reloj de pared por fotograma en una ejecución instrumentada independiente. Las primeras tres columnas temporales son exclusivas entre sí. El solver incluye los ajustes del juego y el solver nativo de Cannon. Las funciones secundarias del JSON son inclusivas.
+
+| Escena | Hz | stepPhysics fuera de world.step | world.step fuera del solver | Solver | renderScene |
+|---|---:|---:|---:|---:|---:|
+| 200 dormidas | 60 | 0,32 | 0,19 | 0,01 | 0,22 |
+| 200 dormidas | 120 | 0,87 | 0,36 | 0,02 | 0,26 |
+| 200 dormidas | 240 | 1,39 | 0,48 | 0,04 | 0,29 |
+| 2.000 dormidas | 60 | 3,96 | 0,75 | 0,20 | 6,63 |
+| 2.000 dormidas | 120 | 7,01 | 1,44 | 0,26 | 5,30 |
+| 2.000 dormidas | 240 | 13,47 | 2,80 | 0,52 | 5,54 |
+| 64 rotores / 500 piezas | 60 | 7,24 | 0,42 | 4,20 | 0,59 |
+| 64 rotores / 500 piezas | 120 | 13,29 | 1,03 | 8,57 | 0,66 |
+| 64 rotores / 500 piezas | 240 | 26,08 | 1,90 | 16,68 | 0,65 |
+| 400 en caída y apilado | 60 | 0,80 | 6,81 | 9,38 | 1,36 |
+| 400 en caída y apilado | 120 | 1,64 | 14,93 | 15,10 | 1,46 |
+| 400 en caída y apilado | 240 | 2,84 | 23,96 | 31,97 | 1,56 |
+
+Para reproducir desde la raíz, ejecuta `node tests/benchmark-frame-budget.cjs`. Añade `--mode=profile` para los tiempos por función, `--root=../otra-revision` para el juego de referencia o `--scenes=independent-200,mechanisms-2000` para los controles de escala. El nombre de salida es configurable con `--output=ruta.json`. La frecuencia se aplica antes de crear las bisagras. Se comprueban número de pasos, materia, motores activos, cuerpos dormidos y determinismo entre repeticiones.
+
+[Base de las cuatro escenas y control de 200](base.json) · [64 mecanismos con 2.000 piezas](base-mixed.json) · [perfil](base-profile.json).
