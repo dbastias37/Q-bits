@@ -1,6 +1,7 @@
 // Record the production renderScene path for GLES pixel comparisons.
 // DOM/input are simulated; Python executes the actual shaders and draw stream.
-const fs=require('node:fs'),path=require('node:path'),createGame=require('./game-harness.cjs');
+const fs=require('node:fs'),path=require('node:path');
+const createGame=require(path.join(process.env.QBITS_REFERENCE_ROOT||path.resolve(__dirname,'..'),'tests/game-harness.cjs'));
 const output=process.argv[2]||'/tmp/qbits-culling/commands.json',width=Number(process.argv[3])||800,height=Number(process.argv[4])||600;
 const constants={VERTEX_SHADER:0x8b31,FRAGMENT_SHADER:0x8b30,COMPILE_STATUS:0x8b81,LINK_STATUS:0x8b82,ARRAY_BUFFER:0x8892,STATIC_DRAW:0x88e4,DYNAMIC_DRAW:0x88e8,FLOAT:0x1406,TRIANGLES:4,TRIANGLE_STRIP:5,LINES:1,DEPTH_TEST:0xb71,BLEND:0xbe2,CULL_FACE:0xb44,COLOR_BUFFER_BIT:0x4000,DEPTH_BUFFER_BIT:0x100,SRC_ALPHA:0x302,ONE_MINUS_SRC_ALPHA:0x303,ONE:1,ZERO:0,LESS:0x201,LEQUAL:0x203,MAX_TEXTURE_SIZE:0xd33,FRAMEBUFFER:0x8d40,TEXTURE0:0x84c0,TEXTURE1:0x84c1,TEXTURE2:0x84c2,TEXTURE_2D:0xde1};
 let next=0,commands=[],bound=null,current=null,depthWritable=true;
@@ -79,5 +80,16 @@ const selected=t.addQubit([0,.05,-10]);
 t.setMultiSelection([selected]);t.setSelected({g:selected,part:selected.parts[0]});
 t.addQubit([1,4,-5]);t.addQubit([0,.05,5]);
 capture('selected-marker-edge-off',false);capture('selected-marker-edge-on',true);
+if(process.env.QBITS_SHADOW_FIXTURE==='1'){
+ t.clearNarrativeScene();Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle'});
+ t.setLook({camera:[0,.65,1.45],yaw:0,pitch:-.38});
+ for(const [x,y,z,shape] of [[-.18,.045,0,'cube'],[-.18,.48,0,'cube'],[-.18,.88,0,'tetra'],
+  [.16,.25,0,'pyramid'],[.28,.37,.05,'coupler'],[.11,.045,.03,'cube'],[0,.045,5,'cube']]){
+  const g=t.addQubit([x,y,z],1,shape);g.body.quaternion.setFromEuler(.13,y+.24,.29);
+ }
+ for(const shadows of ['off','soft','sharp'])for(const enabled of [false,true]){
+  capture('overlap-'+shadows+'-'+(enabled?'on':'off'),enabled,{shadows});
+ }
+}
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify({width,height,init,snapshots,validation}));
 console.log(JSON.stringify({output,frames:snapshots.length,validationErrors:validation.length}));if(validation.length)process.exitCode=1;

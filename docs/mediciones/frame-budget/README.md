@@ -104,3 +104,45 @@ CPU de Node en ms por fotograma, bloque de reposo → bloque de mecanismos.
 El solver nativo sigue resolviendo las 64 bisagras con el presupuesto de iteraciones original. Los tiempos instrumentados incluyen esperas del proceso y se miden por separado del coste de CPU. A 120 Hz la preparación geométrica mejoró, aunque la mediana de CPU total subió de 25,37 a 26,28 ms en estas tandas. Las tres frecuencias con 500 y 2.000 piezas de lastre soldado concuerdan con sus seis huellas de referencia, incluyendo motor, cuerpos e inventario guardable.
 
 [Tiempos y estados](mecanismos.json) · [Perfil previo](motores-solver-antes.json) · [Perfil posterior](motores-solver.json).
+
+### Sombras
+
+Las sombras suaves conservan su centro, escala, altura y opacidad. Las nítidas conservan el polígono proyectado. La transferencia agrupa sus triángulos con el orden de mezcla original. Los objetos ajenos al pase de piezas mantienen su dibujo propio.
+
+| Auditoría de 1.000 cubos | Base | Lote |
+|---|---:|---:|
+| Sombras apagadas | 2 | 2 |
+| Suaves | 1.002 | 3 |
+| Nítidas | 1.002 | 3 |
+
+Las 28 capturas a 800 × 600 coinciden byte a byte entre revisiones con Mesa GLES/llvmpipe. Se contrastan sombras apagadas, suaves y nítidas, superposiciones a tres alturas, una pirámide y un enganche girados, cambios de culling y la oclusión. En el montaje de superposición, los tres estilos sí producen imágenes distintas. [Comparación y huellas](sombras/comparacion.json) · [Base suave](sombras/base-soft.png) · [Resultado suave](sombras/resultado-soft.png) · [Base nítida](sombras/base-sharp.png) · [Resultado nítido](sombras/resultado-sharp.png).
+
+#### Comparación final emparejada
+
+Base → resultado en ms de CPU del proceso Node por fotograma simulado. Para controlar variaciones de carga del equipo, cada pareja corre en el mismo núcleo, alternando el orden de las dos revisiones y el de los casos. Se reproducen las 21 huellas de la base registrada antes de los cambios. Las cifras siguientes son la medición emparejada posterior. La línea base inicial permanece al principio de este documento.
+
+| Escena | 60 Hz | 120 Hz | 240 Hz |
+|---|---:|---:|---:|
+| 200 dormidas | 0,96 → 0,81 | 1,59 → 1,19 | 2,74 → 0,99 |
+| 1.000 dormidas | 5,40 → 3,62 | 7,54 → 4,28 | 10,39 → 6,15 |
+| 2.000 dormidas | 11,69 → 7,94 | 15,52 → 10,24 | 28,94 → 13,09 |
+| 64 rotores / 500 piezas | 13,76 → 11,41 | 21,51 → 20,12 | 43,84 → 36,33 |
+| 400 en caída y apilado | 19,30 → 17,12 | 33,81 → 35,47 | 60,59 → 62,48 |
+| 64 rotores / 2.000, lastre soldado | 15,58 → 13,07 | 26,88 → 26,13 | 47,39 → 40,24 |
+| 64 rotores / 2.000, 1.872 cubos sueltos | 20,29 → 15,02 | 44,98 → 24,93 | 73,22 → 50,84 |
+
+`node tests/benchmark-frame-budget.cjs --versus=../base-qbits --scenes=independent-200,independent-1000,independent-2000,mechanisms-500,pile-400,mechanisms-2000,mixed-2000` reproduce la comparación. [Muestras, inventarios y huellas](final.json).
+
+#### Chromium real
+
+| Chromium, 2.000 piezas y 64 rotores a 240 Hz | Base | Resultado |
+|---|---:|---:|
+| CPU del hilo principal (ms/RAF) | 73,92 | 54,22 |
+| GPU SwiftShader (ms/dibujo) | 726,68 | 391,70 |
+| Trabajo del callback (ms/RAF) | 89,53 | 76,45 |
+| Intervalo real entre RAF (ms) | 823,89 | 485,33 |
+| Dibujos por segundo durante la muestra | 1,21 | 2,06 |
+
+El navegador usó ANGLE/Vulkan con SwiftShader a 640 × 360, sombras suaves, 1.872 piezas de lastre soldado y 128 en los rotores. Chromium y SwiftShader compartieron un núcleo virtual. Cada celda es la mediana de tres medias de 60 RAF tras calentar 240 RAF. CDP `ThreadTime` mide CPU. Las consultas WebGL cronometran los comandos de dibujo con el rasterizador por software. Se resolvieron 360 consultas GPU. Las 64 bisagras y los 64 motores continuaban activos. El reloj físico descartó 206,64 segundos en el conjunto de las seis ventanas bajo esta carga. El render y la CPU de un equipo con GPU física requieren una medición propia.
+
+`QBITS_CHROMIUM=/ruta/chromium QBITS_PLAYWRIGHT=/ruta/playwright node tests/benchmark-cpu-browser.cjs --mode=frames --baseline-root=../base-qbits --kinds=many-mechanisms --scales=2000 --hz=240 --gpu=true --shadows=soft --viewport=640x360 --warmup=240 --frames=60 --repetitions=3 --timeout-ms=600000 --output=docs/mediciones/frame-budget/chromium-2000.json` reproduce las ventanas de navegador. [Muestras de Chromium, CPU, GPU e inventarios](chromium-2000.json).
