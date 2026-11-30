@@ -66,3 +66,54 @@ test('a laser pair starting between substeps copies the full charge and idle clo
   }
   assert.equal(fixtures(games[0].t).state(),fixtures(games[1].t).state());
 });
+
+test('sleeping fragments keep exact clocks beside a family and a pending dismantle',()=>{
+  const games=[lab(240),lab(240,true)];
+  for(const {t} of games){
+    const family=t.groupIntoFamilies([t.addQubit([-3,.05,0])]);
+    assert.equal(family.length,1);
+    const compound=t.makeGroup([0,1,2].map(i=>({
+      id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V(-1+i*.09,.5,-1),q:t.Q()
+    })));
+    assert(t.beginStagedDisassembly([compound]));
+    for(const [i,shape] of ['pyramid','tetra','coupler'].entries()){
+      const g=t.makeGroup([{id:t.allocateUnitId(),shape,weight:1,p:t.V(i*.4,.05,0),q:t.Q()}]);
+      g.body.sleep();
+    }
+  }
+  for(let i=0;i<12;i++)for(const {t} of games)t.advanceSimulation(1/60);
+  assert(games[0].sandbox.flushes>0);
+  assert.equal(fixtures(games[0].t).state(),fixtures(games[1].t).state());
+});
+
+test('Cannon damps awake and sleeping velocities with each body’s current coefficients and step',()=>{
+  const C=require('../assets/js/cannon.min.js'),world=new C.World();
+  const bodies=[.1,.1,0,.75,1].map((damping,i)=>{
+    const body=new C.Body({mass:1});
+    body.position.set(i*4,0,0);
+    body.addShape(new C.Sphere(.1));
+    body.linearDamping=damping;
+    body.angularDamping=i%2?.24:.1;
+    world.addBody(body);
+    return body;
+  });
+  bodies[1].sleep();
+  for(const dt of [1/240,1/120,1/60]){
+    const expected=bodies.map((b,i)=>{
+      b.velocity.set(1,-2,.5);b.angularVelocity.set(-.25,.375,2);
+      if(dt===1/120&&i===1)b.linearDamping=.975;
+      const linear=b.velocity.scale(Math.pow(1-b.linearDamping,dt));
+      const angular=b.angularVelocity.scale(Math.pow(1-b.angularDamping,dt));
+      if(b.sleepState!==C.Body.SLEEPING){
+        // Native integration also adds zero force/torque, resolving signed zero.
+        linear.vadd(new C.Vec3(),linear);angular.vadd(new C.Vec3(),angular);
+      }
+      return [linear,angular];
+    });
+    world.step(dt);
+    bodies.forEach((b,i)=>{
+      assert.deepEqual(b.velocity,expected[i][0]);assert.deepEqual(b.angularVelocity,expected[i][1]);
+    });
+    assert.equal(bodies[1].sleepState,C.Body.SLEEPING);
+  }
+});

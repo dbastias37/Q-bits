@@ -44,3 +44,85 @@ test('staged preference UI only applies on save and resets to immediate',()=>{
  const {t,sandbox}=lab(),doc=sandbox.document,screen=doc.querySelector('#settings-screen'),tabs=['look','game'].map(name=>{const b=doc.createElement('button');b.dataset.settingsTab=name;return b;});screen.querySelectorAll=q=>q==='[data-settings-tab]'?tabs:[];t.initSettingsScreen();const settings=t.getSettingsScreen(),click=id=>doc.querySelector('#'+id).dispatchEvent({type:'click'});settings.open('pause');tabs[1].dispatchEvent({type:'click'});
  const change=()=>{const input=doc.querySelector('#pref-disassemblyMode');input.value='staged';input.dispatchEvent({type:'change'});};change();assert.equal(t.getVisuals().disassemblyMode,'instant');settings.requestClose();click('settings-discard');assert.equal(t.getVisuals().disassemblyMode,'instant');settings.open('pause');change();click('settings-save');assert.equal(t.getVisuals().disassemblyMode,'staged');click('settings-reset');assert.equal(settings.draft.disassemblyMode,'instant');assert.equal(t.getVisuals().disassemblyMode,'staged');click('settings-save');assert.equal(t.getVisuals().disassemblyMode,'instant');
 });
+
+for (const mode of ['whole', 'chassis']) {
+ test(`retiring a ${mode} Acoplador keeps an external machine and survives a lab save`, () => {
+  const { t, sandbox } = lab(), doc = sandbox.document;
+  doc.body.dataset.booting = 'false';
+  for (const x of [-2, 2]) assert(t.spawnSavedMechanism(t.assemblerBlueprintTemplate(), t.V(x, 0, 0), t.Q()));
+  const bystander = t.addQubit([1, .045, -1]), bystanderId = bystander.parts[0].id;
+  for (let i = 0; i < 12; i++) t.stepPhysics(1 / 240);
+  const [first, second] = t.assemblerStations(), hit = t.rotorPart(first.C.baseId);
+  const original = inventory(t), retiring = t.rotorConnectedGroups([hit.g]);
+  const external = t.rotorConnectedGroups([t.rotorPart(second.C.baseId).g]);
+  assert(external.some(g => g.virtualConveyor));
+  const removed = new Set();
+  t.world.addEventListener('removeBody', event => removed.add(event.body));
+
+  if (mode === 'whole') {
+   t.grabQubit({...hit, point: hit.p, distance: .8});
+   t.getHeld().age = .4;
+   doc.dispatchEvent({type:'keydown', code:'ShiftLeft', repeat:false});
+   for(let i = 0; i < 5; i++) doc.dispatchEvent({type:'mousemove', movementX:i%2 ? -50 : 50, movementY:0, timeStamp:1000+i*70});
+   doc.dispatchEvent({type:'keyup', code:'ShiftLeft'});
+   assert.equal(t.getHeld().g.parts.length, 1);
+   t.releaseQubit();
+   assert(retiring.every(g => !t.groups.includes(g)));
+  } else {
+   assert(t.beginStagedDisassembly([hit.g]));
+   // The rollers outside this partial removal become real free bodies.
+   assert(retiring.filter(g => g !== hit.g).every(g => g.body.world === t.world && !g.virtualConveyor));
+  }
+  assert.deepEqual(inventory(t), original);
+  assert.equal(t.pendingDisassemblyCount(), mode === 'whole' ? 0 : hit.g.parts.length);
+  assert(external.every(g => t.groups.includes(g) && !removed.has(g.body)));
+  assert(!removed.has(bystander.body));
+  const bodies = t.world.bodies, axis = t.world.broadphase.axisList;
+  assert.equal(new Set(axis).size, bodies.length);
+  assert(bodies.every((b, i) => b.index === i && b.world === t.world && axis.includes(b)));
+  assert.equal(t.world.collisionMatrix.matrix.length, bodies.length * (bodies.length-1)/2);
+
+  const saved = t.hydrateLabSnapshot(plain(t.saveLab({passive:true})));
+  assert(saved);
+  t.clearNarrativeScene();
+  Object.assign(t.story, {scene:'intro', lab:saved});
+  t.enterLab(false);
+  assert.deepEqual(inventory(t), original);
+  assert.equal(t.assemblerStations().length, 1);
+  assert(t.rotorPart(bystanderId));
+  for (let i = 0; i < 8; i++) t.stepPhysics(1 / 240);
+  assert(t.world.contacts.length > 0);
+  assert(t.world.contacts.every(c => c.bi.world === t.world && c.bj.world === t.world));
+  assert(t.world.constraints.every(c => c.bodyA.world === t.world && c.bodyB.world === t.world));
+ });
+}
+test('six stock acopladores detach live, share one release budget and resume all inventories after saving',()=>{
+ const {t,sandbox}=lab(),doc=sandbox.document;
+ const fixture=require('./assembler-stress-fixture.cjs')(t,doc,(type,event)=>doc.dispatchEvent({type,...event}));
+ const setup=fixture.setup();t.setPreferences({disassemblyMode:'staged'});t.setRunning(true);
+ const before=inventory(t),ids=t.assemblerStations().map(s=>s.C.baseId);
+ for(const [i,id] of ids.entries()){
+  const hit=t.rotorPart(id);
+  t.grabQubit({...hit,point:hit.p.clone(),distance:.8});assert(t.getHeld());t.getHeld().age=.4;
+  doc.dispatchEvent({type:'keydown',code:'ShiftLeft',repeat:false});
+  for(let j=0;j<5;j++)doc.dispatchEvent({type:'mousemove',movementX:j%2?-50:50,movementY:0,timeStamp:1000+i*1000+j*70});
+  doc.dispatchEvent({type:'keyup',code:'ShiftLeft'});
+  assert.equal(t.getHeld(),null);assert.equal(t.disassemblyJobs.length,i+1);
+  assert.equal(t.rotorPart(id),null);assert.equal(t.assemblerStations().length,5-i);
+  assert.equal(t.scenePartCount(),2000);t.updateDisassembly(1/60);
+ }
+ assert.equal(t.world.constraints.length,0);assert.equal(t.groups.length,setup.floorCubes);
+ assert.equal(t.pendingDisassemblyCount(),setup.stationPieces);assert.deepEqual(inventory(t),before);
+ const updates=frames=>{
+  for(let i=0;i<frames;i++){
+   const groups=t.groups.length;t.updateDisassembly(1/60);
+   assert(t.groups.length-groups<=4);assert(t.disassemblyJobs.reduce((n,job)=>n+job.active.length,0)<=16);
+  }
+ };
+ updates(80);assert(t.disassemblyJobs.every(job=>job.cursor>0));
+ const queues=plain(t.serializeDisassembly()).map(job=>job.parts.map(p=>p.id));
+ const saved=t.saveLab();t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=saved;t.enterLab(false);
+ assert.equal(t.disassemblyJobs.length,6);assert.deepEqual(plain(t.serializeDisassembly()).map(job=>job.parts.map(p=>p.id)),queues);
+ assert.deepEqual(inventory(t),before);updates(100);assert(t.disassemblyJobs.every(job=>job.cursor>0));
+ assert.equal(t.scenePartCount(),2000);assert.deepEqual(inventory(t),before);
+});

@@ -1,0 +1,475 @@
+{
+  "browser": "Google Chrome for Testing 143.0.7499.42",
+  "renderer": "ANGLE / SwiftShader",
+  "base": "b1ba14f06e07ec65e8688d0ee15b745f5ef202cc",
+  "candidateGameSha256": "51bf34afda49db032e159fa6bfb8790e8098b854be02a95e0e7b76dce188ae75",
+  "viewport": [
+    520,
+    320
+  ],
+  "pieces": 160,
+  "pieceCounts": {
+    "cube": 124,
+    "pyramid": 18,
+    "coupler": 18
+  },
+  "method": "Para cada estado se lee el framebuffer RGBA8 y se calcula SHA-256. La huella por caso es el SHA-256 de la concatenación binaria de las ocho huellas, en el orden indicado. Chromium ejecuta los shaders del juego con rasterización por software. La variante sin ANGLE desactiva esa extensión en un contexto WebGL 1 real. Se comparan imágenes del lienzo, llamadas y triángulos.",
+  "psxControl": "En la base literal sin rutas creadas, el sampler uTrajectoryAtlas queda por defecto en la unidad 0 y coincide con la textura adjunta al framebuffer de posproceso. Chromium detectó GL_INVALID_OPERATION (1282) por realimentación. Para comparar imágenes PSX válidas se repitió la base inicializando sólo uTrajectoryAtlas en su unidad 3, con el programa de escena activo. La versión final inicializa ese sampler al arrancar y se probó sin intervención. Los demás estilos se comparan con la base literal.",
+  "stages": [
+    "reposo",
+    "giro",
+    "camara",
+    "teleportado",
+    "despertar",
+    "animo",
+    "seleccion",
+    "quitar"
+  ],
+  "results": [
+    {
+      "api": "WebGL 2",
+      "style": "clean",
+      "shadows": "off",
+      "hashBaseAndCandidate": "69a8a9fd80195846631062ef9609a9a6dbedf4f5f6901947795216d58438c446",
+      "glErrors": 0,
+      "drawsBase": [
+        304,
+        304,
+        304,
+        304,
+        304,
+        304,
+        304,
+        301
+      ],
+      "drawsCandidate": [
+        34,
+        34,
+        34,
+        34,
+        47,
+        47,
+        47,
+        64
+      ],
+      "trianglesBoth": [
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4800
+      ]
+    },
+    {
+      "api": "WebGL 2",
+      "style": "clean",
+      "shadows": "soft",
+      "hashBaseAndCandidate": "7ad2a1ec41a40633ff2ba5719b3f189aa0c1ea237d7a9869226254c60bb3c7e6",
+      "glErrors": 0,
+      "drawsBase": [
+        305,
+        305,
+        305,
+        305,
+        305,
+        305,
+        305,
+        302
+      ],
+      "drawsCandidate": [
+        35,
+        35,
+        35,
+        35,
+        48,
+        48,
+        48,
+        65
+      ],
+      "trianglesBoth": [
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5118
+      ]
+    },
+    {
+      "api": "WebGL 2",
+      "style": "cel",
+      "shadows": "sharp",
+      "hashBaseAndCandidate": "111560e69aaba7553265a955186893c508816e7f7453ac2cf8414b2a48652f80",
+      "glErrors": 0,
+      "drawsBase": [
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        338
+      ],
+      "drawsCandidate": [
+        133,
+        133,
+        133,
+        133,
+        133,
+        133,
+        133,
+        130
+      ],
+      "trianglesBoth": [
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6264
+      ]
+    },
+    {
+      "api": "WebGL 2",
+      "style": "psx",
+      "shadows": "sharp",
+      "hashBaseAndCandidate": "a9caf592bd6bd75e1e4c0f50c29400086ec301367b68b537a0995d5594430073",
+      "glErrors": 0,
+      "drawsBase": [
+        306,
+        306,
+        306,
+        306,
+        306,
+        306,
+        306,
+        303
+      ],
+      "drawsCandidate": [
+        36,
+        36,
+        36,
+        36,
+        49,
+        49,
+        49,
+        66
+      ],
+      "trianglesBoth": [
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5402
+      ]
+    },
+    {
+      "api": "WebGL 1 + ANGLE_instanced_arrays",
+      "style": "clean",
+      "shadows": "off",
+      "hashBaseAndCandidate": "69a8a9fd80195846631062ef9609a9a6dbedf4f5f6901947795216d58438c446",
+      "glErrors": 0,
+      "drawsBase": [
+        304,
+        304,
+        304,
+        304,
+        304,
+        304,
+        304,
+        301
+      ],
+      "drawsCandidate": [
+        34,
+        34,
+        34,
+        34,
+        47,
+        47,
+        47,
+        64
+      ],
+      "trianglesBoth": [
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4800
+      ]
+    },
+    {
+      "api": "WebGL 1 + ANGLE_instanced_arrays",
+      "style": "clean",
+      "shadows": "soft",
+      "hashBaseAndCandidate": "7ad2a1ec41a40633ff2ba5719b3f189aa0c1ea237d7a9869226254c60bb3c7e6",
+      "glErrors": 0,
+      "drawsBase": [
+        305,
+        305,
+        305,
+        305,
+        305,
+        305,
+        305,
+        302
+      ],
+      "drawsCandidate": [
+        35,
+        35,
+        35,
+        35,
+        48,
+        48,
+        48,
+        65
+      ],
+      "trianglesBoth": [
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5118
+      ]
+    },
+    {
+      "api": "WebGL 1 + ANGLE_instanced_arrays",
+      "style": "cel",
+      "shadows": "sharp",
+      "hashBaseAndCandidate": "111560e69aaba7553265a955186893c508816e7f7453ac2cf8414b2a48652f80",
+      "glErrors": 0,
+      "drawsBase": [
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        338
+      ],
+      "drawsCandidate": [
+        133,
+        133,
+        133,
+        133,
+        133,
+        133,
+        133,
+        130
+      ],
+      "trianglesBoth": [
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6264
+      ]
+    },
+    {
+      "api": "WebGL 1 + ANGLE_instanced_arrays",
+      "style": "psx",
+      "shadows": "sharp",
+      "hashBaseAndCandidate": "a9caf592bd6bd75e1e4c0f50c29400086ec301367b68b537a0995d5594430073",
+      "glErrors": 0,
+      "drawsBase": [
+        306,
+        306,
+        306,
+        306,
+        306,
+        306,
+        306,
+        303
+      ],
+      "drawsCandidate": [
+        36,
+        36,
+        36,
+        36,
+        49,
+        49,
+        49,
+        66
+      ],
+      "trianglesBoth": [
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5402
+      ]
+    },
+    {
+      "api": "WebGL 1 sin ANGLE_instanced_arrays",
+      "style": "clean",
+      "shadows": "off",
+      "hashBaseAndCandidate": "69a8a9fd80195846631062ef9609a9a6dbedf4f5f6901947795216d58438c446",
+      "glErrors": 0,
+      "drawsBase": [
+        304,
+        304,
+        304,
+        304,
+        304,
+        304,
+        304,
+        301
+      ],
+      "drawsCandidate": [
+        70,
+        70,
+        70,
+        70,
+        129,
+        129,
+        129,
+        184
+      ],
+      "trianglesBoth": [
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4844,
+        4800
+      ]
+    },
+    {
+      "api": "WebGL 1 sin ANGLE_instanced_arrays",
+      "style": "clean",
+      "shadows": "soft",
+      "hashBaseAndCandidate": "7ad2a1ec41a40633ff2ba5719b3f189aa0c1ea237d7a9869226254c60bb3c7e6",
+      "glErrors": 0,
+      "drawsBase": [
+        305,
+        305,
+        305,
+        305,
+        305,
+        305,
+        305,
+        302
+      ],
+      "drawsCandidate": [
+        71,
+        71,
+        71,
+        71,
+        130,
+        130,
+        130,
+        185
+      ],
+      "trianglesBoth": [
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5164,
+        5118
+      ]
+    },
+    {
+      "api": "WebGL 1 sin ANGLE_instanced_arrays",
+      "style": "cel",
+      "shadows": "sharp",
+      "hashBaseAndCandidate": "111560e69aaba7553265a955186893c508816e7f7453ac2cf8414b2a48652f80",
+      "glErrors": 0,
+      "drawsBase": [
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        338
+      ],
+      "drawsCandidate": [
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        341,
+        338
+      ],
+      "trianglesBoth": [
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6312,
+        6264
+      ]
+    },
+    {
+      "api": "WebGL 1 sin ANGLE_instanced_arrays",
+      "style": "psx",
+      "shadows": "sharp",
+      "hashBaseAndCandidate": "a9caf592bd6bd75e1e4c0f50c29400086ec301367b68b537a0995d5594430073",
+      "glErrors": 0,
+      "drawsBase": [
+        306,
+        306,
+        306,
+        306,
+        306,
+        306,
+        306,
+        303
+      ],
+      "drawsCandidate": [
+        72,
+        72,
+        72,
+        72,
+        131,
+        131,
+        131,
+        186
+      ],
+      "trianglesBoth": [
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5450,
+        5402
+      ]
+    }
+  ],
+  "framePairs": 96
+}

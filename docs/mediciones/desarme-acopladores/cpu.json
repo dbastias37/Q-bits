@@ -1,0 +1,2345 @@
+{
+  "method": "Six stock catalogue Acopladores (254 pieces each) plus 476 loose floor cubes; 2,000 parts throughout, 1,524 pieces released from 0.42 m in the same simulation turn. Instant live Shift-shake through production input. No skipped steps at 60 or 240 Hz. Fixed 1/60 s timestamps. Each phase covers 72 production frames. Loose rest is a controlled independent floor arrangement after the impact measurement. Node DOM and WebGL1 without instancing are simulated (shadows off).",
+  "timings": "Process CPU ms/frame from process.cpuUsage; medians of three independent trial means. Wall median/P95/max and over-budget counts are medians of per-trial statistics. A pinned core (8) per sequential series, reference first. Input CPU covers only keyboard/mouse handlers from the six shake gestures. The wall time for six actions also includes synthetic lift and hand acquisition/release. Profiling uses a separate series and reports inclusive wall ms/frame. Do not add parent and child function times.",
+  "runtime": "v24.22.3",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "referenceCommit": "b1ba14f06e07ec65e8688d0ee15b745f5ef202cc",
+  "candidateCommit": "380e931f063b8691480ac814960e4ff916331ed4",
+  "fixtureSha256": "ff2df9a90a3c7b76343e454d5a6f6480d5e5eb887218630caf462fad75da4e2e",
+  "scriptSha256": "4303f72480f1e087f3b65cb1b7da6334aabe46a25934f7f731cc90fa4cbde5fc",
+  "variants": {
+    "base": {
+      "sourceSha256": {
+        "assets/js/game.js": "69cb737fe222e604f1ca8e739bbc9de2a3efbfadc38038495cf660e0fee63659",
+        "assets/js/cannon.min.js": "0e63a043c15379cdbf940ab364c239363fc4e2803013a4c98ee3788fd3aa27ab",
+        "assets/js/graphics.js": "e2f54b7c93b443fd1a1b194394b65e3b79bdf837f5f11e76d9331300a120ddad",
+        "tests/game-harness.cjs": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8"
+      },
+      "runs": [
+        {
+          "hz": 60,
+          "trial": 1,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 19.220277777777778,
+            "wallMedianMs": 12.746986000000106,
+            "wallP95Ms": 41.4752669999998,
+            "wallMaxMs": 198.49694799999997,
+            "framesOverBudget": 22,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              55.790272999999615,
+              39.31558099999984,
+              38.49517500000002,
+              56.01941199999965,
+              31.95693200000005,
+              20.862726999999722
+            ],
+            "grabMs": [
+              2.3085620000001654,
+              2.1369770000001154,
+              0.6646150000005946,
+              0.417699999999968,
+              0.3217270000004646,
+              0.23340600000028644
+            ],
+            "sixActionsMs": 257.04875600000014,
+            "inputCpuMs": 250.012
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 142.7645138888889,
+            "wallMedianMs": 130.72713999999905,
+            "wallP95Ms": 309.0032429999992,
+            "wallMaxMs": 509.3425129999996,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1410,
+              "sleeping": 590,
+              "contacts": 4602,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 14.980416666666665,
+            "wallMedianMs": 12.928164000000834,
+            "wallP95Ms": 25.25295499999993,
+            "wallMaxMs": 43.56046399999832,
+            "framesOverBudget": 16,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+          "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+        },
+        {
+          "hz": 60,
+          "trial": 2,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 11.38652777777778,
+            "wallMedianMs": 8.393727000000126,
+            "wallP95Ms": 24.111597000000074,
+            "wallMaxMs": 31.994537000000037,
+            "framesOverBudget": 13,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              54.47165000000041,
+              36.384888000000046,
+              39.79188999999997,
+              41.12262400000009,
+              30.07921699999997,
+              27.741449999999986
+            ],
+            "grabMs": [
+              2.3762839999999414,
+              2.2551840000000993,
+              3.5729380000002493,
+              0.5804109999999127,
+              0.3762479999995776,
+              0.36106599999993705
+            ],
+            "sixActionsMs": 242.730192,
+            "inputCpuMs": 231.917
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 137.68726388888888,
+            "wallMedianMs": 139.0138909999987,
+            "wallP95Ms": 225.72504200000003,
+            "wallMaxMs": 655.0735610000002,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1410,
+              "sleeping": 590,
+              "contacts": 4602,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 14.776208333333333,
+            "wallMedianMs": 12.667159000000538,
+            "wallP95Ms": 27.819964000000255,
+            "wallMaxMs": 45.365436000000045,
+            "framesOverBudget": 12,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+          "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+        },
+        {
+          "hz": 60,
+          "trial": 3,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 16.335388888888886,
+            "wallMedianMs": 12.300814000000173,
+            "wallP95Ms": 48.26695600000039,
+            "wallMaxMs": 99.58502799999997,
+            "framesOverBudget": 18,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              72.7615850000002,
+              50.89717700000074,
+              48.691366000000016,
+              27.247121000000334,
+              30.733721999999943,
+              108.02245200000016
+            ],
+            "grabMs": [
+              2.7690470000006826,
+              3.23156199999994,
+              4.844114999999874,
+              0.5265609999996741,
+              0.3286580000003596,
+              0.23769300000003568
+            ],
+            "sixActionsMs": 354.49640499999987,
+            "inputCpuMs": 336.496
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 128.10209722222223,
+            "wallMedianMs": 128.2367720000002,
+            "wallP95Ms": 230.7236440000015,
+            "wallMaxMs": 495.606941,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1410,
+              "sleeping": 590,
+              "contacts": 4602,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 15.48186111111111,
+            "wallMedianMs": 12.528996000000916,
+            "wallP95Ms": 27.21890600000006,
+            "wallMaxMs": 83.26937899999939,
+            "framesOverBudget": 15,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+          "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+        },
+        {
+          "hz": 240,
+          "trial": 1,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 20.342152777777777,
+            "wallMedianMs": 19.124778999999762,
+            "wallP95Ms": 34.613248999999996,
+            "wallMaxMs": 44.438642999999956,
+            "framesOverBudget": 43,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              49.148369999999886,
+              55.861917000000176,
+              38.91480500000034,
+              23.13119900000038,
+              30.76065800000015,
+              95.44937899999968
+            ],
+            "grabMs": [
+              2.2431149999993067,
+              3.255395000000135,
+              2.7746530000003986,
+              0.4820739999995567,
+              0.30598400000053516,
+              0.23149300000022777
+            ],
+            "sixActionsMs": 306.615135,
+            "inputCpuMs": 296.287
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 370.04436111111113,
+            "wallMedianMs": 403.27254900000116,
+            "wallP95Ms": 620.0267840000015,
+            "wallMaxMs": 1029.3917660000006,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1423,
+              "sleeping": 577,
+              "contacts": 3963,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 22.707055555555556,
+            "wallMedianMs": 17.624620999999024,
+            "wallP95Ms": 38.96091499999966,
+            "wallMaxMs": 61.05006399999547,
+            "framesOverBudget": 61,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+          "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+        },
+        {
+          "hz": 240,
+          "trial": 2,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 22.87390277777778,
+            "wallMedianMs": 19.55380100000002,
+            "wallP95Ms": 44.31423199999972,
+            "wallMaxMs": 134.4858749999994,
+            "framesOverBudget": 45,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              41.494511999999304,
+              32.80100200000015,
+              37.595290000000205,
+              36.662037000000055,
+              29.038965000000644,
+              39.00809500000014
+            ],
+            "grabMs": [
+              2.4188759999997274,
+              3.040538000000197,
+              3.9584589999994932,
+              0.4596110000002227,
+              0.29696100000001024,
+              0.22298099999989063
+            ],
+            "sixActionsMs": 231.0497749999995,
+            "inputCpuMs": 219.258
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 397.0564861111111,
+            "wallMedianMs": 413.97861700000067,
+            "wallP95Ms": 704.0381129999987,
+            "wallMaxMs": 831.5201799999995,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1423,
+              "sleeping": 577,
+              "contacts": 3963,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 18.398833333333332,
+            "wallMedianMs": 17.37166900000011,
+            "wallP95Ms": 23.255563000006077,
+            "wallMaxMs": 33.38229899999715,
+            "framesOverBudget": 55,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+          "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+        },
+        {
+          "hz": 240,
+          "trial": 3,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 18.699319444444445,
+            "wallMedianMs": 17.405808999999863,
+            "wallP95Ms": 27.331146000000444,
+            "wallMaxMs": 37.97877500000004,
+            "framesOverBudget": 39,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              50.97712899999988,
+              34.18840399999954,
+              36.609915,
+              33.156574000000546,
+              28.515393000000586,
+              43.4535620000006
+            ],
+            "grabMs": [
+              2.157648999999765,
+              2.9106859999992594,
+              3.5604599999996935,
+              0.5027460000001156,
+              0.33015900000009424,
+              0.23082200000044395
+            ],
+            "sixActionsMs": 240.38462100000015,
+            "inputCpuMs": 229.673
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 370.5531111111111,
+            "wallMedianMs": 403.2275329999993,
+            "wallP95Ms": 643.6030900000005,
+            "wallMaxMs": 1089.2898299999997,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1423,
+              "sleeping": 577,
+              "contacts": 3963,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 19.664,
+            "wallMedianMs": 18.027821000003314,
+            "wallP95Ms": 29.128301999997348,
+            "wallMaxMs": 94.32390200000373,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+          "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+        }
+      ],
+      "summary": [
+        {
+          "hz": 60,
+          "releaseSixWallMs": 257.049,
+          "releaseSixHandlerWallMs": 242.44,
+          "releaseSixInputCpuMs": 250.012,
+          "assembled": {
+            "cpuMsPerFrame": 16.335,
+            "wallMedianMs": 12.301,
+            "wallP95Ms": 41.475,
+            "wallMaxMs": 99.585,
+            "framesOverBudget": 18
+          },
+          "drop": {
+            "cpuMsPerFrame": 137.687,
+            "wallMedianMs": 130.727,
+            "wallP95Ms": 230.724,
+            "wallMaxMs": 509.343,
+            "framesOverBudget": 72
+          },
+          "rest": {
+            "cpuMsPerFrame": 14.98,
+            "wallMedianMs": 12.667,
+            "wallP95Ms": 27.219,
+            "wallMaxMs": 45.365,
+            "framesOverBudget": 15
+          }
+        },
+        {
+          "hz": 240,
+          "releaseSixWallMs": 240.385,
+          "releaseSixHandlerWallMs": 226.901,
+          "releaseSixInputCpuMs": 229.673,
+          "assembled": {
+            "cpuMsPerFrame": 20.342,
+            "wallMedianMs": 19.125,
+            "wallP95Ms": 34.613,
+            "wallMaxMs": 44.439,
+            "framesOverBudget": 43
+          },
+          "drop": {
+            "cpuMsPerFrame": 370.553,
+            "wallMedianMs": 403.273,
+            "wallP95Ms": 643.603,
+            "wallMaxMs": 1029.392,
+            "framesOverBudget": 72
+          },
+          "rest": {
+            "cpuMsPerFrame": 19.664,
+            "wallMedianMs": 17.625,
+            "wallP95Ms": 29.128,
+            "wallMaxMs": 61.05,
+            "framesOverBudget": 61
+          }
+        }
+      ],
+      "profile": [
+        {
+          "hz": 60,
+          "assembled": {
+            "stepPhysics": 5.451,
+            "renderScene": 7.786,
+            "advanceSimulation": 5.607,
+            "updateTarget": 1.702,
+            "updateMoods": 3.714,
+            "stepLogic": 0.128,
+            "world.broadphase.collisionPairs": 0.078,
+            "world.narrowphase.getContacts": 0.002,
+            "world.solver.solve": 0.318,
+            "world.internalStep": 0.694
+          },
+          "drop": {
+            "stepPhysics": 134.561,
+            "renderScene": 17.338,
+            "advanceSimulation": 136.425,
+            "updateTarget": 8.016,
+            "updateMoods": 4.61,
+            "stepLogic": 0.796,
+            "world.broadphase.collisionPairs": 11.873,
+            "world.narrowphase.getContacts": 49.818,
+            "world.solver.solve": 58.175,
+            "world.internalStep": 127.236
+          },
+          "rest": {
+            "stepPhysics": 3.567,
+            "renderScene": 12.963,
+            "advanceSimulation": 5.422,
+            "updateTarget": 2.065,
+            "updateMoods": 1.206,
+            "stepLogic": 0.615,
+            "world.broadphase.collisionPairs": 0.299,
+            "world.narrowphase.getContacts": 0.003,
+            "world.solver.solve": 0.014,
+            "world.internalStep": 1.603
+          }
+        },
+        {
+          "hz": 240,
+          "assembled": {
+            "stepPhysics": 16.982,
+            "renderScene": 6.294,
+            "advanceSimulation": 17.18,
+            "updateTarget": 1.243,
+            "updateMoods": 11.186,
+            "stepLogic": 0.131,
+            "world.broadphase.collisionPairs": 0.207,
+            "world.narrowphase.getContacts": 0.016,
+            "world.solver.solve": 1.04,
+            "world.internalStep": 2.767
+          },
+          "drop": {
+            "stepPhysics": 404.107,
+            "renderScene": 14.083,
+            "advanceSimulation": 406.412,
+            "updateTarget": 6.976,
+            "updateMoods": 15.697,
+            "stepLogic": 1.081,
+            "world.broadphase.collisionPairs": 39.778,
+            "world.narrowphase.getContacts": 160.021,
+            "world.solver.solve": 161.162,
+            "world.internalStep": 380.329
+          },
+          "rest": {
+            "stepPhysics": 8.398,
+            "renderScene": 9.14,
+            "advanceSimulation": 10.469,
+            "updateTarget": 1.487,
+            "updateMoods": 3.07,
+            "stepLogic": 0.523,
+            "world.broadphase.collisionPairs": 0.615,
+            "world.narrowphase.getContacts": 0.007,
+            "world.solver.solve": 0.037,
+            "world.internalStep": 3.459
+          }
+        }
+      ]
+    },
+    "final": {
+      "sourceSha256": {
+        "assets/js/game.js": "3909098964b8362f32013bc12397192d5090b8fddc358b62d210b39d59b3cf02",
+        "assets/js/cannon.min.js": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+        "assets/js/graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+        "tests/game-harness.cjs": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8"
+      },
+      "runs": [
+        {
+          "hz": 60,
+          "trial": 1,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 8.00423611111111,
+            "wallMedianMs": 6.099235000000135,
+            "wallP95Ms": 14.678477000000385,
+            "wallMaxMs": 20.193886999999904,
+            "framesOverBudget": 2,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              32.82898299999988,
+              44.19180400000005,
+              20.52624999999989,
+              40.214336,
+              54.850108999999975,
+              8.263084000000163
+            ],
+            "grabMs": [
+              2.6448130000003403,
+              3.9697369999998955,
+              0.6643659999999727,
+              0.7490010000001348,
+              0.7420910000000731,
+              0.3270859999993263
+            ],
+            "sixActionsMs": 215.2229040000002,
+            "inputCpuMs": 200.019
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 80.54655555555556,
+            "wallMedianMs": 79.60395400000016,
+            "wallP95Ms": 130.98516299999937,
+            "wallMaxMs": 618.4353769999998,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1410,
+              "sleeping": 590,
+              "contacts": 4602,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 6.490402777777778,
+            "wallMedianMs": 6.295156000000134,
+            "wallP95Ms": 12.261201999999685,
+            "wallMaxMs": 38.19162700000015,
+            "framesOverBudget": 2,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+          "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+        },
+        {
+          "hz": 60,
+          "trial": 2,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 7.111722222222222,
+            "wallMedianMs": 5.532936000000063,
+            "wallP95Ms": 13.354436000000078,
+            "wallMaxMs": 19.285231999999723,
+            "framesOverBudget": 1,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              34.504683000000114,
+              29.515484000000015,
+              26.943088999999873,
+              36.39498700000013,
+              52.566941999999926,
+              6.302586999999676
+            ],
+            "grabMs": [
+              2.3471410000001924,
+              2.8742629999997007,
+              3.8992229999998926,
+              0.6941090000000258,
+              0.48370699999986755,
+              0.27401700000018536
+            ],
+            "sixActionsMs": 201.2309439999999,
+            "inputCpuMs": 187.675
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 79.34841666666667,
+            "wallMedianMs": 67.76243799999975,
+            "wallP95Ms": 125.0267189999995,
+            "wallMaxMs": 586.1057289999999,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1410,
+              "sleeping": 590,
+              "contacts": 4602,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 6.015152777777778,
+            "wallMedianMs": 5.384074999999939,
+            "wallP95Ms": 10.070466000001034,
+            "wallMaxMs": 12.771859999998924,
+            "framesOverBudget": 0,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+          "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+        },
+        {
+          "hz": 60,
+          "trial": 3,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 7.462847222222223,
+            "wallMedianMs": 5.541768999999931,
+            "wallP95Ms": 15.672505999999885,
+            "wallMaxMs": 29.312426999999843,
+            "framesOverBudget": 2,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              18.42692100000022,
+              16.962629000000106,
+              10.509218000000146,
+              11.562157999999727,
+              18.2055620000001,
+              6.516055000000051
+            ],
+            "grabMs": [
+              2.08209799999986,
+              2.327222000000347,
+              3.563564999999926,
+              0.56550900000002,
+              0.38459999999986394,
+              0.24277000000029147
+            ],
+            "sixActionsMs": 96.16090699999995,
+            "inputCpuMs": 84.734
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 70.67269444444445,
+            "wallMedianMs": 65.4544450000003,
+            "wallP95Ms": 117.88923399999976,
+            "wallMaxMs": 327.65349300000025,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1410,
+              "sleeping": 590,
+              "contacts": 4602,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 72,
+            "cpuMsPerFrame": 8.562375,
+            "wallMedianMs": 6.893576000000394,
+            "wallP95Ms": 14.356225999999879,
+            "wallMaxMs": 35.33637799999997,
+            "framesOverBudget": 2,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+          "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+        },
+        {
+          "hz": 240,
+          "trial": 1,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 14.725222222222222,
+            "wallMedianMs": 10.282690999999886,
+            "wallP95Ms": 29.008272000000034,
+            "wallMaxMs": 151.45433000000003,
+            "framesOverBudget": 13,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              18.395682000000306,
+              25.667707000000064,
+              16.097253999999793,
+              8.06544199999962,
+              15.88073200000008,
+              15.708958000000166
+            ],
+            "grabMs": [
+              2.080105000000003,
+              2.396694000000025,
+              4.004719000000023,
+              0.5768760000000839,
+              0.31095100000038656,
+              0.24605499999961467
+            ],
+            "sixActionsMs": 113.62289299999975,
+            "inputCpuMs": 102.626
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 189.18504166666668,
+            "wallMedianMs": 189.97012299999915,
+            "wallP95Ms": 328.32311899999695,
+            "wallMaxMs": 549.6688189999995,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1423,
+              "sleeping": 577,
+              "contacts": 3963,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 7.190013888888889,
+            "wallMedianMs": 6.571146000002045,
+            "wallP95Ms": 10.590245999999752,
+            "wallMaxMs": 13.997910999998567,
+            "framesOverBudget": 0,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+          "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+        },
+        {
+          "hz": 240,
+          "trial": 2,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 13.903527777777777,
+            "wallMedianMs": 11.508077999999841,
+            "wallP95Ms": 27.85192700000016,
+            "wallMaxMs": 83.49848799999972,
+            "framesOverBudget": 13,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              18.457785000000513,
+              16.500872999999956,
+              14.586022000000412,
+              7.34053700000004,
+              14.592661999999109,
+              14.752889999999752
+            ],
+            "grabMs": [
+              2.399529000000257,
+              2.7733729999999923,
+              3.3411949999999706,
+              0.5856890000004569,
+              0.4472729999997682,
+              0.2896490000002814
+            ],
+            "sixActionsMs": 100.21466899999996,
+            "inputCpuMs": 84.033
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 198.93409722222222,
+            "wallMedianMs": 216.55094800000006,
+            "wallP95Ms": 289.8052749999988,
+            "wallMaxMs": 582.0733679999994,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1423,
+              "sleeping": 577,
+              "contacts": 3963,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 7.3504861111111115,
+            "wallMedianMs": 6.615691999999399,
+            "wallP95Ms": 11.350053999998636,
+            "wallMaxMs": 12.27194999999847,
+            "framesOverBudget": 0,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+          "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+        },
+        {
+          "hz": 240,
+          "trial": 3,
+          "setup": {
+            "stations": 6,
+            "stationPieces": 1524,
+            "floorCubes": 476
+          },
+          "assembled": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 10.531013888888888,
+            "wallMedianMs": 9.2130530000004,
+            "wallP95Ms": 17.306846999999834,
+            "wallMaxMs": 21.877194000000145,
+            "framesOverBudget": 6,
+            "begin": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 536,
+              "physicalBodies": 488,
+              "awake": 0,
+              "sleeping": 482,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 18
+            }
+          },
+          "release": {
+            "actionMs": [
+              36.1597969999998,
+              40.92211900000029,
+              47.84884199999988,
+              16.31500499999993,
+              27.681833000000097,
+              30.77273699999978
+            ],
+            "grabMs": [
+              2.2312489999999343,
+              3.9052409999999327,
+              4.696114999999736,
+              0.7083010000001195,
+              1.0831559999996898,
+              0.3059240000002319
+            ],
+            "sixActionsMs": 217.5994780000001,
+            "inputCpuMs": 202.831
+          },
+          "drop": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 184.7611111111111,
+            "wallMedianMs": 200.47806100000162,
+            "wallP95Ms": 261.46620299999995,
+            "wallMaxMs": 694.4239960000004,
+            "framesOverBudget": 72,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1524,
+              "sleeping": 476,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 1423,
+              "sleeping": 577,
+              "contacts": 3963,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "rest": {
+            "frames": 72,
+            "steps": 288,
+            "cpuMsPerFrame": 7.201180555555556,
+            "wallMedianMs": 6.451887999999599,
+            "wallP95Ms": 10.851032999999006,
+            "wallMaxMs": 15.995151999999507,
+            "framesOverBudget": 0,
+            "begin": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            },
+            "end": {
+              "pieces": 2000,
+              "groups": 2000,
+              "physicalBodies": 2006,
+              "awake": 0,
+              "sleeping": 2000,
+              "contacts": 0,
+              "constraints": 0,
+              "conveyors": 0
+            }
+          },
+          "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+          "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+        }
+      ],
+      "summary": [
+        {
+          "hz": 60,
+          "releaseSixWallMs": 201.231,
+          "releaseSixHandlerWallMs": 186.228,
+          "releaseSixInputCpuMs": 187.675,
+          "assembled": {
+            "cpuMsPerFrame": 7.463,
+            "wallMedianMs": 5.542,
+            "wallP95Ms": 14.678,
+            "wallMaxMs": 20.194,
+            "framesOverBudget": 2
+          },
+          "drop": {
+            "cpuMsPerFrame": 79.348,
+            "wallMedianMs": 67.762,
+            "wallP95Ms": 125.027,
+            "wallMaxMs": 586.106,
+            "framesOverBudget": 72
+          },
+          "rest": {
+            "cpuMsPerFrame": 6.49,
+            "wallMedianMs": 6.295,
+            "wallP95Ms": 12.261,
+            "wallMaxMs": 35.336,
+            "framesOverBudget": 2
+          }
+        },
+        {
+          "hz": 240,
+          "releaseSixWallMs": 113.623,
+          "releaseSixHandlerWallMs": 99.816,
+          "releaseSixInputCpuMs": 102.626,
+          "assembled": {
+            "cpuMsPerFrame": 13.904,
+            "wallMedianMs": 10.283,
+            "wallP95Ms": 27.852,
+            "wallMaxMs": 83.498,
+            "framesOverBudget": 13
+          },
+          "drop": {
+            "cpuMsPerFrame": 189.185,
+            "wallMedianMs": 200.478,
+            "wallP95Ms": 289.805,
+            "wallMaxMs": 582.073,
+            "framesOverBudget": 72
+          },
+          "rest": {
+            "cpuMsPerFrame": 7.201,
+            "wallMedianMs": 6.571,
+            "wallP95Ms": 10.851,
+            "wallMaxMs": 13.998,
+            "framesOverBudget": 0
+          }
+        }
+      ],
+      "profile": [
+        {
+          "hz": 60,
+          "assembled": {
+            "stepPhysics": 2.92,
+            "renderScene": 5.568,
+            "advanceSimulation": 3.04,
+            "updateTarget": 1.598,
+            "updateMoods": 0.948,
+            "stepLogic": 0.109,
+            "world.broadphase.collisionPairs": 0.1,
+            "world.narrowphase.getContacts": 0.013,
+            "world.solver.solve": 0.36,
+            "world.internalStep": 0.622
+          },
+          "drop": {
+            "stepPhysics": 78.223,
+            "renderScene": 10.769,
+            "advanceSimulation": 79.766,
+            "updateTarget": 4.746,
+            "updateMoods": 1.435,
+            "stepLogic": 0.854,
+            "world.broadphase.collisionPairs": 7.534,
+            "world.narrowphase.getContacts": 30.857,
+            "world.solver.solve": 28.413,
+            "world.internalStep": 74.51
+          },
+          "rest": {
+            "stepPhysics": 1.473,
+            "renderScene": 7.769,
+            "advanceSimulation": 2.653,
+            "updateTarget": 1.314,
+            "updateMoods": 0.002,
+            "stepLogic": 0.224,
+            "world.broadphase.collisionPairs": 0.177,
+            "world.narrowphase.getContacts": 0.002,
+            "world.solver.solve": 0.014,
+            "world.internalStep": 0.61
+          }
+        },
+        {
+          "hz": 240,
+          "assembled": {
+            "stepPhysics": 8.951,
+            "renderScene": 4.365,
+            "advanceSimulation": 9.046,
+            "updateTarget": 1.065,
+            "updateMoods": 4.632,
+            "stepLogic": 0.075,
+            "world.broadphase.collisionPairs": 0.263,
+            "world.narrowphase.getContacts": 0.007,
+            "world.solver.solve": 0.914,
+            "world.internalStep": 1.72
+          },
+          "drop": {
+            "stepPhysics": 234.979,
+            "renderScene": 12.06,
+            "advanceSimulation": 236.171,
+            "updateTarget": 4.187,
+            "updateMoods": 6.178,
+            "stepLogic": 0.509,
+            "world.broadphase.collisionPairs": 29.482,
+            "world.narrowphase.getContacts": 96.341,
+            "world.solver.solve": 77.868,
+            "world.internalStep": 222.658
+          },
+          "rest": {
+            "stepPhysics": 2.524,
+            "renderScene": 4.723,
+            "advanceSimulation": 3.256,
+            "updateTarget": 0.905,
+            "updateMoods": 0.003,
+            "stepLogic": 0.202,
+            "world.broadphase.collisionPairs": 0.319,
+            "world.narrowphase.getContacts": 0.004,
+            "world.solver.solve": 0.021,
+            "world.internalStep": 1.082
+          }
+        }
+      ]
+    }
+  },
+  "comparison": [
+    {
+      "hz": 60,
+      "releaseWallSpeedup": 1.277,
+      "releaseInputCpuSpeedup": 1.332,
+      "assembledCpuSpeedup": 2.189,
+      "dropCpuSpeedup": 1.735,
+      "restCpuSpeedup": 2.308,
+      "poseHashEqual": true,
+      "materialHashEqual": true
+    },
+    {
+      "hz": 240,
+      "releaseWallSpeedup": 2.116,
+      "releaseInputCpuSpeedup": 2.238,
+      "assembledCpuSpeedup": 1.463,
+      "dropCpuSpeedup": 1.959,
+      "restCpuSpeedup": 2.731,
+      "poseHashEqual": true,
+      "materialHashEqual": true
+    }
+  ],
+  "intermediate": {
+    "commit": "4f664047025591caefe03054b21965428dddcb93",
+    "sourceSha256": {
+      "assets/js/game.js": "ca437c0be1163791e34c238ffdd870faf07fa22917208b77d901539583ae69ee",
+      "assets/js/cannon.min.js": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+      "assets/js/graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+      "tests/game-harness.cjs": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8"
+    },
+    "summary": [
+      {
+        "hz": 60,
+        "releaseSixWallMs": 206.503,
+        "releaseSixHandlerWallMs": 179.493,
+        "releaseSixInputCpuMs": 193.607,
+        "assembled": {
+          "cpuMsPerFrame": 7.952,
+          "wallMedianMs": 6.653,
+          "wallP95Ms": 14.776,
+          "wallMaxMs": 21.57,
+          "framesOverBudget": 2
+        },
+        "drop": {
+          "cpuMsPerFrame": 75.286,
+          "wallMedianMs": 68.91,
+          "wallP95Ms": 110.723,
+          "wallMaxMs": 469.341,
+          "framesOverBudget": 72
+        },
+        "rest": {
+          "cpuMsPerFrame": 8.631,
+          "wallMedianMs": 8.258,
+          "wallP95Ms": 10.531,
+          "wallMaxMs": 15.202,
+          "framesOverBudget": 0
+        }
+      },
+      {
+        "hz": 240,
+        "releaseSixWallMs": 111.723,
+        "releaseSixHandlerWallMs": 98.097,
+        "releaseSixInputCpuMs": 99.787,
+        "assembled": {
+          "cpuMsPerFrame": 13.894,
+          "wallMedianMs": 11.12,
+          "wallP95Ms": 24.502,
+          "wallMaxMs": 49.164,
+          "framesOverBudget": 14
+        },
+        "drop": {
+          "cpuMsPerFrame": 186.846,
+          "wallMedianMs": 197.122,
+          "wallP95Ms": 300.907,
+          "wallMaxMs": 599.498,
+          "framesOverBudget": 72
+        },
+        "rest": {
+          "cpuMsPerFrame": 10.172,
+          "wallMedianMs": 9.389,
+          "wallP95Ms": 14.43,
+          "wallMaxMs": 21.751,
+          "framesOverBudget": 2
+        }
+      }
+    ],
+    "comparison": [
+      {
+        "hz": 60,
+        "releaseWallSpeedup": 1.245,
+        "releaseInputCpuSpeedup": 1.291,
+        "assembledCpuSpeedup": 2.054,
+        "dropCpuSpeedup": 1.829,
+        "restCpuSpeedup": 1.736,
+        "poseHashEqual": true,
+        "materialHashEqual": true
+      },
+      {
+        "hz": 240,
+        "releaseWallSpeedup": 2.152,
+        "releaseInputCpuSpeedup": 2.302,
+        "assembledCpuSpeedup": 1.464,
+        "dropCpuSpeedup": 1.983,
+        "restCpuSpeedup": 1.933,
+        "poseHashEqual": true,
+        "materialHashEqual": true
+      }
+    ]
+  },
+  "reverseOrderChecks": [
+    {
+      "hz": 60,
+      "description": "Independent reference immediately after the three candidate trials on core 8; speed ratios rest on the original predeclared three trials. Ratios below show this fourth reference relative to the median of the original reference trials.",
+      "cpuCostRatioToOriginalReference": {
+        "assembled": 0.729,
+        "drop": 0.972,
+        "rest": 0.859
+      },
+      "inputCpuRatioToOriginalReference": 1.172,
+      "setup": {
+        "stations": 6,
+        "stationPieces": 1524,
+        "floorCubes": 476
+      },
+      "assembled": {
+        "frames": 72,
+        "steps": 72,
+        "cpuMsPerFrame": 11.910874999999999,
+        "wallMedianMs": 9.933991999999762,
+        "wallP95Ms": 25.259139000000232,
+        "wallMaxMs": 31.06236399999989,
+        "framesOverBudget": 12,
+        "begin": {
+          "pieces": 2000,
+          "groups": 536,
+          "physicalBodies": 488,
+          "awake": 0,
+          "sleeping": 482,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 18
+        },
+        "end": {
+          "pieces": 2000,
+          "groups": 536,
+          "physicalBodies": 488,
+          "awake": 0,
+          "sleeping": 482,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 18
+        }
+      },
+      "release": {
+        "actionMs": [
+          44.922116999999616,
+          45.62044300000025,
+          33.97727699999996,
+          31.053159999999934,
+          36.88335599999982,
+          107.5400880000002
+        ],
+        "grabMs": [
+          2.515610999999808,
+          2.2693349999999555,
+          3.660167999999885,
+          0.49965100000008533,
+          0.3771790000000692,
+          0.28646499999968
+        ],
+        "sixActionsMs": 313.42003899999963,
+        "inputCpuMs": 293.103
+      },
+      "drop": {
+        "frames": 72,
+        "steps": 72,
+        "cpuMsPerFrame": 133.8430833333333,
+        "wallMedianMs": 128.73647900000105,
+        "wallP95Ms": 235.76803599999948,
+        "wallMaxMs": 597.9016140000003,
+        "framesOverBudget": 72,
+        "begin": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 1524,
+          "sleeping": 476,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 0
+        },
+        "end": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 1410,
+          "sleeping": 590,
+          "contacts": 4602,
+          "constraints": 0,
+          "conveyors": 0
+        }
+      },
+      "rest": {
+        "frames": 72,
+        "steps": 72,
+        "cpuMsPerFrame": 12.860819444444445,
+        "wallMedianMs": 11.768713000001298,
+        "wallP95Ms": 21.45031100000051,
+        "wallMaxMs": 27.186288000000786,
+        "framesOverBudget": 7,
+        "begin": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 0,
+          "sleeping": 2000,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 0
+        },
+        "end": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 0,
+          "sleeping": 2000,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 0
+        }
+      },
+      "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+      "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+    },
+    {
+      "hz": 240,
+      "description": "Independent reference immediately after the three candidate trials on core 8; speed ratios rest on the original predeclared three trials. Ratios below show this fourth reference relative to the median of the original reference trials.",
+      "cpuCostRatioToOriginalReference": {
+        "assembled": 0.925,
+        "drop": 0.912,
+        "rest": 1.087
+      },
+      "inputCpuRatioToOriginalReference": 2.193,
+      "setup": {
+        "stations": 6,
+        "stationPieces": 1524,
+        "floorCubes": 476
+      },
+      "assembled": {
+        "frames": 72,
+        "steps": 288,
+        "cpuMsPerFrame": 18.81522222222222,
+        "wallMedianMs": 17.23230599999988,
+        "wallP95Ms": 28.097200000000157,
+        "wallMaxMs": 38.71488499999987,
+        "framesOverBudget": 38,
+        "begin": {
+          "pieces": 2000,
+          "groups": 536,
+          "physicalBodies": 488,
+          "awake": 0,
+          "sleeping": 482,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 18
+        },
+        "end": {
+          "pieces": 2000,
+          "groups": 536,
+          "physicalBodies": 488,
+          "awake": 0,
+          "sleeping": 482,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 18
+        }
+      },
+      "release": {
+        "actionMs": [
+          47.783464000000095,
+          57.12948499999948,
+          56.30400000000009,
+          122.87836299999981,
+          147.78340800000024,
+          64.89906700000029
+        ],
+        "grabMs": [
+          1.9047039999995832,
+          2.9169249999995372,
+          5.071732000000338,
+          0.66441500000019,
+          40.265354999999545,
+          0.4566270000004806
+        ],
+        "sixActionsMs": 557.6782549999998,
+        "inputCpuMs": 503.685
+      },
+      "drop": {
+        "frames": 72,
+        "steps": 288,
+        "cpuMsPerFrame": 337.92102777777774,
+        "wallMedianMs": 389.86572499999966,
+        "wallP95Ms": 585.8223229999994,
+        "wallMaxMs": 607.7002560000001,
+        "framesOverBudget": 72,
+        "begin": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 1524,
+          "sleeping": 476,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 0
+        },
+        "end": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 1423,
+          "sleeping": 577,
+          "contacts": 3963,
+          "constraints": 0,
+          "conveyors": 0
+        }
+      },
+      "rest": {
+        "frames": 72,
+        "steps": 288,
+        "cpuMsPerFrame": 21.380180555555555,
+        "wallMedianMs": 19.167625999998563,
+        "wallP95Ms": 33.97404499999902,
+        "wallMaxMs": 65.05008200000157,
+        "framesOverBudget": 71,
+        "begin": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 0,
+          "sleeping": 2000,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 0
+        },
+        "end": {
+          "pieces": 2000,
+          "groups": 2000,
+          "physicalBodies": 2006,
+          "awake": 0,
+          "sleeping": 2000,
+          "contacts": 0,
+          "constraints": 0,
+          "conveyors": 0
+        }
+      },
+      "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+      "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+    }
+  ],
+  "releaseVerification": {
+    "commit": "967ff2b77e71c246730fe63a70ad1a2fc01522d3",
+    "description": "Una ejecución adicional por frecuencia con los archivos de la versión integrada, después del ajuste del sampler PSX. Las huellas de física y materia coinciden con la referencia. Estas dos ejecuciones quedan fuera de las medianas de tres ensayos.",
+    "runs": [
+      {
+        "meta": {
+          "hz": 60,
+          "samples": 72,
+          "profile": false,
+          "shadows": "off",
+          "node": "v24.22.3",
+          "cpu": "AMD EPYC 9V74 80-Core Processor",
+          "fixture": "4d5622a95687cab680b6bd1c49670ede456db3825919a43c149bf36b764f46bb",
+          "game": "51bf34afda49db032e159fa6bfb8790e8098b854be02a95e0e7b76dce188ae75",
+          "graphics": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "harness": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8",
+          "cannon": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+          "method": "Fixed 60 Hz frame input, production frame, real Cannon, mocked DOM and WebGL1 without ANGLE instancing, clean style. No display wait."
+        },
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "assembled": {
+          "frames": 72,
+          "steps": 72,
+          "cpuMsPerFrame": 7.246333333333333,
+          "wallMedianMs": 5.604241000000002,
+          "wallP95Ms": 13.549715000000106,
+          "wallMaxMs": 32.454461000000265,
+          "framesOverBudget": 3,
+          "begin": {
+            "pieces": 2000,
+            "groups": 536,
+            "physicalBodies": 488,
+            "awake": 0,
+            "sleeping": 482,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 18
+          },
+          "end": {
+            "pieces": 2000,
+            "groups": 536,
+            "physicalBodies": 488,
+            "awake": 0,
+            "sleeping": 482,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 18
+          }
+        },
+        "release": {
+          "actionMs": [
+            17.611117999999806,
+            16.03980700000011,
+            14.35062199999993,
+            11.89208600000029,
+            15.894171999999799,
+            5.957355000000007
+          ],
+          "grabMs": [
+            2.4347609999999804,
+            2.3009930000002896,
+            0.5112779999999475,
+            0.5635959999999614,
+            0.5127800000000207,
+            0.3123429999996006
+          ],
+          "sixActionsMs": 92.32325900000023,
+          "inputCpuMs": 79.617
+        },
+        "drop": {
+          "frames": 72,
+          "steps": 72,
+          "cpuMsPerFrame": 74.13215277777778,
+          "wallMedianMs": 67.48037599999952,
+          "wallP95Ms": 112.4228749999993,
+          "wallMaxMs": 509.42932500000006,
+          "framesOverBudget": 72,
+          "begin": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 1524,
+            "sleeping": 476,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "end": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 1410,
+            "sleeping": 590,
+            "contacts": 4602,
+            "constraints": 0,
+            "conveyors": 0
+          }
+        },
+        "rest": {
+          "frames": 72,
+          "steps": 72,
+          "cpuMsPerFrame": 5.5720833333333335,
+          "wallMedianMs": 4.776122999999643,
+          "wallP95Ms": 9.250868999999511,
+          "wallMaxMs": 12.041096999999354,
+          "framesOverBudget": 0,
+          "begin": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 0,
+            "sleeping": 2000,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "end": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 0,
+            "sleeping": 2000,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          }
+        },
+        "poseHash": "9acf2b5705362ae169e47775324355a9a62783a5e807e2a32f0fd5c9dadf0161",
+        "materialHash": "a400abade45e52967e5d3bbfc1f795e8b8cde4fd1ecd80fd6e030fc7909d7d22"
+      },
+      {
+        "meta": {
+          "hz": 240,
+          "samples": 72,
+          "profile": false,
+          "shadows": "off",
+          "node": "v24.22.3",
+          "cpu": "AMD EPYC 9V74 80-Core Processor",
+          "fixture": "4d5622a95687cab680b6bd1c49670ede456db3825919a43c149bf36b764f46bb",
+          "game": "51bf34afda49db032e159fa6bfb8790e8098b854be02a95e0e7b76dce188ae75",
+          "graphics": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "harness": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8",
+          "cannon": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+          "method": "Fixed 60 Hz frame input, production frame, real Cannon, mocked DOM and WebGL1 without ANGLE instancing, clean style. No display wait."
+        },
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "assembled": {
+          "frames": 72,
+          "steps": 288,
+          "cpuMsPerFrame": 13.836555555555556,
+          "wallMedianMs": 12.223167000000103,
+          "wallP95Ms": 23.758134000000155,
+          "wallMaxMs": 40.57836899999984,
+          "framesOverBudget": 21,
+          "begin": {
+            "pieces": 2000,
+            "groups": 536,
+            "physicalBodies": 488,
+            "awake": 0,
+            "sleeping": 482,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 18
+          },
+          "end": {
+            "pieces": 2000,
+            "groups": 536,
+            "physicalBodies": 488,
+            "awake": 0,
+            "sleeping": 482,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 18
+          }
+        },
+        "release": {
+          "actionMs": [
+            17.430831000000126,
+            16.14190899999994,
+            13.453942999999981,
+            7.409067999999934,
+            14.62044300000025,
+            14.889901000000009
+          ],
+          "grabMs": [
+            2.0277170000003935,
+            2.5214490000003025,
+            3.795579000000089,
+            0.5317780000000312,
+            0.3290580000002592,
+            0.24317100000007486
+          ],
+          "sixActionsMs": 97.18861400000014,
+          "inputCpuMs": 86.273
+        },
+        "drop": {
+          "frames": 72,
+          "steps": 288,
+          "cpuMsPerFrame": 179.962125,
+          "wallMedianMs": 196.93908999999985,
+          "wallP95Ms": 304.90945099999954,
+          "wallMaxMs": 559.6391590000003,
+          "framesOverBudget": 72,
+          "begin": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 1524,
+            "sleeping": 476,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "end": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 1423,
+            "sleeping": 577,
+            "contacts": 3963,
+            "constraints": 0,
+            "conveyors": 0
+          }
+        },
+        "rest": {
+          "frames": 72,
+          "steps": 288,
+          "cpuMsPerFrame": 8.64863888888889,
+          "wallMedianMs": 7.927864999997837,
+          "wallP95Ms": 14.718935000000783,
+          "wallMaxMs": 19.507409999998345,
+          "framesOverBudget": 2,
+          "begin": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 0,
+            "sleeping": 2000,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "end": {
+            "pieces": 2000,
+            "groups": 2000,
+            "physicalBodies": 2006,
+            "awake": 0,
+            "sleeping": 2000,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          }
+        },
+        "poseHash": "f5385bc80cbbb5903ae403a74f70ca18ff0adb3227132459659774b32e43be05",
+        "materialHash": "75c4ebd5aedc05be2d538f6f9336ad5b90d72c92b9c7bf1813928506f4ff292f"
+      }
+    ]
+  }
+}

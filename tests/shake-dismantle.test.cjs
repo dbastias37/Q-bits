@@ -145,3 +145,46 @@ test('a battery pack retains charge, ownership and adaptations after the shake',
  press(game);burst(game);assert.equal(t.groups.length,3);
  assert.equal(JSON.stringify(t.groups.flatMap(g=>t.worldParts(g)).map(p=>({id:p.id,weight:p.weight,battery:p.mood.externalBattery,workshop:p.mood.workshop,energy:p.mood.energy}))),metadata);
 });
+
+test('a shake transfers individual convexes and splits a merged box into independent cube colliders', () => {
+  for (const mixed of [false, true]) {
+    const game = setup({ mixed }), { t, group } = game;
+    const originals = new Map(group.partShapes);
+    press(game); burst(game);
+    const colliders = t.groups.map(fragment => fragment.body.shapes[0]);
+    assert.equal(new Set(colliders).size, 3);
+    for (const fragment of t.groups) {
+      const part = fragment.parts[0], shape = fragment.partShapes.get(part.id);
+      assert.equal(fragment.body.shapes.length, 1);
+      assert.equal(shape, fragment.body.shapes[0]);
+      if (mixed) assert.equal(shape, originals.get(part.id));
+      else assert.notEqual(shape, originals.get(part.id));
+      if (part.shape === 'cube') assert.deepEqual(Array.from(shape.halfExtents.toArray()), [.045, .045, .045]);
+    }
+  }
+});
+
+test('released cubes retain native box geometry and independent collision caches', () => {
+  const game = setup(), { t, sandbox } = game, C = sandbox.CANNON;
+  press(game); burst(game);
+  const [a, b] = t.groups.map(g => g.body.shapes[0]);
+  const reference = new C.Box(new C.Vec3(.045, .045, .045));
+  const hull = box => box.convexPolyhedronRepresentation;
+  assert(a instanceof C.Box);
+  assert(hull(a) instanceof C.ConvexPolyhedron);
+  assert.notEqual(a.id, b.id);
+  assert.notEqual(hull(a).id, hull(b).id);
+  for (const field of ['vertices', 'faces', 'faceNormals', 'uniqueEdges']) {
+    assert.deepEqual(hull(a)[field], hull(reference)[field]);
+    assert.notEqual(hull(a)[field], hull(b)[field]);
+    assert(hull(a)[field].every((v, i) => v !== hull(b)[field][i]));
+  }
+  const origin = new C.Vec3(2, 1, -2), rotation = t.Q();
+  hull(a).computeWorldVertices(origin, rotation);
+  hull(a).computeWorldFaceNormals(rotation);
+  assert.equal(hull(b).worldVertices.length, 0);
+  assert.equal(hull(b).worldFaceNormals.length, 0);
+  a.halfExtents.set(.09, .045, .045);
+  a.updateConvexPolyhedronRepresentation();
+  assert.deepEqual(hull(a).vertices, hull(new C.Box(a.halfExtents.clone())).vertices);
+});

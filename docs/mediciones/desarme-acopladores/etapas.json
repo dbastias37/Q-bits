@@ -1,0 +1,364 @@
+{
+  "comandoPorFrecuencia": "taskset -c 3 node tests/benchmark-staged-assembler.cjs --hz=60  # repetir con --hz=240",
+  "repeticionesPorFrecuencia": 1,
+  "datos": [
+    {
+      "hz": 60,
+      "method": "Full game frame, fixed 60 Hz timestamps, real Cannon, Node DOM/WebGL stubs, shadows off. Not display FPS. CPU and wall percentiles cover frame() only. Completion wall clock also includes observer checks.",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "sources": {
+        "assets/js/game.js": "3909098964b8362f32013bc12397192d5090b8fddc358b62d210b39d59b3cf02",
+        "assets/js/cannon.min.js": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+        "assets/js/graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+        "tests/assembler-stress-fixture.cjs": "4d5622a95687cab680b6bd1c49670ede456db3825919a43c149bf36b764f46bb",
+        "tests/game-harness.cjs": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8"
+      },
+      "setup": {
+        "stations": 6,
+        "stationPieces": 1524,
+        "floorCubes": 476
+      },
+      "actions": [
+        14.971173999999792,
+        4.161581999999726,
+        2.381962999999814,
+        2.9958839999999327,
+        1.9672770000001947,
+        1.8493029999999635
+      ],
+      "sixActionsMs": 42.443768999999975,
+      "initial": {
+        "pieces": 2000,
+        "groups": 476,
+        "physicalBodies": 482,
+        "awake": 0,
+        "sleeping": 476,
+        "contacts": 0,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "final": {
+        "pieces": 2000,
+        "groups": 2000,
+        "physicalBodies": 2006,
+        "awake": 19,
+        "sleeping": 1981,
+        "contacts": 64,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "frames": 2122,
+      "steps": 2122,
+      "simulatedSeconds": 35.36666666666667,
+      "elapsedMs": 19756.925166,
+      "cpuMsPerFrame": 9.159540999057493,
+      "wallP50Ms": 7.682004000000234,
+      "wallP95Ms": 16.81803199999922,
+      "wallP99Ms": 32.40169099999912,
+      "wallMaxMs": 298.273376000001,
+      "framesOverBudget": 110,
+      "firstLanding": 19,
+      "maxAdded": 4,
+      "maxFlights": 16,
+      "maxAwake": 41,
+      "maxContacts": 123,
+      "inventoryHash": "44d55680074e3f4a3ddfdd7044946f3b67c6ca81efd6ad14f36a68c4303741f0",
+      "checkpoints": [
+        {
+          "frame": 600,
+          "pending": 1040,
+          "awake": 19,
+          "flights": 16
+        },
+        {
+          "frame": 1200,
+          "pending": 606,
+          "awake": 22,
+          "flights": 14
+        },
+        {
+          "frame": 1800,
+          "pending": 205,
+          "awake": 25,
+          "flights": 16
+        },
+        {
+          "frame": 2122,
+          "pending": 0,
+          "awake": 19,
+          "flights": 0
+        }
+      ]
+    },
+    {
+      "hz": 240,
+      "method": "Full game frame, fixed 60 Hz timestamps, real Cannon, Node DOM/WebGL stubs, shadows off. Not display FPS. CPU and wall percentiles cover frame() only. Completion wall clock also includes observer checks.",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "sources": {
+        "assets/js/game.js": "3909098964b8362f32013bc12397192d5090b8fddc358b62d210b39d59b3cf02",
+        "assets/js/cannon.min.js": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+        "assets/js/graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+        "tests/assembler-stress-fixture.cjs": "4d5622a95687cab680b6bd1c49670ede456db3825919a43c149bf36b764f46bb",
+        "tests/game-harness.cjs": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8"
+      },
+      "setup": {
+        "stations": 6,
+        "stationPieces": 1524,
+        "floorCubes": 476
+      },
+      "actions": [
+        8.476251000000047,
+        4.936721000000034,
+        5.2872919999999795,
+        3.188698999999815,
+        3.2289080000000467,
+        2.784819999999854
+      ],
+      "sixActionsMs": 45.49112600000035,
+      "initial": {
+        "pieces": 2000,
+        "groups": 476,
+        "physicalBodies": 482,
+        "awake": 0,
+        "sleeping": 476,
+        "contacts": 0,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "final": {
+        "pieces": 2000,
+        "groups": 2000,
+        "physicalBodies": 2006,
+        "awake": 20,
+        "sleeping": 1980,
+        "contacts": 65,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "frames": 2154,
+      "steps": 8616,
+      "simulatedSeconds": 35.9,
+      "elapsedMs": 27727.239626000002,
+      "cpuMsPerFrame": 12.698253017641598,
+      "wallP50Ms": 11.245797999999922,
+      "wallP95Ms": 21.758427000000665,
+      "wallP99Ms": 40.8646860000008,
+      "wallMaxMs": 253.67455699999846,
+      "framesOverBudget": 460,
+      "firstLanding": 19,
+      "maxAdded": 4,
+      "maxFlights": 16,
+      "maxAwake": 36,
+      "maxContacts": 99,
+      "inventoryHash": "44d55680074e3f4a3ddfdd7044946f3b67c6ca81efd6ad14f36a68c4303741f0",
+      "checkpoints": [
+        {
+          "frame": 600,
+          "pending": 1041,
+          "awake": 17,
+          "flights": 15
+        },
+        {
+          "frame": 1200,
+          "pending": 585,
+          "awake": 21,
+          "flights": 15
+        },
+        {
+          "frame": 1800,
+          "pending": 185,
+          "awake": 24,
+          "flights": 14
+        },
+        {
+          "frame": 2154,
+          "pending": 0,
+          "awake": 20,
+          "flights": 0
+        }
+      ]
+    }
+  ],
+  "antesDeCacheDibujo": [
+    {
+      "hz": 60,
+      "method": "Full game frame, fixed 60 Hz timestamps, real Cannon, Node DOM/WebGL stubs, shadows off. Not display FPS. CPU and wall percentiles cover frame() only. Completion wall clock also includes observer checks.",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "sources": {
+        "assets/js/game.js": "ca437c0be1163791e34c238ffdd870faf07fa22917208b77d901539583ae69ee",
+        "assets/js/cannon.min.js": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+        "assets/js/graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+        "tests/assembler-stress-fixture.cjs": "ff2df9a90a3c7b76343e454d5a6f6480d5e5eb887218630caf462fad75da4e2e",
+        "tests/game-harness.cjs": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8"
+      },
+      "setup": {
+        "stations": 6,
+        "stationPieces": 1524,
+        "floorCubes": 476
+      },
+      "actions": [
+        7.907326999999896,
+        4.006782999999814,
+        4.617377000000033,
+        3.1148590000002514,
+        2.048428000000058,
+        1.836533000000145
+      ],
+      "sixActionsMs": 44.31229499999972,
+      "initial": {
+        "pieces": 2000,
+        "groups": 476,
+        "physicalBodies": 482,
+        "awake": 0,
+        "sleeping": 476,
+        "contacts": 0,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "final": {
+        "pieces": 2000,
+        "groups": 2000,
+        "physicalBodies": 2006,
+        "awake": 24,
+        "sleeping": 1976,
+        "contacts": 87,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "frames": 2011,
+      "steps": 2011,
+      "simulatedSeconds": 33.516666666666666,
+      "elapsedMs": 20222.086174,
+      "cpuMsPerFrame": 9.908662854301342,
+      "wallP50Ms": 8.910076000000117,
+      "wallP95Ms": 16.97702500000014,
+      "wallP99Ms": 26.795602000000144,
+      "wallMaxMs": 217.8380270000016,
+      "framesOverBudget": 108,
+      "firstLanding": 19,
+      "maxAdded": 4,
+      "maxFlights": 16,
+      "maxAwake": 37,
+      "maxContacts": 121,
+      "inventoryHash": "44d55680074e3f4a3ddfdd7044946f3b67c6ca81efd6ad14f36a68c4303741f0",
+      "checkpoints": [
+        {
+          "frame": 600,
+          "pending": 1040,
+          "awake": 19,
+          "flights": 14
+        },
+        {
+          "frame": 1200,
+          "pending": 570,
+          "awake": 29,
+          "flights": 15
+        },
+        {
+          "frame": 1800,
+          "pending": 145,
+          "awake": 21,
+          "flights": 16
+        },
+        {
+          "frame": 2011,
+          "pending": 0,
+          "awake": 24,
+          "flights": 0
+        }
+      ]
+    },
+    {
+      "hz": 240,
+      "method": "Full game frame, fixed 60 Hz timestamps, real Cannon, Node DOM/WebGL stubs, shadows off. Not display FPS. CPU and wall percentiles cover frame() only. Completion wall clock also includes observer checks.",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "sources": {
+        "assets/js/game.js": "ca437c0be1163791e34c238ffdd870faf07fa22917208b77d901539583ae69ee",
+        "assets/js/cannon.min.js": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+        "assets/js/graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+        "tests/assembler-stress-fixture.cjs": "ff2df9a90a3c7b76343e454d5a6f6480d5e5eb887218630caf462fad75da4e2e",
+        "tests/game-harness.cjs": "1b75f4db62643ead518d91edd63717734c93c6dd67afe9305a8a98f7d00083d8"
+      },
+      "setup": {
+        "stations": 6,
+        "stationPieces": 1524,
+        "floorCubes": 476
+      },
+      "actions": [
+        8.155542999999852,
+        5.294831000000158,
+        3.0013010000002396,
+        2.3000710000001163,
+        1.9590249999996558,
+        2.039393999999902
+      ],
+      "sixActionsMs": 36.43091400000003,
+      "initial": {
+        "pieces": 2000,
+        "groups": 476,
+        "physicalBodies": 482,
+        "awake": 0,
+        "sleeping": 476,
+        "contacts": 0,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "final": {
+        "pieces": 2000,
+        "groups": 2000,
+        "physicalBodies": 2006,
+        "awake": 25,
+        "sleeping": 1975,
+        "contacts": 83,
+        "constraints": 0,
+        "conveyors": 0
+      },
+      "frames": 2081,
+      "steps": 8324,
+      "simulatedSeconds": 34.68333333333333,
+      "elapsedMs": 31132.505603,
+      "cpuMsPerFrame": 14.570225852955309,
+      "wallP50Ms": 13.305599999999686,
+      "wallP95Ms": 25.000032999999803,
+      "wallP99Ms": 50.93714700000055,
+      "wallMaxMs": 216.6146770000014,
+      "framesOverBudget": 693,
+      "firstLanding": 19,
+      "maxAdded": 4,
+      "maxFlights": 16,
+      "maxAwake": 41,
+      "maxContacts": 113,
+      "inventoryHash": "44d55680074e3f4a3ddfdd7044946f3b67c6ca81efd6ad14f36a68c4303741f0",
+      "checkpoints": [
+        {
+          "frame": 600,
+          "pending": 1040,
+          "awake": 16,
+          "flights": 16
+        },
+        {
+          "frame": 1200,
+          "pending": 597,
+          "awake": 19,
+          "flights": 7
+        },
+        {
+          "frame": 1800,
+          "pending": 179,
+          "awake": 14,
+          "flights": 4
+        },
+        {
+          "frame": 2081,
+          "pending": 0,
+          "awake": 25,
+          "flights": 0
+        }
+      ]
+    }
+  ]
+}

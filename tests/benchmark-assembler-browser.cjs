@@ -1,0 +1,159 @@
+// Real Chromium and native Q-bits/WebGL. No instrumentation is shipped with the game.
+// QBITS_CHROMIUM=/path/to/chrome node tests/benchmark-assembler-browser.cjs --root=../reference --output=ref.json
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const {chromium} = require(process.env.QBITS_PLAYWRIGHT || 'playwright');
+const fixture = require('./assembler-stress-fixture.cjs');
+const options = Object.fromEntries(process.argv.slice(2).map(s => s.slice(2).split('=')));
+const root = path.resolve(options.root || path.join(__dirname, '..'));
+const gameFile = path.join(root, 'assets/js/game.js');
+const game = fs.readFileSync(gameFile, 'utf8');
+const runtime = Object.fromEntries(['cannon.min.js','graphics.js'].map(name =>
+  [path.join(root,'assets/js',name),fs.readFileSync(path.join(root,'assets/js',name))]));
+const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+const harness = fs.readFileSync(path.join(__dirname, 'game-harness.cjs'), 'utf8');
+const hook = harness.match(/const hook = `([\s\S]*?)`;\n  scripts/)[1];
+const hooks = `
+${hook}
+window.stress = (${fixture.toString()})(__testGame, document, (type, fields) => {
+  const EventType = type === 'mousemove' ? MouseEvent : KeyboardEvent;
+  const event = new EventType(type, {bubbles:true, cancelable:true, ...fields});
+  if(fields.timeStamp !== undefined) Object.defineProperty(event,'timeStamp',{value:fields.timeStamp});
+  document.dispatchEvent(event);
+});
+const originalPrepare = QBitsGame.prepare;
+QBitsGame.prepare = async (...args) => {await originalPrepare(...args); running=false; window.stressReady=true;};
+let sample = null;
+const originalFrame = frame, originalRender = renderScene;
+renderScene = function(...args) {
+  if (!sample) return originalRender(...args);
+  const start = performance.now();
+  try { return originalRender(...args); }
+  finally {sample.draws++; sample.renderMs += performance.now()-start;}
+};
+frame = function(timestamp) {
+  if (!sample) return originalFrame(timestamp);
+  const s=sample, begin=performance.now();
+  s.draws=0; s.renderMs=0;
+  originalFrame(timestamp);
+  s.work.push(performance.now()-begin);
+  s.render.push(s.renderMs);
+  s.drawCount+=s.draws;
+  if (s.last !== null) s.intervals.push(timestamp-s.last);
+  s.last=timestamp;
+  if (s.work.length===s.count) {
+    running=false; sample=null;
+    s.resolve({work:s.work, render:s.render, intervals:s.intervals, draws:s.drawCount,
+      tick:__testGame.getTickState(), activity:stress.activity()});
+  }
+};
+window.measureFrames = count => {
+  if(sample) throw Error('Overlapping samples');
+  running=true;
+  resetSimulationClock(null);
+  return new Promise(resolve=>{
+    sample={count,resolve,work:[],render:[],intervals:[],drawCount:0,last:null};
+    requestAnimationFrame(frame);
+  });
+};
+`;
+const extensions = {'.html':'text/html', '.js':'text/javascript', '.json':'application/json',
+  '.css':'text/css', '.woff2':'font/woff2', '.mp3':'audio/mpeg', '.png':'image/png', '.svg':'image/svg+xml'};
+function quantiles(samples) {
+  const sorted = samples.slice().sort((a,b)=>a-b);
+  const at = p => sorted[Math.max(0,Math.ceil(p*sorted.length)-1)];
+  return {count:samples.length, mean:samples.reduce((a,b)=>a+b,0)/samples.length,
+    p50:at(.5),p95:at(.95),max:at(1)};
+}
+async function run() {
+  const browser = await chromium.launch({executablePath:process.env.QBITS_CHROMIUM || '/usr/bin/chromium',
+    args:process.env.QBITS_SOFTWARE_GL==='1'?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:[]});
+  try {
+    const width=Number(options.width || 960), height=Number(options.height || 540);
+    const page = await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+    const errors = [];
+    page.on('pageerror', e=>{errors.push(String(e)); console.error(e);});
+    await page.route('http://qbits.test/**', async route=>{
+      const name = decodeURIComponent(new URL(route.request().url()).pathname.slice(1)) || 'index.html';
+      const file = path.resolve(root,name);
+      if (!file.startsWith(root+path.sep) || !fs.existsSync(file)) return route.fulfill({status:404,body:''});
+      if(file===gameFile) {
+        const at=game.lastIndexOf('})();');
+        return route.fulfill({contentType:'text/javascript',body:game.slice(0,at)+hooks+game.slice(at)});
+      }
+      if (runtime[file]) return route.fulfill({body:runtime[file],contentType:'text/javascript'});
+      return route.fulfill({path:file,contentType:extensions[path.extname(file)]||'application/octet-stream'});
+    });
+    await page.addInitScript(()=>{let seed=731; Math.random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);});
+    await page.goto('http://qbits.test/',{waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>window.stressReady,null,{timeout:45000}).catch(e=>{throw Error(e.message+' '+errors.join('\n'));});
+    // Drain the boot RAF before starting an isolated production loop.
+    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+    const hz=Number(options.hz||240);
+    const mode=options.mode||'instant';
+    if (!['instant','staged'].includes(mode)) throw Error('Invalid release mode');
+    const data=await page.evaluate(({hz,mode})=>{
+      const t=__testGame;
+      document.body.dataset.booting='false';
+      for(const id of ['boot-screen','main-screen','wake-screen','panel','story-dialogue']) document.getElementById(id).hidden=true;
+      t.applyPreferences({physicsHz:hz,disassemblyMode:mode,shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
+        music:false,guideVoice:false,footsteps:false,joinSounds:false});
+      const setup=stress.setup();
+      const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
+      const debug=gl.getExtension('WEBGL_debug_renderer_info');
+      return {setup,renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
+        webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
+    },{hz,mode});
+    await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
+    await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
+    await page.keyboard.press('F2'); await page.keyboard.press('F3');
+    await page.waitForFunction(()=>!document.getElementById('matter-monitor').hidden && !document.getElementById('process-monitor').hidden);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable',{timeDomain:'threadTicks'});
+    const ticks = async()=>(await cdp.send('Performance.getMetrics')).metrics.find(m=>m.name==='ThreadTime').value;
+    async function phase(name, count) {
+      const before=await ticks();
+      const start=await page.evaluate(()=>__testGame.getTickState());
+      const result=await page.evaluate(n=>Promise.race([measureFrames(n), new Promise((_,reject)=>setTimeout(()=>reject(Error('No complete RAF sample')),180000))]),count);
+      const after=await ticks();
+      // The previous loop scheduled one final RAF, which must drain before a new one starts.
+      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
+      if(!result.draws || result.tick.physics===start.physics || result.activity.pieces!==2000) throw Error('Incomplete '+name);
+      const intervals=quantiles(result.intervals);
+      const row={name,mainThreadMsPerFrame:(after-before)*1000/count,frameWorkMs:quantiles(result.work),
+        renderSubmitMs:quantiles(result.render),rafIntervalMs:intervals, rafHz:1000/intervals.mean,
+        draws:result.draws, physicsSteps:result.tick.physics-start.physics,
+        droppedSimulationSeconds:result.tick.droppedSeconds-start.droppedSeconds,
+        intervalsOver25Ms:result.intervals.filter(n=>n>25).length,activity:result.activity};
+      console.error(name, JSON.stringify(row)); return row;
+    }
+    const count=Number(options.frames||24);
+    if (!Number.isInteger(count) || count<3 || !(hz===60||hz===120||hz===240) || data.physicsHz!==hz) throw Error('Invalid measurement configuration');
+    await phase('warmup',4);
+    const armed=await phase('armed',count);
+    const action=await page.evaluate(mode=>{__testGame.setRunning(true);return stress.release(mode);},mode);
+    console.error('release', JSON.stringify(action));
+    const stages={};
+    if (mode==='staged') {
+      const progress=()=>page.evaluate(()=>({pending:__testGame.pendingDisassemblyCount(),
+        queues:__testGame.disassemblyJobs.length,inFlight:__testGame.disassemblyJobs.reduce((n,j)=>n+j.active.length,0),
+        ...stress.activity()}));
+      const initial=await progress(), delivered=await phase('staged',count), end=await progress();
+      if(end.pending>=initial.pending) throw Error('No staged piece landed during this window');
+      stages.staged={...delivered,initial,end,landed:initial.pending-end.pending};
+    } else {
+      stages.falling=await phase('falling',count);
+      await page.evaluate(()=>stress.placeAtRest());
+      await phase('idle-warmup',4);
+      stages.idle=await phase('idle',count);
+    }
+    if(errors.length) throw Error(errors.join('\n'));
+    const report={browser:browser.version(),gameSha256:hash(game),
+      runtimeSha256:Object.fromEntries(Object.entries(runtime).map(([file,bytes])=>[path.basename(file),hash(bytes)])),
+      viewport:[width,height],mode,phaseFrames:count,...data,action,armed,...stages};
+    const json=JSON.stringify(report,null,2)+'\n';
+    if(options.output) fs.writeFileSync(options.output,json); else process.stdout.write(json);
+  } finally {await browser.close();}
+}
+run().catch(err=>{console.error(err);process.exitCode=1;});

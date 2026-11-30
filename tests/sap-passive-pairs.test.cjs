@@ -207,3 +207,23 @@ test('welding and separating sleeping pieces preserve full states, matter and cu
  for(const g of games)g.t.rotorPart(g.ids[1]).g.body.wakeUp();
  stepGames(games,15,'one separated piece wakes');for(const g of games)membership(g);
 });
+
+test('dense AABB sweep retains native ordered pairs on each axis with rotated compounds, plane, masks and dirty poses',()=>{
+ const env=raw(),{C,bp,world}=env,r=random(267);bp.useBoundingBoxes=true;
+ for(let i=0;i<192;i++){
+  const b=add(env,{p:[r()*3,r()*1.5,r()*2],half:[.03+r()*.3,.04+r()*.2,.05+r()*.4],
+   radius:i%4===0?.14:null,offset:[r()*.4-.2,i%2*.2,r()*.3],turn:[r(),r(),r()],
+   sleep:i%7===0?C.Body.SLEEPING:C.Body.AWAKE,group:1<<(i%4),mask:i%9===0?0:i%5===0?6:15});
+  if(i%6===0)b.addShape(new C.Box(new C.Vec3(.1,.1,.6)),new C.Vec3(-.7,0,.15));
+ }
+ const plane=new C.Body({mass:0});plane.addShape(new C.Plane());world.addBody(plane);
+ const left=add(env,{p:[8,.5,0],half:[.5,.5,.5],sleep:C.Body.AWAKE});
+ const right=add(env,{p:[9,.5,0],half:[.5,.5,.5],sleep:C.Body.AWAKE});
+ for(const axis of [0,1,2]){
+  bp.axisIndex=axis;bp.dirty=true;
+  const result=compare(env,'dense dirty sort');
+  assert(result.pairs.some(pair=>pair.includes(left.id)&&pair.includes(right.id)),'touching faces still pair');
+  compare(env,'dense warm sweep');
+  right.position.y+=.2;right.aabbNeedsUpdate=true;compare(env,'dirty AABB on clean query');
+ }
+});

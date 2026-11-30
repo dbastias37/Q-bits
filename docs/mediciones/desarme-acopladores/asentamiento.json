@@ -1,0 +1,318 @@
+{
+  "base": {
+    "setup": {
+      "stations": 6,
+      "stationPieces": 1524,
+      "floorCubes": 476
+    },
+    "method": "Node/Cannon, 60 Hz physics, 60 fixed frame inputs/s, DOM/GL stubs, VSync not measured",
+    "gameSha256": "69cb737fe222e604f1ca8e739bbc9de2a3efbfadc38038495cf660e0fee63659",
+    "cannonSha256": "0e63a043c15379cdbf940ab364c239363fc4e2803013a4c98ee3788fd3aa27ab",
+    "first30WithinBudget": null,
+    "allSleepingAtSample": null,
+    "intervals": [
+      {
+        "simulatedSeconds": 0.5,
+        "awake": 1524,
+        "sleeping": 476,
+        "contacts": 5661,
+        "cpuMsPerFrame": 128.7087,
+        "p95WallMs": 306.27808900000036,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 1,
+        "awake": 1414,
+        "sleeping": 586,
+        "contacts": 4380,
+        "cpuMsPerFrame": 149.5547,
+        "p95WallMs": 221.1537500000013,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 1.5,
+        "awake": 1372,
+        "sleeping": 628,
+        "contacts": 4728,
+        "cpuMsPerFrame": 156.4885,
+        "p95WallMs": 290.578336999999,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 2,
+        "awake": 1280,
+        "sleeping": 720,
+        "contacts": 4430,
+        "cpuMsPerFrame": 141.83666666666667,
+        "p95WallMs": 222.49310200000036,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 2.5,
+        "awake": 1230,
+        "sleeping": 770,
+        "contacts": 4488,
+        "cpuMsPerFrame": 137.87253333333334,
+        "p95WallMs": 215.46832700000232,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 3,
+        "awake": 1189,
+        "sleeping": 811,
+        "contacts": 4534,
+        "cpuMsPerFrame": 142.68756666666667,
+        "p95WallMs": 266.99364400000195,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 3.5,
+        "awake": 1137,
+        "sleeping": 863,
+        "contacts": 4274,
+        "cpuMsPerFrame": 124.31976666666667,
+        "p95WallMs": 234.55920100000003,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 4,
+        "awake": 1133,
+        "sleeping": 867,
+        "contacts": 4258,
+        "cpuMsPerFrame": 128.24656666666667,
+        "p95WallMs": 246.20427499999641,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 4.5,
+        "awake": 1101,
+        "sleeping": 899,
+        "contacts": 4235,
+        "cpuMsPerFrame": 129.45823333333334,
+        "p95WallMs": 243.07032700000127,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 5,
+        "awake": 1115,
+        "sleeping": 885,
+        "contacts": 4260,
+        "cpuMsPerFrame": 149.4896,
+        "p95WallMs": 250.3711340000009,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 5.5,
+        "awake": 1095,
+        "sleeping": 905,
+        "contacts": 4404,
+        "cpuMsPerFrame": 131.28843333333333,
+        "p95WallMs": 207.58934800000134,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 6,
+        "awake": 1102,
+        "sleeping": 898,
+        "contacts": 4281,
+        "cpuMsPerFrame": 138.06756666666666,
+        "p95WallMs": 272.61750100000063,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 6.5,
+        "awake": 1075,
+        "sleeping": 925,
+        "contacts": 4218,
+        "cpuMsPerFrame": 138.86576666666667,
+        "p95WallMs": 355.44404100000247,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 7,
+        "awake": 1086,
+        "sleeping": 914,
+        "contacts": 4278,
+        "cpuMsPerFrame": 114.93806666666667,
+        "p95WallMs": 121.84624699999404,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 7.5,
+        "awake": 1094,
+        "sleeping": 906,
+        "contacts": 4286,
+        "cpuMsPerFrame": 128.75996666666666,
+        "p95WallMs": 260.0250489999962,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 8,
+        "awake": 1089,
+        "sleeping": 911,
+        "contacts": 4373,
+        "cpuMsPerFrame": 120.57943333333333,
+        "p95WallMs": 176.8075489999901,
+        "overBudget": 30
+      }
+    ]
+  },
+  "candidato": {
+    "setup": {
+      "stations": 6,
+      "stationPieces": 1524,
+      "floorCubes": 476
+    },
+    "method": "Node/Cannon, 60 Hz physics, 60 fixed frame inputs/s, DOM/GL stubs, VSync not measured",
+    "gameSha256": "3909098964b8362f32013bc12397192d5090b8fddc358b62d210b39d59b3cf02",
+    "cannonSha256": "94e9b33767b1aaa6f2684b40f2534fb0bb29c785e55aed435f6ac749c53649cb",
+    "first30WithinBudget": null,
+    "allSleepingAtSample": null,
+    "intervals": [
+      {
+        "simulatedSeconds": 0.5,
+        "awake": 1524,
+        "sleeping": 476,
+        "contacts": 5661,
+        "cpuMsPerFrame": 98.88356666666667,
+        "p95WallMs": 138.82629199999974,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 1,
+        "awake": 1414,
+        "sleeping": 586,
+        "contacts": 4380,
+        "cpuMsPerFrame": 80.091,
+        "p95WallMs": 99.88647300000048,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 1.5,
+        "awake": 1372,
+        "sleeping": 628,
+        "contacts": 4728,
+        "cpuMsPerFrame": 76.12063333333333,
+        "p95WallMs": 119.19941400000062,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 2,
+        "awake": 1280,
+        "sleeping": 720,
+        "contacts": 4430,
+        "cpuMsPerFrame": 77.59683333333334,
+        "p95WallMs": 134.0918099999999,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 2.5,
+        "awake": 1230,
+        "sleeping": 770,
+        "contacts": 4488,
+        "cpuMsPerFrame": 76.90566666666666,
+        "p95WallMs": 128.1533249999993,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 3,
+        "awake": 1189,
+        "sleeping": 811,
+        "contacts": 4534,
+        "cpuMsPerFrame": 65.38806666666666,
+        "p95WallMs": 74.6901620000026,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 3.5,
+        "awake": 1137,
+        "sleeping": 863,
+        "contacts": 4274,
+        "cpuMsPerFrame": 71.71333333333334,
+        "p95WallMs": 92.04132099999697,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 4,
+        "awake": 1133,
+        "sleeping": 867,
+        "contacts": 4258,
+        "cpuMsPerFrame": 67.04423333333334,
+        "p95WallMs": 100.93619300000137,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 4.5,
+        "awake": 1101,
+        "sleeping": 899,
+        "contacts": 4235,
+        "cpuMsPerFrame": 64.06696666666667,
+        "p95WallMs": 78.20178899999883,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 5,
+        "awake": 1115,
+        "sleeping": 885,
+        "contacts": 4260,
+        "cpuMsPerFrame": 65.45203333333333,
+        "p95WallMs": 87.30128599999807,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 5.5,
+        "awake": 1095,
+        "sleeping": 905,
+        "contacts": 4404,
+        "cpuMsPerFrame": 63.21973333333333,
+        "p95WallMs": 71.83111199999985,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 6,
+        "awake": 1102,
+        "sleeping": 898,
+        "contacts": 4281,
+        "cpuMsPerFrame": 64.84166666666667,
+        "p95WallMs": 80.61194299999988,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 6.5,
+        "awake": 1075,
+        "sleeping": 925,
+        "contacts": 4218,
+        "cpuMsPerFrame": 63.52076666666667,
+        "p95WallMs": 69.91703400000188,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 7,
+        "awake": 1086,
+        "sleeping": 914,
+        "contacts": 4278,
+        "cpuMsPerFrame": 72.7928,
+        "p95WallMs": 112.3524980000002,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 7.5,
+        "awake": 1094,
+        "sleeping": 906,
+        "contacts": 4286,
+        "cpuMsPerFrame": 68.76206666666667,
+        "p95WallMs": 93.49245100000553,
+        "overBudget": 30
+      },
+      {
+        "simulatedSeconds": 8,
+        "awake": 1089,
+        "sleeping": 911,
+        "contacts": 4373,
+        "cpuMsPerFrame": 71.35153333333334,
+        "p95WallMs": 82.39290500000061,
+        "overBudget": 30
+      }
+    ]
+  }
+}
