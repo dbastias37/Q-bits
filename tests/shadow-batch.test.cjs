@@ -15,3 +15,18 @@ test('one shadow submission draws all 1,000 original footprints for each enabled
   assert.equal(counts.soft.triangles-counts.off.triangles,2000);
   assert(counts.sharp.triangles-counts.off.triangles>=2000);
 });
+
+test('a sleeping polygon shadow follows teleports and rotations just like a moving piece',()=>{
+ const {t}=createGame({graphics:false});t.clearNarrativeScene();t.story.scene='lab';
+ const g=t.addQubit([-.2,.35,.15],1,'pyramid');g.body.sleep();t.getVisuals().shadows='sharp';
+ t.drawQubits();const first=g.restingShadow;
+ assert(first.vertices.length);
+ t.drawQubits();assert.equal(g.restingShadow,first);
+ g.body.position.x+=.4;g.body.quaternion.setFromEuler(.25,.5,-.4);
+ t.drawQubits();const moved=g.restingShadow;
+ assert.notDeepEqual(moved.vertices,first.vertices);
+ const pose=t.poses(g)[0],q=t.Q();q.copy(g.body.quaternion);
+ const twin=t.makeGroup([{id:t.allocateUnitId(),weight:1,shape:'pyramid',p:pose.p,q:pose.q}],q);
+ twin.body.sleep();t.drawQubits();
+ assert.deepEqual(moved.vertices,twin.restingShadow.vertices);
+});

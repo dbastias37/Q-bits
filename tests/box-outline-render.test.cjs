@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const createGame=require('./game-harness.cjs');
 
-function fixture(){
+function fixture(instancing){
  let next=0,bound=null;const draws=[],uploads=[],buffers=new Map(),uniforms=new Map(),live=new Set();
  const gl=new Proxy({
   getShaderParameter:()=>true,getProgramParameter:()=>true,isContextLost:()=>false,getParameter:()=>8192,getExtension:()=>null,getError:()=>0,checkFramebufferStatus:()=>0,
@@ -14,6 +14,19 @@ function fixture(){
   uniform3f:(name,...value)=>uniforms.set(name,value),uniform4f:(name,...value)=>uniforms.set(name,value),
   drawArrays:(mode,first,count)=>draws.push({buffer:bound,first,count,uniforms:Object.fromEntries(uniforms)}),
  },{get:(object,key)=>key in object?object[key]:/^[A-Z_]+$/.test(key)?0:()=>{}});
+ if(instancing){
+  const divisors=new Map();
+  const draw=(mode,first,count,instances)=>{
+   assert.equal(uniforms.get('uUseInstances')[0],1);
+   assert.equal([...divisors.values()].filter(v=>v===1).length,3);
+   const transforms=buffers.get(bound);assert.equal(transforms.length,instances*10);
+   draws.push({first,count,instances,transforms,uniforms:Object.fromEntries(uniforms)});
+  };
+  const divisor=(index,value)=>divisors.set(index,value);
+  gl.uniform1i=(name,...value)=>uniforms.set(name,value);
+  if(instancing==='native'){gl.drawArraysInstanced=draw;gl.vertexAttribDivisor=divisor;}
+  else gl.getExtension=name=>name==='ANGLE_instanced_arrays'?{drawArraysInstancedANGLE:draw,vertexAttribDivisorANGLE:divisor}:null;
+ }
  const game=createGame({gl,graphics:false}),{t}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle'});
  Object.assign(t.getVisuals(),{markers:false,style:'cel',outlineWidth:3,outlineColor:'#30b5c4'});t.canvas.width=1280;t.canvas.height=720;
  t.setLook({camera:[.4,.5,1],yaw:0,pitch:-.2});uploads.length=0;draws.length=0;
@@ -89,4 +102,35 @@ test('shared box outlines retain sphere culling and current CSS stroke height',(
  const {t,draws}=fixture();t.setLook({camera:[0,.3,1],yaw:0,pitch:0});t.beginVisibilityFrame();
  t.drawOutline(t.V(100,.3,0),t.Q(),t.V(.09,.09,.09));assert.equal(draws.length,0);
  t.canvas.clientHeight=1080;t.drawOutline(t.V(0,.3,0),t.Q(),t.V(.09,.09,.09));assert.equal(draws.length,1);assert.equal(draws[0].uniforms.uOutlineStroke[1],1080);
+});
+
+test('ordered opaque and outline instances submit the original per-piece GPU poses and selection',()=>{
+ function render(api){
+  const {t,draws}=fixture(api);
+  Object.assign(t.getVisuals(),{shadows:'off',culling:false});
+  for(let i=0;i<64;i++){
+   const q=t.Q();q.setFromEuler(i*.015,i*.029,i*.01);
+   const g=t.makeGroup([{id:i+1,weight:1,shape:i===43?'coupler':'cube',q,p:t.V(i*.11,.06,-.5)}],q);
+   if(i%7===0)g.parts[0].mood.blend=[0,1,0];
+   if(i===31){t.setSelected({g,part:g.parts[0]});t.setMultiSelection([g]);}
+  }
+  t.beginVisibilityFrame();t.drawQubits();
+  const surfaces=[];
+  for(const call of draws){
+   const u=call.uniforms,kind=u.uKind?.[0];
+   if(![1,5,18,19].includes(kind))continue;
+   const style=kind===1?[]:u.uTint,pack=(pose)=>surfaces.push([kind,call.first,call.count,...style,...pose.map(Math.fround)]);
+   if(call.instances){for(let i=0;i<call.instances;i++)pack(call.transforms.slice(10*i,10*i+10));}
+   else{
+    assert.notEqual(u.uUseInstances?.[0],1,'subsequent non-instanced geometry uses uniform pose');
+    pack([...u.uCenter,...u.uQuaternion,...u.uDimensions]);
+   }
+  }
+  return {surfaces,submissions:draws.length};
+ }
+ const scalar=render();
+ for(const api of ['native','angle']){
+  const batched=render(api);assert.deepEqual(batched.surfaces,scalar.surfaces);
+  assert(batched.submissions*4<scalar.submissions);
+ }
 });

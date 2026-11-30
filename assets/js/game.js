@@ -131,6 +131,10 @@ const vertexSource = `
   attribute vec3 aPiecePosition;
   attribute vec3 aPieceNormal;
   attribute float aPartMark;
+  attribute vec3 aInstanceCenter;
+  attribute vec4 aInstanceQuaternion;
+  attribute vec3 aInstanceDimensions;
+  uniform bool uUseInstances;
   varying float vPartMark;
   uniform float uJitter;
   uniform vec2 uResolution;
@@ -150,13 +154,16 @@ const vertexSource = `
   varying vec3 vLocalNormal;
   varying vec3 vPosition;
   varying vec3 vNormal;
-  vec3 rotate(vec3 v) { return v + 2.0 * cross(uQuaternion.xyz, cross(uQuaternion.xyz, v) + uQuaternion.w * v); }
+  vec3 rotate(vec3 v, vec4 q) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
   void main() {
     float sy = sin(uLook.x), cy = cos(uLook.x);
     float sp = sin(uLook.y), cp = cos(uLook.y);
     vec3 right = vec3(cy, 0.0, -sy);
     vec3 up = vec3(sy * sp, cp, cy * sp);
     vec3 forward = vec3(-sy * cp, sp, -cy * cp);
+    vec4 rotation = uUseInstances ? aInstanceQuaternion : uQuaternion;
+    vec3 center = uUseInstances ? aInstanceCenter : uCenter;
+    vec3 dimensions = uUseInstances ? aInstanceDimensions : uDimensions;
     vec3 world;
     bool strokeVisible = true;
     if (uKind > 21.5) {
@@ -166,7 +173,7 @@ const vertexSource = `
       // Persistent rigid edges: A/B are local endpoints and metadata contains
       // endpoint (0/1), side (-1/+1), and material. Moving the camera or body
       // only changes uniforms; screen-width expansion stays on the GPU.
-      vec3 a = rotate(aPosition * uDimensions) + uCenter, b = rotate(aNormal * uDimensions) + uCenter;
+      vec3 a = rotate(aPosition * dimensions, rotation) + center, b = rotate(aNormal * dimensions, rotation) + center;
       vec3 ar = a - uCamera, br = b - uCamera;
       float ad = dot(ar, forward), bd = dot(br, forward);
       vec2 delta = vec2(
@@ -182,7 +189,7 @@ const vertexSource = `
       // is behind the near plane, or it projects to less than .01 CSS pixels.
       strokeVisible = ad > 0.04 && bd > 0.04 && pixelLength >= 0.01;
     } else {
-      world = uKind > 0.5 ? rotate(aPosition * uDimensions) + uCenter : aPosition;
+      world = uKind > 0.5 ? rotate(aPosition * dimensions, rotation) + center : aPosition;
     }
     vec3 relative = world - uCamera;
     float depth = dot(relative, forward);
@@ -202,7 +209,7 @@ const vertexSource = `
     vSurfaceUV=n.y>.5?texPos.xz:(n.x>.5?texPos.zy:texPos.xy);
     vAffineUV=vec3(vSurfaceUV*depth,depth);
     vPosition = world;
-    vNormal = uKind > 0.5 ? rotate(aNormal) : aNormal;
+    vNormal = uKind > 0.5 ? rotate(aNormal, rotation) : aNormal;
     vLocal = aPiecePosition;
     vLocalNormal = aPieceNormal;
     vPartMark = aPartMark;
@@ -456,7 +463,7 @@ for (const [name, offset] of [['aPosition', 0], ['aNormal', 12], ['aPiecePositio
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 24, offset);
 }
-const uniforms = Object.fromEntries(['uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
+const uniforms = Object.fromEntries(['uUseInstances','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
 gl.uniform1f(uniforms.uFocal, heldFocus.focal);
 gl.uniform1f(uniforms.uFocusMask, 0);
 gl.uniform3f(uniforms.uRoomSize,room.width,room.height,room.length);
@@ -1274,6 +1281,25 @@ let serial=0, held=null, selected=null, snap=null, accumulator=0, simTime=0, not
 const panel=document.querySelector('#panel'),targetLabel=document.querySelector('#target'),crosshair=document.querySelector('#crosshair');
 function installCannonGeometryCompatibility(){
  const point=new CANNON.Vec3(),offset=new CANNON.Vec3(),orientation=new CANNON.Quaternion(),shapeAABB=new CANNON.AABB();
+ // In 0.6.2 computeEdges compares the same direction twice. In the SAT an
+ // edge and its exact negative define the same separating axis. Keep the
+ // first occurrence so equal penetrations still pick the native contact
+ // normal. Nearly parallel edges may separate two hulls and must survive.
+ const hull=CANNON.ConvexPolyhedron.prototype,computeEdges=hull.computeEdges;
+ hull.computeEdges=function(){
+  computeEdges.call(this);
+  const edges=this.uniqueEdges;
+  let count=0;
+  for(const edge of edges){
+   let opposite=false;
+   for(let i=0;i<count;i++){
+    const kept=edges[i];
+    if(kept.x===-edge.x&&kept.y===-edge.y&&kept.z===-edge.z){opposite=true;break;}
+   }
+   if(!opposite)edges[count++]=edge;
+  }
+  edges.length=count;
+ };
  // A convex's first transformed vertex contributes to both extrema. Its
  // vertex ordering must never change which physical points the AABB encloses.
  CANNON.ConvexPolyhedron.prototype.calculateWorldAABB=function(position,quaternion,min,max){
@@ -1367,6 +1393,47 @@ function installSapPassivePairFilter(physicsWorld){
  // Per-broadphase scratch, not body references or a cross-step activity cache.
  // Capacity follows the largest list seen; small/empty scenes release it.
  let activeIndices=new Uint32Array(0);
+ // Store sweep bounds and the other two intervals together. Lower sweep bounds
+ // are sorted: a strict gap ends the row even when masks skip the sphere test.
+ // Keep Cannon's earlier sphere break for every eligible pair. A sphere gap
+ // can occur before the AABB gap when two consecutive lower bounds differ.
+ let limits=new Float64Array(0),filters=new Int32Array(0);
+ const coordinates=['x','y','z'],nativeBounds=CANNON.SAPBroadphase.checkBounds;
+ const nativeFilter=broadphase.needBroadphaseCollision,nativeIntersection=broadphase.intersectionTest;
+ const nativeBoxes=broadphase.doBoundingBoxBroadphase;
+ const denseBoxPairs=(bodies,axis,pairsA,pairsB)=>{
+  const n=bodies.length;
+  const sweep=coordinates[axis],across=coordinates[(axis+1)%3],depth=coordinates[(axis+2)%3];
+  if(!sweep)return false;
+  if(limits.length<n*8){limits=new Float64Array(n*8);filters=new Int32Array(n*3);}
+  let previous=-Infinity;
+  for(let i=0;i<n;i++){
+   const b=bodies[i],lo=b.aabb.lowerBound,hi=b.aabb.upperBound,at=i*8,f=i*3;
+   // Clean queries can be invoked by other systems before sorting. Let the
+   // original implementation handle dirty bounds or a stale list then.
+   if(b.aabbNeedsUpdate||!(lo[sweep]>=previous&&lo[sweep]<=hi[sweep]&&lo[across]<=hi[across]&&lo[depth]<=hi[depth]))return false;
+   previous=lo[sweep];limits[at]=previous;limits[at+1]=hi[sweep];
+   limits[at+2]=lo[across];limits[at+3]=hi[across];limits[at+4]=lo[depth];limits[at+5]=hi[depth];
+   limits[at+6]=b.position[sweep]-b.boundingRadius;limits[at+7]=b.position[sweep]+b.boundingRadius;
+   filters[f]=b.collisionFilterGroup;filters[f+1]=b.collisionFilterMask;
+   filters[f+2]=!(b.type&passiveTypes)&&b.sleepState!==sleeping;
+  }
+  for(let i=0;i<n;i++){
+   const at=i*8,f=i*3,hi=limits[at+1],loAcross=limits[at+2],hiAcross=limits[at+3];
+   const loDepth=limits[at+4],hiDepth=limits[at+5],sphereEnd=limits[at+7];
+   const group=filters[f],mask=filters[f+1],active=filters[f+2];
+   for(let j=i+1;j<n;j++){
+    const next=j*8,filter=j*3;
+    if(limits[next]>hi)break;
+    if(!(group&filters[filter+1])||!(mask&filters[filter])||(!active&&!filters[filter+2]))continue;
+    if(!(sphereEnd>limits[next+6]))break;
+    if(limits[next+3]<loAcross||limits[next+2]>hiAcross||limits[next+5]<loDepth||limits[next+4]>hiDepth)continue;
+    pairsA.push(bodies[i]);pairsB.push(bodies[j]);
+   }
+  }
+  return true;
+ };
+
  broadphase.collisionPairs=function(world,pairsA,pairsB){
   if(traceCall)traceCall('broadphase.collisionPairs');
   const bodies=this.axisList,count=bodies.length;
@@ -1382,8 +1449,13 @@ function installSapPassivePairFilter(physicsWorld){
    if(!(body.type&passiveTypes)&&body.sleepState!==sleeping)activeIndices[activeCount++]=i;
   }
   if(!activeCount)return;
-  // Dense active scenes already benefit from the native spatial breaks.
-  if(activeCount*2>count)return nativePairs.call(this,world,pairsA,pairsB);
+  // Use packed bounds only when all three native filter/overlap methods apply.
+  if(activeCount*2>count){
+   if(count>=128&&this.useBoundingBoxes&&this.needBroadphaseCollision===nativeFilter&&
+      this.intersectionTest===nativeIntersection&&this.doBoundingBoxBroadphase===nativeBoxes&&
+      CANNON.SAPBroadphase.checkBounds===nativeBounds&&denseBoxPairs(bodies,this.axisIndex,pairsA,pairsB))return;
+   return nativePairs.call(this,world,pairsA,pairsB);
+  }
   const axis=this.axisIndex,checkBounds=CANNON.SAPBroadphase.checkBounds,lastActive=activeIndices[activeCount-1];
   let nextActive=0;
   for(let i=0;i<=lastActive;i++){
@@ -1458,6 +1530,86 @@ function installCompoundNarrowphase(physicsWorld){
   }finally{prepared.clear();oneA.length=oneB.length=candidates.length=0;}
  };
 }
+// Cannon 0.6.2 keeps each equation's Jacobian and each body's solve inertia
+// fixed throughout a Gauss-Seidel sweep. Dense piles reuse I⁻¹ Jᵀ up to 24
+// times per equation. Prepare those vectors once and keep the impulse loop
+// contiguous. A custom motor can observe each impulse: let Cannon run that
+// entire solve so callbacks see exactly the same intermediate body state.
+function installDenseContactSolver(solver){
+ const nativeSolve=solver.solve,equationPrototype=CANNON.Equation.prototype;
+ // Each nine-value Jacobian block stores spatial, rotational and I⁻¹·rotational.
+ const sideB=9,massA=18,massB=19,epsilon=20,minimum=21,maximum=22;
+ const rhs=23,inverseC=24,accumulated=25,bodyA=26,bodyB=27,rowSize=28,bodySize=6;
+ let rows=new Float64Array(0),velocities=new Float64Array(0);
+ const writeAxis=(row,offset,element,body)=>{
+  const linear=element.spatial,angular=element.rotational,m=body.invInertiaWorldSolve.elements;
+  row[offset]=linear.x;row[offset+1]=linear.y;row[offset+2]=linear.z;
+  const x=angular.x,y=angular.y,z=angular.z;
+  row[offset+3]=x;row[offset+4]=y;row[offset+5]=z;
+  row[offset+6]=m[0]*x+m[1]*y+m[2]*z;
+  row[offset+7]=m[3]*x+m[4]*y+m[5]*z;
+  row[offset+8]=m[6]*x+m[7]*y+m[8]*z;
+ };
+ const projectedVelocity=(row,offset,v,body)=>{
+  const linear=v[body]*row[offset]+v[body+1]*row[offset+1]+v[body+2]*row[offset+2];
+  const angular=v[body+3]*row[offset+3]+v[body+4]*row[offset+4]+v[body+5]*row[offset+5];
+  return linear+angular;
+ };
+ const applyImpulse=(row,offset,v,body,massInverse,impulse)=>{
+  // Cannon multiplies the inverse mass by the impulse before the spatial
+  // Jacobian. Pre-multiplying the Jacobian instead changes FP rounding.
+  const linear=massInverse*impulse;
+  v[body]+=linear*row[offset];v[body+1]+=linear*row[offset+1];v[body+2]+=linear*row[offset+2];
+  v[body+3]+=impulse*row[offset+6];v[body+4]+=impulse*row[offset+7];v[body+5]+=impulse*row[offset+8];
+ };
+ solver.solve=function(dt,physicsWorld){
+  const equations=this.equations,bodies=physicsWorld.bodies,count=equations.length;
+  if(count<128)return nativeSolve.call(this,dt,physicsWorld);
+  for(const eq of equations){
+   if((eq.constructor!==CANNON.ContactEquation&&eq.constructor!==CANNON.FrictionEquation)||
+      eq.computeB!==eq.constructor.prototype.computeB||eq.computeC!==equationPrototype.computeC||
+      eq.computeGWlambda!==equationPrototype.computeGWlambda||eq.addToWlambda!==equationPrototype.addToWlambda||
+      bodies[eq.bi.index]!==eq.bi||bodies[eq.bj.index]!==eq.bj)return nativeSolve.call(this,dt,physicsWorld);
+  }
+  for(const body of bodies)body.updateSolveMassProperties();
+  const required=count*rowSize,bodyLength=bodies.length*bodySize;
+  if(rows.length<required)rows=new Float64Array(Math.max(required,Math.ceil(rows.length*1.5)));
+  if(velocities.length<bodyLength)velocities=new Float64Array(Math.max(bodyLength,Math.ceil(velocities.length*1.5)));
+  velocities.fill(0,0,bodyLength);
+  const r=rows,v=velocities;
+  for(let i=0;i<count;i++){
+   const eq=equations[i],at=i*rowSize;
+   // computeB populates the Jacobians. Keep the native evaluation order.
+   r[at+rhs]=eq.computeB(dt);r[at+inverseC]=1/eq.computeC();r[at+accumulated]=0;
+   writeAxis(r,at,eq.jacobianElementA,eq.bi);writeAxis(r,at+sideB,eq.jacobianElementB,eq.bj);
+   r[at+massA]=eq.bi.invMassSolve;r[at+massB]=eq.bj.invMassSolve;
+   r[at+epsilon]=eq.eps;r[at+minimum]=eq.minForce;r[at+maximum]=eq.maxForce;
+   r[at+bodyA]=eq.bi.index*bodySize;r[at+bodyB]=eq.bj.index*bodySize;
+  }
+  const toleranceSquared=this.tolerance*this.tolerance;
+  let iteration=0;
+  for(;iteration<this.iterations;iteration++){
+   let totalDelta=0;
+   for(let at=0;at<required;at+=rowSize){
+    const a=r[at+bodyA],b=r[at+bodyB],lambda=r[at+accumulated];
+    const projected=projectedVelocity(r,at,v,a)+projectedVelocity(r,at+sideB,v,b);
+    let delta=r[at+inverseC]*(r[at+rhs]-projected-r[at+epsilon]*lambda);
+    if(lambda+delta<r[at+minimum])delta=r[at+minimum]-lambda;
+    else if(lambda+delta>r[at+maximum])delta=r[at+maximum]-lambda;
+    r[at+accumulated]=lambda+delta;totalDelta+=delta>0?delta:-delta;
+    applyImpulse(r,at,v,a,r[at+massA],delta);applyImpulse(r,at+sideB,v,b,r[at+massB],delta);
+   }
+   if(toleranceSquared>totalDelta*totalDelta)break;
+  }
+  for(let i=0;i<bodies.length;i++){
+   const body=bodies[i],at=i*bodySize;
+   body.vlambda.set(v[at],v[at+1],v[at+2]);body.wlambda.set(v[at+3],v[at+4],v[at+5]);
+   body.velocity.vadd(body.vlambda,body.velocity);body.angularVelocity.vadd(body.wlambda,body.angularVelocity);
+  }
+  return iteration;
+ };
+}
+installDenseContactSolver(world.solver);
 world.solver.iterations=24;world.solver.tolerance=1e-8;
 world.defaultContactMaterial.friction=settings.friction;world.defaultContactMaterial.restitution=settings.bounce;
 world.defaultContactMaterial.contactEquationStiffness=1e8;world.defaultContactMaterial.contactEquationRelaxation=4;
@@ -1481,7 +1633,23 @@ function buildRoomWalls(){
  world.broadphase.dirty=true;
 }
 buildRoomWalls();
-const cubeShape=()=>new CANNON.Box(V(HALF,HALF,HALF));
+// Cannon recomputes the same unit cube faces and unique edges for every
+// new box. Each hull keeps its own vertices, contact and world-space caches.
+const unitCubeHull=new CANNON.Box(V(HALF,HALF,HALF)).convexPolyhedronRepresentation;
+class MaterialCubeBox extends CANNON.Box{
+ updateConvexPolyhedronRepresentation(){
+  const h=this.halfExtents;
+  if(h.x!==HALF||h.y!==HALF||h.z!==HALF)return super.updateConvexPolyhedronRepresentation();
+  const hull=new CANNON.ConvexPolyhedron();
+  hull.vertices=unitCubeHull.vertices.map(v=>new CANNON.Vec3().copy(v));
+  hull.faces=unitCubeHull.faces.map(f=>f.slice());
+  hull.faceNormals=unitCubeHull.faceNormals.map(v=>new CANNON.Vec3().copy(v));
+  hull.uniqueEdges=unitCubeHull.uniqueEdges.map(v=>new CANNON.Vec3().copy(v));
+  hull.boundingSphereRadius=unitCubeHull.boundingSphereRadius;hull.material=this.material;
+  this.convexPolyhedronRepresentation=hull;
+ }
+}
+const cubeShape=()=>new MaterialCubeBox(V(HALF,HALF,HALF));
 const axes=[V(1,0,0),V(0,1,0),V(0,0,1)];
 function announce(text){if(traceCall)diagnostics.event(performance.now(),text);document.querySelector('#notice').textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>document.querySelector('#notice').textContent='',3200);}
 function direction(){return V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));}
@@ -1498,6 +1666,10 @@ function reserveStoredUnitIds(parts=[]){for(const part of parts)serial=Math.max(
 // concave gaps and articulated bodies remain separate. Sensors keep their own
 // contact shape so a neighbouring cell cannot activate their face.
 function rigidColliderLayout(parts){
+ if(parts.length===1){
+  const part=parts[0];
+  return [{parts,offset:part.offset,q:part.q,half:null}];
+ }
  const layout=[],buckets=[],key=(x,y,z)=>x+','+y+','+z,gridTolerance=1e-8;
  for(const part of parts){
   if(unitShape(part)!=='cube'||QBitsWorkshop.hasSensor(part)){layout.push({parts:[part],offset:part.offset,q:part.q,half:null});continue;}
@@ -1527,12 +1699,15 @@ function rigidColliderLayout(parts){
 function addRigidCollisionShapes(body,parts,retiredShapes=null){
  const owners=new Map();
  for(const collider of rigidColliderLayout(parts)){
-  const part=collider.parts[0],profile=unitProfile(part),retained=isTBit(part)?retiredShapes?.get(part.id):null;
+  const part=collider.parts[0],profile=unitProfile(part),previous=retiredShapes?.get(part.id);
+  const h=previous?.halfExtents,retained=!collider.half&&(isTBit(part)||(h?.x===HALF&&h.y===HALF&&h.z===HALF))&&previous;
   const shape=retained|| (collider.half?new CANNON.Box(collider.half):isTBit(part)?new CANNON.ConvexPolyhedron(profile.vertices.map(v=>v.clone()),profile.faces.map(f=>f.slice())):cubeShape());
-  // A weld retires the two old bodies before transferring these individual
-  // convex shapes. Their local geometry is unchanged; only their body frame
-  // changes. Never share a live collider or reuse merged cube runs this way.
-  if(retained){shape.worldVerticesNeedsUpdate=true;shape.worldFaceNormalsNeedsUpdate=true;}
+  // Welds retain individual convexes. A split can also retain the exact
+  // single-cell box. A merged run is never assigned to a released piece.
+  if(retained){
+   const convex=shape.convexPolyhedronRepresentation||shape;
+   convex.worldVerticesNeedsUpdate=true;convex.worldFaceNormalsNeedsUpdate=true;
+  }
   // Cannon 0.6 addShape recalculates the entire body after every insertion.
   // This body is not in the world yet: append the same cloned shape transforms
   // and calculate its radius/mass once, including unmergeable convex pieces.
@@ -1556,9 +1731,9 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null)
  const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
-function removeGroup(g){
+function removeGroup(g,controllersStopped=false){
  if(traceCall)traceCall('removeGroup');
- feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
+ feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g,controllersStopped);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
  g.body.removeEventListener('wakeup',groupWoke);g.body.removeEventListener('sleep',groupSlept);delete g.body.sleep;
  awakeGroups.delete(g);mechanicalWakes.delete(g);floorSettleGroups.delete(g);
  const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);invalidateMechanicalIndex();if(selected?.g===g)selected=null;multiSelection=multiSelection.filter(item=>item!==g);}
@@ -2821,7 +2996,7 @@ function detachPart(hit,all=false){
  const g=hit.g;if(all&&stagedDisassemblyEnabled()&&g.parts.length>1){beginStagedDisassembly([g]);return;}if(g.parts.length===1){announce('Este '+unitLabel(hit.part)+' ya está separado.');return;}
  if(held&&(held.items||[held]).some(item=>item.g===g))releaseQubit();const parts=worldParts(g),velocity=g.body.velocity.clone(),spin=g.body.angularVelocity.clone(),ref=g.body.quaternion.clone();
  removeGroup(g);
- if(all){for(const part of parts)makeGroup([part],part.q,velocity,spin);announce('Estructura desarmada');}
+ if(all){for(const part of parts)makeGroup([part],part.q,velocity,spin,g.partShapes);announce('Estructura desarmada');}
  else {
   const one=parts.find(p=>p.id===hit.part.id),rest=parts.filter(p=>p.id!==hit.part.id);
   makeFragments(rest,ref,velocity,spin);const detached=makeGroup([one],one.q,velocity,spin);selected={g:detached,part:detached.parts[0]};announce(unitLabel(one)+' separado');
@@ -2961,17 +3136,15 @@ function dismantleHeldAssembly(){
  if(stagedDisassemblyEnabled())return beginStagedDisassembly(members);
  const picked=grip.pickedPartId??grip.part.id,point=picked!==grip.part.id?(rotorPart(picked)?.p.clone()||add(grip.g.body.position,grip.g.body.quaternion.vmult(grip.anchor))):add(grip.g.body.position,grip.g.body.quaternion.vmult(grip.anchor)),distance=grip.distance;
  const bounded=(value,max)=>{const length=value.norm();return length>max?mul(value,max/length):value.clone();};
- const originals=members.map(g=>({g,parts:worldParts(g),center:g.body.position.clone(),velocity:bounded(g.body.velocity,.35),spin:bounded(g.body.angularVelocity,2)}));
+ const originals=members.map(g=>({parts:worldParts(g),shapes:g.partShapes,center:g.body.position.clone(),velocity:bounded(g.body.velocity,.35),spin:bounded(g.body.angularVelocity,2)}));
  // Retire motors, controllers, skins and all hand anchors before rebuilding.
  // Disconnect explicitly so an intact pair of recovered tips stays separate.
- story.dockCandidate=null;releaseQubit(false);
- for(const rotor of [...rotors])if(rotorGroups(rotor).some(g=>members.includes(g)))disconnectRotor(rotor);
- pruneConveyors();pruneRobotArms();for(const g of members)removeGroup(g);multiSelection=[];
+ story.dockCandidate=null;retireAssemblyGroups(members);multiSelection=[];
  let pickedGroup=null;
- for(const {parts,center,velocity,spin} of originals)for(const part of parts){
+ for(const {parts,shapes,center,velocity,spin} of originals)for(const part of parts){
   const offset=sub(part.p,center),outward=offset.norm()>1e-6?mul(offset,.06/offset.norm()):V();
   const motion=bounded(add(add(velocity,spin.cross(offset)),outward),.45);
-  const fragment=makeGroup([part],part.q,motion,spin);if(part.id===picked)pickedGroup=fragment;
+  const fragment=makeGroup([part],part.q,motion,spin,shapes);if(part.id===picked)pickedGroup=fragment;
  }
  grabQubit({g:pickedGroup,part:pickedGroup.parts[0],point,distance});
  if(held){held.distance=distance;held.latched=grip.latched;held.reward=grip.reward;held.shakeSeparated=true;}
@@ -3092,14 +3265,18 @@ function familySpots(count,origin,excludedGroups=[],excludedFamilies=[]){
 }
 // Cleanup still runs through the game hooks. Batch only Cannon's array resize
 // and reindex, retaining the array itself, stable body order and removal events.
-function retireFamilyGroups(members){
+function retireAssemblyGroups(members){
  const selectedSet=new Set(members),removed=new Set(),nativeRemove=world.removeBody;
  world.removeBody=body=>{removed.add(body);};
  try{
   if(held&&(held.items||[held]).some(i=>selectedSet.has(i.g)))releaseQubit(false);
   for(const c of conveyors)if(c.virtual&&selectedSet.has(c.virtual.baseGroup)&&c.virtual.records.every(r=>selectedSet.has(r.g))){for(const r of c.virtual.records){delete r.g.virtualConveyor;delete r.rotor.virtualConveyor;}c.virtual=null;}
-  for(const r of [...rotors])if(rotorGroups(r).some(g=>selectedSet.has(g)))disconnectRotor(r);
-  for(const g of members)removeGroup(g);
+  // Each disconnection invalidates the topology. Resolve membership once
+  // before the first edit, while all original endpoints are still present.
+  const joints=rotors.filter(r=>rotorGroups(r).some(g=>selectedSet.has(g)));
+  for(const r of joints)disconnectRotor(r);
+  robotStopForGroups(members);
+  for(const g of members)removeGroup(g,true);
   pruneConveyors();pruneRobotArms();
  }finally{
   world.removeBody=nativeRemove;const actual=world.bodies.filter(b=>removed.has(b));let write=0;
@@ -3138,7 +3315,7 @@ function* prepareFamilyGrouping(input,options={}){
  yield;
  const made=[];try{for(let i=0;i<batches.length;i++){const b=batches[i],f=createFamily(b.items,poses[i],{name:b.name,color:b.color,restoring:true,trusted:true});if(!f)throw Error('No se pudo crear la familia.');made.push(f);}}catch(e){made.forEach(removeFamily);return familyNotice(e.message);}
  for(const set of rotorSets){const setMembers=rotorSetMembers(set);if(setMembers.some(r=>rotorGroups(r).some(g=>seen.has(g))))set.familySignature=set.familySignature||familySetSignature(setMembers);}
- automationIntervention();retireFamilyGroups(members);clearSelection();familyActive=made[0];
+ automationIntervention();retireAssemblyGroups(members);clearSelection();familyActive=made[0];
  const destination=new Map();for(const f of made)for(const p of familyParts(f.items))destination.set(p.id,f);
  for(const p of visuals){const f=destination.get(p.id);if(f)familyEffect(p.p,f.body.position,p.shape,f.color);}
  if(story.ready&&storyGuide()&&!story.dialogue&&!story.familyLesson){story.familyLesson=true;say('Una familia guarda hasta cien piezas. Puedes tomarla como un cubo. El número indica cuántas quedan. Con clic derecho puedes nombrarla, cambiar su color y sacar piezas con la guía azul.',{after:hideStoryDialogue});}
@@ -3298,25 +3475,23 @@ function restoreDisassembly(records){
 }
 function beginStagedDisassembly(members){
  if(traceCall)traceCall('beginStagedDisassembly');
- if(disassemblyJobs.length){announce('Espera a que termine el desarme en curso.');return false;}
- if(story.scene!=='lab'||puzzle.active||!members.length||members.some(g=>!groups.includes(g)))return false;
+ if(story.scene!=='lab'||puzzle.active||!members.length||new Set(members).size!==members.length||members.some(g=>!groups.includes(g)))return false;
  const parts=members.flatMap(worldParts).sort((a,b)=>b.p.y-a.p.y||a.id-b.id);if(parts.length<2)return false;
  const origin=members[0].body.position.clone();automationIntervention();story.dockCandidate=null;
- if(held?.items?.some(i=>members.includes(i.g)))releaseQubit(false);
- for(const rotor of [...rotors])if(rotorGroups(rotor).some(g=>members.includes(g)))disconnectRotor(rotor);
- pruneConveyors();pruneRobotArms();for(const g of members)removeGroup(g);multiSelection=[];snap=null;
+ retireAssemblyGroups(members);multiSelection=[];snap=null;
  disassemblyJobs.push({parts,cursor:0,origin,active:[],search:0});
  announce('Desarme por etapas · las piezas bajan al suelo por tandas');redraw=true;return true;
 }
-function disassemblyDestination(job,part){
+function disassemblyDestination(job,part,reserved,deadline){
  // A deterministic expanding grid, bounded to 24 candidates in this frame.
  const radius=Math.ceil(Math.max(room.width,room.length)/.24),width=radius*2+1;
  for(let attempt=0;attempt<24;attempt++){
+  if(performance.now()>=deadline)return undefined;
   const index=job.search++%(width*width),ring=Math.ceil((Math.sqrt(index+1)-1)/2),side=Math.max(1,ring*2),d=index-(2*ring-1)**2;
   let x=0,z=0;if(ring){const edge=Math.floor(d/side),step=d%side;if(edge===0){x=ring;z=-ring+step;}else if(edge===1){x=ring-step;z=ring;}else if(edge===2){x=-ring;z=ring-step;}else{x=-ring+step;z=-ring;}}
   const pose={shape:part.shape,p:V(job.origin.x+x*.24,0,job.origin.z+z*.24),q:part.q};
   pose.p.y=.006-Math.min(...corners(pose).map(v=>v.y));
-  if(job.active.some(a=>Math.hypot(a.target.x-pose.p.x,a.target.z-pose.p.z)<.20)||Math.hypot(position[0]-pose.p.x,position[2]-pose.p.z)<PLAYER_RADIUS+.12)continue;
+  if(reserved.some(a=>Math.hypot(a.target.x-pose.p.x,a.target.z-pose.p.z)<.20)||Math.hypot(position[0]-pose.p.x,position[2]-pose.p.z)<PLAYER_RADIUS+.12)continue;
   if(creationPosesClear([pose]))return pose.p;
  }
  return null;
@@ -3324,10 +3499,16 @@ function disassemblyDestination(job,part){
 function updateDisassembly(dt){
  if(traceCall)traceCall('updateDisassembly');
  if(!Number.isFinite(dt)||dt<=0||document.hidden||storySuspended()||story.transition)return;
- const job=disassemblyJobs[0];if(!job)return;const started=performance.now();let released=0;
- for(const active of job.active)active.age+=Math.min(dt,.05);
+ const job=disassemblyJobs[0];if(!job)return;
+ const deadline=performance.now()+2,reserved=[];
+ // One front-of-queue job gets the work budget. Every flight keeps its clock
+ // and its reserved landing site, including those belonging to the other jobs.
+ for(const queued of disassemblyJobs)for(const active of queued.active){
+  active.age+=Math.min(dt,.05);reserved.push(active);
+ }
+ let released=0;
  // Four bodies / two ms at most; no catch-up burst after pause or lag.
- while(job.active.length&&released<4&&performance.now()-started<2){
+ while(job.active.length&&released<4&&performance.now()<deadline){
   const active=job.active[0],part=job.parts[job.cursor];if(active.age<.22)break;
   if(!creationPosesClear([{...part,p:active.target}])){job.active.length=0;break;}
   makeGroup([{...part,p:active.target}],part.q,V(),V());job.cursor++;job.active.shift();released++;redraw=true;
@@ -3335,13 +3516,18 @@ function updateDisassembly(dt){
  // Up to sixteen visual pieces travel together. No physical bodies exist for
  // them until their free landing position is rechecked at release.
  let planned=0;
- while(job.active.length<16&&job.cursor+job.active.length<job.parts.length&&planned<4&&performance.now()-started<2){
-  const part=job.parts[job.cursor+job.active.length],target=disassemblyDestination(job,part);planned++;
-  if(!target){if(!job.active.length&&(!job.warnAt||performance.now()-job.warnAt>2000)){announce('Desarme en espera · libera espacio en el suelo');job.warnAt=performance.now();}break;}
-  job.active.push({target,age:0});
+ while(reserved.length<16&&job.cursor+job.active.length<job.parts.length&&planned<4&&performance.now()<deadline){
+  const part=job.parts[job.cursor+job.active.length],target=disassemblyDestination(job,part,reserved,deadline);planned++;
+  if(!target){if(target===null&&!job.active.length&&(!job.warnAt||performance.now()-job.warnAt>2000)){announce('Desarme en espera · libera espacio en el suelo');job.warnAt=performance.now();}break;}
+  const flight={target,age:0};job.active.push(flight);reserved.push(flight);
  }
- if(job.cursor===job.parts.length){disposePreviewMesh(job.mesh);disassemblyJobs.shift();announce('Desarme terminado · todas las piezas conservadas');}
- else if(job.active.length)redraw=true;
+ if(job.cursor===job.parts.length){
+  disposePreviewMesh(job.mesh);disassemblyJobs.shift();announce('Desarme terminado · todas las piezas conservadas');
+ }else if(disassemblyJobs.length>1){
+  // A blocked landing at one machine cannot hold up unrelated machines.
+  disassemblyJobs.push(disassemblyJobs.shift());
+ }
+ if(reserved.length)redraw=true;
 }
 function drawDisassembly(){
  for(const job of disassemblyJobs){
@@ -3764,7 +3950,7 @@ function robotArmStatus(arm){
  return arm.waypoints?.length&&(arm.running||arm.jogging)?arm.status+' · rodeando un obstáculo':arm.status;
 }
 function robotStopForGroups(list){stopServoMarchForGroups(list);flightStopForGroups(list);conveyorStopForGroups(list);for(const arm of robotArms)if(rotorConnectedGroups([robotGripperHit(arm.gripperId)?.g].filter(Boolean)).some(g=>list.includes(g)))stopRobotArm(arm,'Detenido para manipular');for(const grip of [...robotGrips.values()])if(list.includes(grip.g)||list.includes(robotGripperHit(grip.id)?.g))releaseGripper(grip.id);}
-function robotBeforeRemoveGroup(g){robotStopForGroups([g]);for(const arm of robotArms)if(arm.brakes.some(c=>c.bodyA===g.body||c.bodyB===g.body))robotRemoveBrakes(arm);}
+function robotBeforeRemoveGroup(g,controllersStopped){if(controllersStopped!==true)robotStopForGroups([g]);for(const arm of robotArms)if(arm.brakes.some(c=>c.bodyA===g.body||c.bodyB===g.body))robotRemoveBrakes(arm);}
 function clearRobotArms(){cancelRobotPoseDraft();for(const arm of [...robotArms]){stopRobotArm(arm);robotRemoveBrakes(arm);}for(const id of [...robotGrips.keys()])releaseGripper(id);robotArms.length=0;robotWorkingParts.clear();}
 function pruneRobotArms(){
  for(const arm of [...robotArms]){
@@ -5877,7 +6063,8 @@ world.solver.solve=function(dt,physicsWorld){
  const articulated=new Set();for(const rotor of rotors){const pair=rotorGroups(rotor);if(pair.some(g=>!articulated.has(g.body)))for(const g of rotorConnectedGroups(pair))articulated.add(g.body);}
  for(const g of awakeGroups)if(!(held?.items||[]).some(item=>item.g===g))g.body.angularDamping=articulated.has(g.body)||g.route||g.haulJob||g.blueprintJob||g.parts.some(p=>p.mood.flight?.enabled)?settings.damping:groupAngularDamping(g.parts.length);
  if(story.scene==='lab')settleSupportedGroups(dt,physicsWorld.contacts,driven,articulated);
- const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
+ const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];
+ if(footLimits||productionLimits||skinPairs.size||driven.size)for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
  conveyorImpactConstraints(dt,physicsWorld,this);
  if(feederDrops.size)feederFloorImpacts(dt,this);
  // Refinement also keeps a small held chain's hinge pivots together while
@@ -7554,6 +7741,7 @@ face([[-.5,0,-.5],[.5,0,-.5],[.5,0,.5],[-.5,0,.5]],[0,1,0]);
 const shadowGeometry=buffer(vertices.slice(roomVertexCount));vertices.length=roomVertexCount;
 const ringVertices=[];for(let i=0;i<48;i++)for(const n of [i,i+1]){const t=n/48*Math.PI*2;ringVertices.push(Math.cos(t),0,Math.sin(t),0,1,0);}
 const ringGeometry=buffer(ringVertices),lineGeometry=gl.createBuffer();
+const blockInstances=window.QBitsGraphics?.poseInstances?.(gl,program);
 const partMarkAttribute=gl.getAttribLocation(program,'aPartMark');
 const attributes=[['aPosition',0],['aNormal',12],['aPiecePosition',0],['aPieceNormal',12]].map(([name,offset])=>[gl.getAttribLocation(program,name),offset]);
 sceneGeometryBindings=window.QBitsGraphics?.geometryBindings(gl,attributes)||null;
@@ -7626,6 +7814,7 @@ function buildBatteryVisualGeometry(cells){
  return packs;
 }
 function batteryVisualPacks(g){
+ if(g.parts.length===1&&!g.parts[0].mood.externalBattery)return emptyBatteryGeometry.visual;
  const geometry=externalBatteryGeometry(g),local=geometry.visual||(geometry.visual=buildBatteryVisualGeometry(geometry.cells));
  return local.map(pack=>({body:g.body,parts:pack.parts,p:add(g.body.position,g.body.quaternion.vmult(pack.local)),q:g.body.quaternion.mult(pack.q),size:pack.size,fraction:clamp(pack.parts.reduce((sum,part)=>sum+part.mood.energy,0)/pack.parts.length,0,1),enabled:pack.parts.some(part=>part.mood.externalBattery.enabled)}));
 }
@@ -7695,8 +7884,10 @@ function drawBatteryGlass(pack){
  drawAsset({buffer:cubeGeometry,count:36},pack.p,pack.q,size,[.7,.9,.8,1],16);
 }
 function drawBatteriesTransparent(){
- const packs=groups.filter(renderGroupVisible).flatMap(batteryVisualPacks).sort((a,b)=>b.p.distanceTo(V(...camera))-a.p.distanceTo(V(...camera)));
+ const packs=[];
+ for(const g of groups)if(renderGroupVisible(g))for(const pack of batteryVisualPacks(g))packs.push(pack);
  if(!packs.length)return;
+ const eye=V(...camera);packs.sort((a,b)=>b.p.distanceTo(eye)-a.p.distanceTo(eye));
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  for(const pack of packs){
   const g=pack.body.qubitGroup,marks=partSelection?.members.get(g);
@@ -7862,12 +8053,41 @@ function bindPartMarks(material,marks){
  }
  gl.enableVertexAttribArray(partMarkAttribute);gl.vertexAttribPointer(partMarkAttribute,1,gl.UNSIGNED_BYTE,false,0,0);
 }
+// A block's mood can tilt its visible pose. Reuse that same pose for the
+// outline only within the current render, including the final support lift.
+function renderBlockPose(g){
+ if(renderVisibility.active&&g.blockPoseSerial===renderVisibility.serial)return g.visibleBlockPose;
+ const center=g.block.center;
+ const physical=center.x||center.y||center.z?blockPose(g):{p:g.body.position,q:g.body.quaternion,size:g.block.size};
+ const pose=moodVisualPose(g,physical);
+ if(renderVisibility.active){g.blockPoseSerial=renderVisibility.serial;g.visibleBlockPose=pose;}
+ return pose;
+}
+function flushBlockInstances(outline){
+ const n=blockInstances?.count;
+ if(!n)return;
+ const vertices=outline?72:36;
+ if(outline){
+  bindGeometry(boxOutlineGeometry,'outline');
+  gl.uniform2f(uniforms.uOutlineStroke,visuals.style==='cel'?visuals.outlineWidth:1,Math.max(1,previewViewport?.height||canvas.clientHeight));
+  tint(...(visuals.style==='cel'?[.06,.09,.1]:[.48,.51,.54]),.88);
+ }else bindGeometry(cubeGeometry);
+ gl.uniform1f(uniforms.uKind,outline?18:1);gl.uniform1i(uniforms.uUseInstances,1);
+ blockInstances.flush(vertices);gl.uniform1i(uniforms.uUseInstances,0);
+ if(renderCounts.active){renderCounts.calls++;renderCounts.triangles+=vertices/3*n;}
+}
 function drawGroupSolid(g){
  if(g.virtualConveyor)syncVirtualConveyorGroup(g);
  if(!renderGroupVisible(g))return;
  const batteries=batteryVisualPacks(g),marks=partSelection?.members.get(g);
- if(g.block&&!batteries.length&&!marks){disposeRigidCubeBatch(g);const p=moodVisualPose(g,blockPose(g));bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,1);setPose(p.p,p.q,p.size);submitDraw(gl.TRIANGLES,0,36);}
- else {
+ if(g.block&&!batteries.length&&!marks){disposeRigidCubeBatch(g);const p=renderBlockPose(g);bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,1);setPose(p.p,p.q,p.size);submitDraw(gl.TRIANGLES,0,36);}
+ else if(g.parts.length===1&&!g.virtualConveyor&&!batteries.length){
+  disposeRigidCubeBatch(g);
+  const part=g.parts[0],pose=moodVisualPose(g,partPose(g,part)),marked=marks?.has(part.id);
+  if(marked)gl.vertexAttrib1f(partMarkAttribute,1);
+  drawUnitMesh(pose);
+  if(marked)gl.vertexAttrib1f(partMarkAttribute,0);
+ }else {
   const batch=rigidCubeBatch(g);
   if(batch)for(const material of batch.batches){
    bindGeometry(material.buffer,true);gl.uniform1f(uniforms.uKind,material.kind);
@@ -7892,13 +8112,44 @@ function drawGroupSolid(g){
 const groupShadowBuffer=gl.createBuffer();
 let groupShadowData=new Float32Array(36*16),groupShadowUsed=0;
 const softShadowCorners=[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,-.5],[.5,.5],[-.5,.5]];
+function reserveShadowFloats(count){
+ if(groupShadowUsed+count<=groupShadowData.length)return;
+ const larger=new Float32Array(Math.max(groupShadowData.length*2,groupShadowUsed+count));
+ larger.set(groupShadowData);groupShadowData=larger;
+}
 function writeShadowVertex(x,y,z,a,b,c){
- if(groupShadowUsed+6>groupShadowData.length){
-  const larger=new Float32Array(groupShadowData.length*2);larger.set(groupShadowData);groupShadowData=larger;
- }
+ reserveShadowFloats(6);
  const i=groupShadowUsed;groupShadowUsed+=6;
  groupShadowData[i]=x;groupShadowData[i+1]=y;groupShadowData[i+2]=z;
  groupShadowData[i+3]=a;groupShadowData[i+4]=b;groupShadowData[i+5]=c;
+}
+function writeSoftShadow(p){
+ const height=Math.max(0,p.y-HALF),scale=.23+Math.min(height,2)*.18,opacity=.22/(1+height*3);
+ reserveShadowFloats(36);
+ for(const corner of softShadowCorners){
+  const i=groupShadowUsed;groupShadowUsed+=6;
+  groupShadowData[i]=p.x;groupShadowData[i+1]=scale;groupShadowData[i+2]=p.z;
+  groupShadowData[i+3]=corner[0];groupShadowData[i+4]=opacity;groupShadowData[i+5]=corner[1];
+ }
+}
+function writeSingleShadow(g,sharp){
+ const part=g.parts[0],body=g.body;
+ if(!sharp){
+  const offset=part.offset,p=offset.x||offset.y||offset.z?partPose(g,part).p:body.position;
+  writeSoftShadow(p);return;
+ }
+ const pose=partPose(g,part);
+ if(body.sleepState!==CANNON.Body.SLEEPING){drawSharpShadow(pose);return;}
+ // A sleeping shape can still be teleported, rotated or replaced by an editor.
+ // Reuse its polygon only while all inputs to the original hull match.
+ const {p,q}=pose,cache=g.restingShadow;
+ if(cache&&cache.shape===part.shape&&cache.x===p.x&&cache.y===p.y&&cache.z===p.z&&
+    cache.qx===q.x&&cache.qy===q.y&&cache.qz===q.z&&cache.qw===q.w){
+  reserveShadowFloats(cache.vertices.length);groupShadowData.set(cache.vertices,groupShadowUsed);
+  groupShadowUsed+=cache.vertices.length;return;
+ }
+ const start=groupShadowUsed;drawSharpShadow(pose);
+ g.restingShadow={shape:part.shape,x:p.x,y:p.y,z:p.z,qx:q.x,qy:q.y,qz:q.z,qw:q.w,vertices:groupShadowData.slice(start,groupShadowUsed)};
 }
 function drawGroupShadows(){
  groupShadowUsed=0;
@@ -7906,10 +8157,9 @@ function drawGroupShadows(){
  for(const g of groups){
   if(renderVisibility.active&&!renderShadowVisible(g))continue;
   if(renderVisibility.active)renderVisibility.shadowGroups++;
+  if(g.parts.length===1&&!g.virtualConveyor&&!g.family){writeSingleShadow(g,sharp);continue;}
   for(const pose of g.virtualConveyor?g.parts.map(part=>virtualConveyorVisualPose(g,part)):poses(g)){
-   if(sharp){drawSharpShadow(pose);continue;}
-   const height=Math.max(0,pose.p.y-HALF),scale=.23+Math.min(height,2)*.18,opacity=.22/(1+height*3);
-   for(const corner of softShadowCorners)writeShadowVertex(pose.p.x,scale,pose.p.z,corner[0],opacity,corner[1]);
+   if(sharp)drawSharpShadow(pose);else writeSoftShadow(pose.p);
   }
  }
  if(!groupShadowUsed)return;
@@ -7925,7 +8175,18 @@ function drawQubits(){
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  if(visuals.shadows!=='off')drawGroupShadows();
  gl.depthMask(true);gl.disable(gl.BLEND);
- for(const g of groups){if(!renderGroupVisible(g))continue;if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
+ const instanceBlocks=blockInstances&&groups.length>=32;
+ for(const g of groups){
+  if(!renderGroupVisible(g))continue;
+  if(instanceBlocks&&g.block&&g.parts.length===1&&!g.virtualConveyor&&!partSelection?.members.has(g)){
+   const m=g.parts[0].mood;
+   if(!m.externalBattery&&!m.production&&!m.gripper){
+    disposeRigidCubeBatch(g);blockInstances.add(renderBlockPose(g));continue;
+   }
+  }
+  flushBlockInstances(false);
+  if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
+ flushBlockInstances(false);
  drawCeilingFeeders();drawConveyors();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines();drawServoGuides();drawGuides();drawTaskGuides();
 }
 addQubit([position[0]-Math.sin(yaw)*1.25,HALF+.003,position[2]-Math.cos(yaw)*1.25]);
@@ -7935,6 +8196,13 @@ function formatWeight(n){return Number(n.toFixed(2)).toLocaleString('es-CL');}
 // A regular block has every exterior grid cell filled. Interior voids (26/27)
 // are allowed; irregular/open silhouettes never get an invented bounding box.
 function analyzeBlock(g){
+ if(g.parts.length===1){
+  const part=g.parts[0],q=part.q;
+  if(isTBit(part))return null;
+  if(q.x===0&&q.y===0&&q.z===0&&q.w===1){
+   return {center:part.offset.clone(),size:V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE),counts:[1,1,1],isCube:true};
+  }
+ }
  if(g.parts.some(isTBit))return null;
  const bb=bounds(g,V(),Q()),counts=['x','y','z'].map(k=>Math.round(bb.size[k]/CUBE_SIZE));
  if(counts.some(n=>n<1)||['x','y','z'].some((k,i)=>Math.abs(bb.size[k]-counts[i]*CUBE_SIZE)>.001))return null;
@@ -7981,14 +8249,33 @@ function projectWithBasis(p,b,eye=camera){
  const h=previewViewport?.height||canvas.clientHeight,w=previewViewport?.width||canvas.clientWidth;
  return {x:w/2+(x*b.right.x+y*b.right.y+z*b.right.z)*heldFocus.focal*h/2/depth,y:h/2-(x*b.up.x+y*b.up.y+z*b.up.z)*heldFocus.focal*h/2/depth,depth};
 }
-function screenBounds(g){
+// Read viewport geometry once for a pass over the scene. Looking up client
+// sizes for every corner can repeatedly synchronize browser layout.
+let projectedView=null;
+function screenBoundsView(){
+ const width=previewViewport?.width||canvas.clientWidth,height=previewViewport?.height||canvas.clientHeight;
+ const old=projectedView;
+ if(old&&old.x===camera[0]&&old.y===camera[1]&&old.z===camera[2]&&old.yaw===yaw&&old.pitch===pitch&&
+    old.focal===heldFocus.focal&&old.width===width&&old.height===height)return old;
+ return projectedView={...cameraBasis(),x:camera[0],y:camera[1],z:camera[2],yaw,pitch,focal:heldFocus.focal,width,height};
+}
+function screenBounds(g,view=screenBoundsView()){
  let cache=g.screenBoundsCache;
- if(!cache||cache.parts!==g.parts)cache=g.screenBoundsCache={parts:g.parts,points:g.parts.flatMap(part=>corners({part,p:part.offset,q:part.q})),stamp:null};
- const p=g.body.position,q=g.body.quaternion,stamp=[p.x,p.y,p.z,q.x,q.y,q.z,q.w,...camera,yaw,pitch,heldFocus.focal,previewViewport?.width||canvas.clientWidth,previewViewport?.height||canvas.clientHeight];
- if(cache.stamp&&stamp.every((v,i)=>v===cache.stamp[i]))return cache.bounds;
- const basis=cameraBasis(),world=V();let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
- for(const local of cache.points){q.vmult(local,world);world.vadd(p,world);const point=projectWithBasis(world,basis);if(!point)continue;left=Math.min(left,point.x);right=Math.max(right,point.x);top=Math.min(top,point.y);bottom=Math.max(bottom,point.y);}
- cache.stamp=stamp;return cache.bounds=left===Infinity?null:{left,right,top,bottom};
+ if(!cache||cache.parts!==g.parts)cache=g.screenBoundsCache={parts:g.parts,points:g.parts.flatMap(part=>corners({part,p:part.offset,q:part.q}))};
+ const p=g.body.position,q=g.body.quaternion;
+ if(cache.view===view&&cache.x===p.x&&cache.y===p.y&&cache.z===p.z&&cache.qx===q.x&&cache.qy===q.y&&cache.qz===q.z&&cache.qw===q.w)return cache.bounds;
+ const world=V(),{forward,right,up,width,height,focal}=view;
+ let left=Infinity,rightmost=-Infinity,top=Infinity,bottom=-Infinity;
+ for(const local of cache.points){
+  q.vmult(local,world);world.vadd(p,world);
+  const x=world.x-view.x,y=world.y-view.y,z=world.z-view.z;
+  const depth=x*forward.x+y*forward.y+z*forward.z;if(depth<=.04)continue;
+  const sx=width/2+(x*right.x+y*right.y+z*right.z)*focal*height/2/depth;
+  const sy=height/2-(x*up.x+y*up.y+z*up.z)*focal*height/2/depth;
+  left=Math.min(left,sx);rightmost=Math.max(rightmost,sx);top=Math.min(top,sy);bottom=Math.max(bottom,sy);
+ }
+ cache.view=view;cache.x=p.x;cache.y=p.y;cache.z=p.z;cache.qx=q.x;cache.qy=q.y;cache.qz=q.z;cache.qw=q.w;
+ return cache.bounds=left===Infinity?null:{left,right:rightmost,top,bottom};
 }
 function visibleFromCamera(g){
  for(const pose of poses(g)){
@@ -7997,7 +8284,8 @@ function visibleFromCamera(g){
 }
 function selectRectangle(rect){
  clearRotorSelection();
- const candidates=groups.filter(g=>{const b=screenBounds(g);return b&&b.right>=rect.left&&b.left<=rect.right&&b.bottom>=rect.top&&b.top<=rect.bottom&&visibleFromCamera(g);}).sort((a,b)=>a.body.position.distanceTo(V(...camera))-b.body.position.distanceTo(V(...camera)));
+ const view=screenBoundsView();
+ const candidates=groups.filter(g=>{const b=screenBounds(g,view);return b&&b.right>=rect.left&&b.left<=rect.right&&b.bottom>=rect.top&&b.top<=rect.bottom&&visibleFromCamera(g);}).sort((a,b)=>a.body.position.distanceTo(V(...camera))-b.body.position.distanceTo(V(...camera)));
  const accepted=[];let pieces=0,weight=0;
  for(const g of candidates){const w=totalWeight(g);if(pieces+g.parts.length>settings.maxSelect)continue;accepted.push(g);pieces+=g.parts.length;weight+=w;}
  for(const g of accepted)resetFeederIdle(g);
@@ -8062,11 +8350,17 @@ function duplicateSelection(){
 const callout=document.querySelector('#callout'),calloutPath=document.querySelector('#callout-path'),calloutText=document.querySelector('#callout-text');
 let calloutState={g:null,since:0,nextLayout:0,side:1,dy:-34};
 function placeCallout(g,anchor){
- const w=canvas.clientWidth,h=canvas.clientHeight,occupied=groups.filter(o=>o!==g).map(screenBounds).filter(Boolean);let chosen=null;
+ const view=screenBoundsView(),w=view.width,h=view.height,occupied=[];
+ for(const other of groups)if(other!==g){const rect=screenBounds(other,view);if(rect)occupied.push(rect);}
+ let chosen=null;
  for(const side of [-1,1])for(const dy of [-34,34,-64,64]){
   const endX=clamp(anchor.x+side*128,18,w-18),y=clamp(anchor.y+dy,25,h-115),left=side>0?endX+8:endX-164,right=left+156;
   let score=(left<12||right>w-12)?10000:0;
-  for(const r of occupied){const ox=Math.max(0,Math.min(right,r.right+8)-Math.max(left,r.left-8)),oy=Math.max(0,Math.min(y+90,r.bottom+8)-Math.max(y-5,r.top-8));score+=ox*oy;}
+  for(const r of occupied){
+   if(r.right+8<=left||r.left-8>=right||r.bottom+8<=y-5||r.top-8>=y+90)continue;
+   score+=(Math.min(right,r.right+8)-Math.max(left,r.left-8))*(Math.min(y+90,r.bottom+8)-Math.max(y-5,r.top-8));
+   if(chosen&&score>=chosen.score)break;
+  }
   score+=Math.abs(dy)*.1;if(!chosen||score<chosen.score)chosen={side,dy,score};
  }
  return chosen;
@@ -8186,9 +8480,16 @@ function drawStructureOutlines(){
  const selectedGroups=new Set(partSelection?[]:selectionGroups());
  const chosenRotors=selectedRotors(),rotorParts=new Map(),parts=chosenRotors.length?mechanicalPartIndex():null;
  for(const rotor of chosenRotors)for(const id of [rotor.aId,rotor.bId]){const hit=parts.get(id);if(!hit)continue;if(!rotorParts.has(hit.g))rotorParts.set(hit.g,new Set());rotorParts.get(hit.g).add(hit.part);}
+ const instanceBlocks=blockInstances&&groups.length>=32;
  for(const g of groups){const visible=renderGroupVisible(g);if(!visible&&(!visuals.markers||!selectedGroups.has(g)))continue;const chosen=selectedGroups.has(g);
+  if(instanceBlocks&&visible&&g.block&&!chosen&&!rotorParts.has(g)){
+   const pose=renderBlockPose(g),size=pose.size;
+   if(renderSphereVisible(pose.p,Math.hypot(size.x,size.y,size.z)/2+.02))blockInstances.add(pose,.0009);
+   continue;
+  }
+  flushBlockInstances(true);
   if(visible){
-   if(g.block){const p=moodVisualPose(g,blockPose(g));drawOutline(p.p,p.q,p.size,.88,chosen);}
+   if(g.block){const p=renderBlockPose(g);drawOutline(p.p,p.q,p.size,.88,chosen);}
    else if(chosen||visuals.style==='cel')drawRigidOutline(g,.85,chosen);
   }
   // A screen-space marker extends beyond its body's bound. Keep it separate
@@ -8196,6 +8497,7 @@ function drawStructureOutlines(){
   if(chosen&&visuals.markers){const bb=bounds(g);drawSelectionMarker(V(bb.center.x,bb.max.y+.025,bb.center.z),simTime);}
   if(visible&&rotorParts.has(g))for(const part of rotorParts.get(g))drawUnitOutline(g.virtualConveyor?virtualConveyorVisualPose(g,part):partPose(g,part),1,true);
  }
+ flushBlockInstances(true);
  if(visuals.markers)for(const rotor of chosenRotors){const p=rotorMenuPoint(rotor);drawSelectionMarker(V(p.x,p.y+CUBE_SIZE*1.5,p.z),simTime);}
  gl.depthMask(true);gl.disable(gl.BLEND);
 }
@@ -10335,16 +10637,16 @@ function onPuzzleButton(g){
  if(!puzzle.active||g.route||g.haulJob)return false;
  const b=bounds(g);return puzzle.buttons.some(p=>b.min.y<(p.surface||0)+.02&&b.min.x>=p.p.x-p.half-.006&&b.max.x<=p.p.x+p.half+.006&&b.min.z>=p.p.z-p.half-.006&&b.max.z<=p.p.z+p.half+.006);
 }
-// Unattached sleeping cubes recover charge and advance their idle clocks,
+// Unattached sleeping pieces recover charge and advance their idle clocks,
 // even in a lab with independent spinning wheels or moving cubes.
  // Coalesce their visits only inside a single synchronous advanceSimulation.
  // Apply the original additions individually (including rounding) before a
  // logic tick, a wake, or return to the renderer/caller. Near a transition or
  // with other equipment the general path keeps its original evaluation order.
 function beginIdleMoodBatch(seconds){
- if(awakeGroups.size===groups.length||!groups.length||story.scene!=='lab'||puzzle.active||story.firstCycle||story.encounter||story.passage||
-    activePressureButtons().length||rotors.some(r=>r.servo||r.mount!=='wheel')||held||cargos.length||families.length||coolers.length||blueprints.length||
-    robotArms.length||robotGrips.size||conveyors.length||ceilingFeeders.length||feederDrops.size||disassemblyJobs.length||
+ if(moodSettings.recovery<0||awakeGroups.size===groups.length||!groups.length||story.scene!=='lab'||puzzle.active||story.firstCycle||story.encounter||story.passage||
+    activePressureButtons().length||rotors.some(r=>r.servo||r.mount!=='wheel')||held||cargos.length||coolers.length||blueprints.length||
+    robotArms.length||robotGrips.size||conveyors.length||
     navigationJobs.size||powerCables.length||powerReservoirs.length||cutterRuns.size||cutterPassParts.size||
     world._listeners?.preStep?.length||world._listeners?.postStep?.length)return;
  const bound=seconds+FIXED_STEP+.000001,idle=[],other=[];
@@ -10352,8 +10654,8 @@ function beginIdleMoodBatch(seconds){
   if(g.route||g.pendingMoodOrder||g.haulJob||g.blueprintJob||g.robotHeld||g.robotGrip||g.cooler||g.storySocket||g.body.preStep||g.body.postStep)return;
   if(awakeGroups.has(g)||g.parts.length!==1||g.moodHadTask||rotors.length&&rotorForGroup(g)){other.push(g);continue;}
   const p=g.parts[0],m=p.mood;
-  if(p.shape!=='cube'||m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory||
-     m.state!=='neutral'||m.energy<.025||m.calm||m.agitation||m.blocked||m.blend[0]!==1||m.blend[1]||m.blend[2]||
+  if(m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory||
+     m.state!=='neutral'||m.energy<.025||m.calm!==0||m.agitation!==0||m.blocked!==0||!(m.personality>=0&&m.personality<=1)||m.blend[0]!==1||m.blend[1]||m.blend[2]||
      m.fullTime+bound>=6||m.idle+bound>=moodSettings.idleSeconds*(.85+.3*m.personality)){other.push(g);continue;}
   idle.push(g);
  }
@@ -10364,8 +10666,10 @@ function flushIdleMoods(){
  if(!batch?.steps.length)return;
  for(const g of batch.idle){
   const m=g.parts[0].mood;
+  const factor=.9+.2*m.personality;
   for(const dt of batch.steps){
-   m.energy=clamp(m.energy+dt*moodSettings.recovery*(.9+.2*m.personality)*20/batch.capacity,0,1);
+   const recovered=m.energy+dt*moodSettings.recovery*factor*20/batch.capacity;
+   m.energy=recovered>=1?1:recovered<=0?0:recovered;
    m.idle+=dt;m.fullTime=m.energy>.995?m.fullTime+dt:0;
   }
   if(g.moodLastPosition)g.moodLastPosition.copy(g.body.position);else g.moodLastPosition=g.body.position.clone();
@@ -10378,23 +10682,30 @@ function updateMoods(dt){
  const batch=idleMoodBatch;
  if(batch){batch.steps.push(dt);if(!batch.other.length)return;}
  let retried=false;const externalInternals=externallyPoweredInternalIds();
+ const blend=1-Math.exp(-5*dt),defaultCapacity=QBitsWorkshop.SPEC.battery[1]*batterySceneScale();
  for(const g of batch?.other||groups){
-  const previous=g.moodLastPosition||g.body.position;const travel=Math.min(Math.hypot(g.body.position.x-previous.x,g.body.position.z-previous.z),6*dt);g.moodLastPosition=g.body.position.clone();
-  const carried=!!held&&(held.items||[held]).some(i=>i.g===g),job=g.haulJob,slot=job?.slots.find(s=>s.g===g),task=!!(g.route||job||g.pendingMoodOrder||g.blueprintJob||g.robotHeld||g.robotGrip||g.parts.some(p=>robotWorkingParts.has(p))),duty=onPuzzleButton(g)||onCampaignPad(g)||!!g.storySocket||!!g.cooler;
-  const waiting=!!job&&(job.phase==='planning'||slot?.ready&&['reuniendo','descansando'].includes(job.phase)),resting=!groupWilling(g),moving=travel>dt*.006;
+  const carried=!!held&&(held.items||[held]).some(i=>i.g===g),job=g.haulJob,slot=job?.slots.find(s=>s.g===g),task=!!(g.route||job||g.pendingMoodOrder||g.blueprintJob||g.robotHeld||g.robotGrip||robotWorkingParts.size&&g.parts.some(p=>robotWorkingParts.has(p))),duty=onPuzzleButton(g)||onCampaignPad(g)||!!g.storySocket||!!g.cooler;
+  const waiting=!!job&&(job.phase==='planning'||slot?.ready&&['reuniendo','descansando'].includes(job.phase)),resting=task&&!groupWilling(g);
   const working=!carried&&!resting&&(!!g.route||!!job&&!waiting&&job.phase!=='bloqueado');
+  // Travel affects only a working route or haul. Record the current position
+  // on every tick so the first tick of the next order uses the same origin.
+  const position=g.body.position,previous=g.moodLastPosition||position;
+  const travel=working?Math.min(Math.hypot(position.x-previous.x,position.z-previous.z),6*dt):0,moving=travel>dt*.006;
+  if(g.moodLastPosition)g.moodLastPosition.copy(position);else g.moodLastPosition=position.clone();
   const blocked=!carried&&!resting&&((g.pendingMoodOrder?.reason==='bloqueo')||!!job&&job.phase==='bloqueado'||working&&!moving&&!g.route?.align&&!slot?.ready);
   const effort=job?1+Math.min(1,job.cargo.required/Math.max(1,job.slots.reduce((n,s)=>n+groupWorkUnits(s.g),0)))*.65:1;
-  for(const part of g.parts){const m=part.mood;if(m.production||isExternalBattery(part)||story.passage||story.firstCycle&&g.storyEmerging)continue;
+  for(const part of g.parts){const m=part.mood;if(m.production||m.externalBattery&&isExternalBattery(part)||story.passage||story.firstCycle&&g.storyEmerging)continue;
    if(g.moodHadTask&&!task){m.calm=2;m.idle=0;m.fullTime=0;if(m.state!=='restless')m.state='neutral';}
-   m.calm=Math.max(0,m.calm-dt);
-   if(!externalInternals.has(part.id)){
-    if(working&&moving){m.energy=clamp(m.energy-travel*moodSettings.drain*effort*QBitsWorkshop.movementFactors(part).energy*20/gameBatteryCapacity(part)-dt*.0015*20/gameBatteryCapacity(part),0,1);m.idle=0;m.boredOnce=false;}
-    else if(!openingOwnsPart(part.id)&&!rotorForPart(part.id)?.powerActive&&!robotWorkingParts.has(part))m.energy=clamp(m.energy+dt*moodSettings.recovery*(.9+.2*m.personality)*20/gameBatteryCapacity(part),0,1);
+   if(m.calm!==0)m.calm=Math.max(0,m.calm-dt);
+   const powered=rotors.length&&rotorForPart(part.id)?.powerActive,external=externalInternals.has(part.id);
+   if(!external){
+    const capacity=m.workshop||m.externalBattery||m.cutEnergyScale!==undefined?gameBatteryCapacity(part):defaultCapacity;
+    if(working&&moving){m.energy=clamp(m.energy-travel*moodSettings.drain*effort*QBitsWorkshop.movementFactors(part).energy*20/capacity-dt*.0015*20/capacity,0,1);m.idle=0;m.boredOnce=false;}
+    else if(!powered&&!openingOwnsPart(part.id)&&!robotWorkingParts.has(part))m.energy=clamp(m.energy+dt*moodSettings.recovery*(.9+.2*m.personality)*20/capacity,0,1);
    }
-   if(task||carried||duty||rotorForPart(part.id)?.powerActive){m.idle=0;m.boredOnce=false;}else m.idle+=dt;
-   m.blocked=blocked?m.blocked+dt:Math.max(0,m.blocked-dt*2);
-   m.agitation=clamp(m.agitation+(blocked&&m.blocked>3?dt*.09:-dt*.20),0,1);
+   if(task||carried||duty||powered){m.idle=0;m.boredOnce=false;}else m.idle+=dt;
+   if(blocked||m.blocked!==0)m.blocked=blocked?m.blocked+dt:Math.max(0,m.blocked-dt*2);
+   if(blocked||m.agitation!==0)m.agitation=clamp(m.agitation+(blocked&&m.blocked>3?dt*.09:-dt*.20),0,1);
    if(m.state!=='restless'&&(m.energy<.025||m.agitation>.72||!m.boredOnce&&m.idle>moodSettings.idleSeconds*(.85+.3*m.personality))){
     const reason=m.energy<.025?'agotado':m.agitation>.72?'bloqueado':'sin actividad';
     beginMoodEpisode(m,reason);if(reason==='sin actividad')m.boredOnce=true;
@@ -10407,8 +10718,8 @@ function updateMoods(dt){
     if(m.state==='excited'&&(m.energy<.82||duty||m.calm>0))m.state='neutral';
     if(m.state==='neutral'&&m.fullTime>6)m.state='excited';
    }
-   if(!externalInternals.has(part.id)&&g.cooler&&g.cooler.entries.get(part.id)?.done)m.energy=Math.min(m.energy,alphaSettings.exitEnergy);
-   const target=m.state==='excited'?1:m.state==='restless'?2:0,blend=1-Math.exp(-5*dt);
+   if(!external&&g.cooler&&g.cooler.entries.get(part.id)?.done)m.energy=Math.min(m.energy,alphaSettings.exitEnergy);
+   const target=m.state==='excited'?1:m.state==='restless'?2:0;
    for(let i=0;i<3;i++)m.blend[i]+=((i===target?1:0)-m.blend[i])*blend;
   }
   g.moodHadTask=task;g.moodDuty=duty;g.moodCarried=carried;
@@ -10422,13 +10733,14 @@ function updateMoods(dt){
  }
 }
 function moodVisualPose(g,pose){
- if(g.storySocket)return pose;
- if(g.parts.length!==1||g.route||g.haulJob&&groupWilling(g)||g.moodDuty||g.cooler||g.moodCarried||g.body.velocity.norm()>.03)return pose;
+ if(g.storySocket||g.parts.length!==1)return pose;
+ const m=g.parts[0].mood,joy=m.blend[1],restless=m.blend[2];
+ if(joy+restless<.001)return pose;
+ if(g.route||g.haulJob&&groupWilling(g)||g.moodDuty||g.cooler||g.moodCarried||g.body.velocity.norm()>.03)return pose;
  // Attached pieces and trajectory markers share their collider's pose.
  // Mood gestures would separate joints or clip a fixed pixel face.
  if(g.parts[0].mood.trajectory||g.parts[0].mood.cutter||g.robotGrip||g.robotHeld||rotorForGroup(g))return pose;
- const m=g.parts[0].mood,phase=simTime*(2.1+m.personality*.4)+g.parts[0].id,joy=m.blend[1],restless=m.blend[2],pulse=Math.max(0,Math.sin(phase));
- if(joy+restless<.001)return pose;
+ const phase=simTime*(2.1+m.personality*.4)+g.parts[0].id,pulse=Math.max(0,Math.sin(phase));
  const q=Q();q.setFromAxisAngle(V(0,0,1),joy*Math.sin(phase)*.018+restless*Math.sin(simTime*28+phase)*(.008+.014*(m.severity||1)));
  // Render-only gestures never move colliders or remove weight from a switch.
  const result={...pose,p:add(pose.p,V(restless*Math.sin(simTime*31+phase)*(.00045+.0008*(m.severity||1)),joy*pulse*pulse*.002+restless*Math.pow(Math.max(0,Math.sin(simTime*8+phase)),12)*.005*(m.severity||1),0)),q:q.mult(pose.q)};

@@ -46,6 +46,46 @@
   }
   return {bind,unbind,release,get supported(){return !!arrays;}};
  }
+ // Stream a rigid pose per instance. The shared geometry and its piece-local
+ // shading stay in the original vertex buffer. The caller flushes before any
+ // intervening material or overlay to preserve depth and blend order.
+ function poseInstances(gl,program){
+  let draw,divisor;
+  if('drawArraysInstanced' in gl && 'vertexAttribDivisor' in gl){
+   draw=count=>gl.drawArraysInstanced(gl.TRIANGLES,0,count,used);
+   divisor=(index,value)=>gl.vertexAttribDivisor(index,value);
+  }else{
+   const ext=gl.getExtension?.('ANGLE_instanced_arrays');
+   if(!ext?.drawArraysInstancedANGLE||!ext.vertexAttribDivisorANGLE)return null;
+   draw=count=>ext.drawArraysInstancedANGLE(gl.TRIANGLES,0,count,used);
+   divisor=(index,value)=>ext.vertexAttribDivisorANGLE(index,value);
+  }
+  const layout=[['aInstanceCenter',3,0],['aInstanceQuaternion',4,12],['aInstanceDimensions',3,28]]
+   .map(([name,size,offset])=>[gl.getAttribLocation(program,name),size,offset]);
+  const buffer=gl.createBuffer();if(!buffer)return null;
+  let used=0,data=new Float32Array(10*64);
+  return {
+   get count(){return used;},
+   add(pose,padding=0){
+    if((used+1)*10>data.length){const grown=new Float32Array(data.length*2);grown.set(data);data=grown;}
+    let i=(used++)*10;
+    const {p,q,size}=pose;
+    data[i++]=p.x;data[i++]=p.y;data[i++]=p.z;
+    data[i++]=q.x;data[i++]=q.y;data[i++]=q.z;data[i++]=q.w;
+    data[i++]=size.x+padding;data[i++]=size.y+padding;data[i]=size.z+padding;
+   },
+   flush(vertices){
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,used*10),gl.STREAM_DRAW);
+    for(const [index,size,offset] of layout){
+     gl.enableVertexAttribArray(index);gl.vertexAttribPointer(index,size,gl.FLOAT,false,40,offset);divisor(index,1);
+    }
+    draw(vertices);
+    for(const [index] of layout){divisor(index,0);gl.disableVertexAttribArray(index);}
+    used=0;
+   }
+  };
+ }
  const vertex=`attribute vec2 aScreen;varying vec2 vUV;void main(){vUV=aScreen*.5+.5;gl_Position=vec4(aScreen,0.,1.);}`;
  // Five bilinear taps are a nine-tap Gaussian. The two half-resolution passes
  // cost only 2.5 full-screen samples and never soften the original scene.
@@ -128,5 +168,5 @@
   }
   return {bind,maxAnisotropy:max};
  }
- window.QBitsGraphics={context,geometryBindings,create,surface,vertex,fragment,blurFragment};
+ window.QBitsGraphics={context,geometryBindings,poseInstances,create,surface,vertex,fragment,blurFragment};
 })();
