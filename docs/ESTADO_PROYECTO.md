@@ -1,6 +1,10 @@
 # Q-bits — punto de continuación
 
-Actualizado el 28 de noviembre de 2026 para `dbastias37/Q-bits`.
+Actualizado el 30 de noviembre de 2026 para `dbastias37/Q-bits`.
+
+## Spike de motores · Bloque 0 (30 nov 2026)
+
+El Bloque 0 concluye que conviene conservar Cannon 0.6.2 parcheado como motor del juego. En Chromium, Rapier acelera la física de 64 rotores 4,13× a 60 Hz y 4,30× a 240 Hz. La pila de 400 cubos alcanza 1,68× y 1,63× respectivamente, por debajo de las 2× requeridas. En Node ambas escenas superan el umbral. Las doce pruebas del spike cubren también el freno pasivo, el torque y la tracción de la cinta. El siguiente ensayo recomendado es perfilar los contactos de la pila con Cannon y comparar por separado los renderers en una GPU física. [Resultados y datos del Bloque 0](../spike/RESULTADOS.md).
 
 ## Monitores de materia y procesos (28 nov 2026)
 
