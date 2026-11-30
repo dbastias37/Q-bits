@@ -18,7 +18,7 @@
    ['quality','Calidad predefinida','select',[['low','Rendimiento'],['balanced','Equilibrado'],['high','Alta'],['custom','Personalizado']]],
    ['culling','Descartar fuera de cámara (culling)','check'],
    ['cubeEmotions','Emociones de los cubos','check'],
-   ['physicsHz','Pasos de simulación por segundo','select',[[240,'240 · Predeterminado'],[120,'120 · Prueba'],[60,'60 · Prueba']]],
+   ['physicsHz','Pasos de simulación por segundo','select',[[60,'60 Hz · Predeterminado'],[120,'120 Hz'],[240,'240 Hz · Mayor precisión']]],
    ['resolution','Escala de resolución','range',50,150,5,' %'],['sampling','Muestreo de imagen','select',[[1,'1×'],[1.5,'1,5×'],[2,'2×']]],['textureScale','Escalado de textura','select',[[.25,'25 %'],[.5,'50 %'],[1,'100 %'],[2,'200 %'],[4,'400 %']]],
    ['filter','Filtrado de textura','select',[['nearest','Píxel / vecino más cercano'],['linear','Bilineal'],['trilinear','Trilineal']]],['anisotropy','Filtrado anisotrópico','select',[[1,'Desactivado'],[2,'2×'],[4,'4×'],[8,'8×'],[16,'16×']]],['shadows','Sombras','select',[['off','Desactivadas'],['soft','Suaves'],['sharp','Alta · contorno definido']]],['lighting','Iluminación mejorada','range',0,100,1,' %'],['fps','Límite de fotogramas','select',[[0,'Frecuencia de pantalla'],[30,'30 FPS'],[60,'60 FPS'],[120,'120 FPS']]]
   ],audio:[['music','Música ambiental','check'],['volume','Volumen de música','range',0,100,1,' %'],['guideVoice','Voz del guía','check'],['guideVolume','Volumen del guía','range',0,100,1,' %'],['footsteps','Pisadas de los Q-bits','check'],['footstepVolume','Volumen de pisadas','range',0,100,1,' %'],['joinSounds','Unión de bloques','check'],['joinVolume','Volumen de uniones','range',0,100,1,' %']]};
@@ -115,7 +115,7 @@
    else if(tab==='subtitles')renderSubtitles();
    else for(const [key,title,type,...args]of tabs[tab]){
     const holder=profileKeys.has(key)?tx.draft.profiles[tx.draft.style]:tx.draft;
-    field(holder,key,title,type,args,{note:key==='culling'?'Omite el dibujo fuera del campo de visión. La física, la energía y las máquinas siguen funcionando.':key==='cubeEmotions'?'Activa gestos, estados de ánimo y diálogo espontáneo. La energía y las máquinas siguen funcionando. Los encuentros guiados de la campaña conservan su guion.':key==='physicsHz'?'Se aplica al guardar y mantiene la velocidad del juego. Si aparecen temblores o piezas que se atraviesan, vuelve a 240.':undefined,onChange:value=>{
+    field(holder,key,title,type,args,{note:key==='culling'?'Omite el dibujo fuera del campo de visión. La física, la energía y las máquinas siguen funcionando.':key==='cubeEmotions'?'Activa gestos, estados de ánimo y diálogo espontáneo. La energía y las máquinas siguen funcionando. Los encuentros guiados de la campaña conservan su guion.':key==='physicsHz'?'60 Hz reduce el trabajo de la CPU. Usa 240 Hz si el brazo se detiene al recoger o si un cubo rápido atraviesa un panel. Se aplica al guardar.':undefined,onChange:value=>{
      if(key==='quality'){P.setQuality(tx.draft,value);render();}
      else if(key==='style')render();
      else if(tab==='performance'&&key!=='culling'&&key!=='physicsHz'&&key!=='cubeEmotions'){tx.draft.quality='custom';const select=document.querySelector('#pref-quality');if(select)select.value='custom';}
