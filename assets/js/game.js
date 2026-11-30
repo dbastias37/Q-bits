@@ -374,10 +374,11 @@ const fragmentSource = `
       float edge = smoothstep(0.0, 0.06, min(0.5 - abs(uv.x), 0.5 - abs(uv.y)));
       gl_FragColor = vec4(mix(uTint.rgb, vec3(1.0), 0.22 + wave * 0.035), uTint.a * edge * (0.54 + wave * 0.04 + ripple * 0.025)); return;
     }
-    if (uKind > 4.5) {
+    if (uKind > 4.5 || vPartMark < -.5) {
       vec3 lightDir = normalize(vec3(-0.6, 1.0, 0.35));
       float light = 0.77 + 0.22 * max(0.0, dot(vNormal, lightDir)) + 0.06 * max(0.0, dot(vNormal, normalize(vec3(0.7,0.2,-0.6))));
-      gl_FragColor = vec4(clamp(markedAlbedo(uTint.rgb) * lightBands(light) * surfaceGrain() + accentLight(), 0.0, 1.0), uTint.a);
+      vec3 albedo = vPartMark < -2.5 ? vec3(.53,.59,.58) : vPartMark < -1.5 ? vec3(.20,.23,.24) : vPartMark < -.5 ? vec3(.48) : markedAlbedo(uTint.rgb);
+      gl_FragColor = vec4(clamp(albedo * lightBands(light) * surfaceGrain() + accentLight(), 0.0, 1.0), vPartMark < -.5 ? 1.0 : uTint.a);
       return;
     }
     if (uKind > 2.5) {
@@ -8170,13 +8171,140 @@ function drawGroupShadows(){
  if(sharp)tint(.04,.06,.06,.23);
  submitDraw(gl.TRIANGLES,0,groupShadowUsed/6);
 }
+// Store the original piece-local triangles and shader pose for contiguous runs
+// of stationary singles. This works on WebGL 1 without instancing. Maintaining
+// group, face and edge order preserves depth ties and translucent contours.
+const restPageSize=32,restPages=[];
+const restPoseAttributes=['aInstanceCenter','aInstanceQuaternion','aInstanceDimensions'].map(name=>gl.getAttribLocation(program,name));
+let restScratch=null,restBuilds=0,restViewStamp=[],restViewSerial=0,restViewStable=0,restSelection=null,restFrame=0;
+function releaseRestPage(page){
+ if(page?.buffer)deleteRenderBuffer(page.buffer);
+}
+function beginRestPages(){
+ restFrame++;restBuilds=0;
+ const large=groups.length>=128&&groups.length<=MAX_QUBITS;
+ const length=large?Math.ceil(groups.length/restPageSize):0;
+ while(restPages.length>length)releaseRestPage(restPages.pop());
+ if(!large||partSelection||selectedRotorIds.length||visuals.style==='cel'||!renderVisibility.active)return false;
+ restSelection=new Set(selectionGroups());
+ const stamp=[renderVisibility.enabled,...camera,yaw,pitch,heldFocus.focal,canvas.width,canvas.height,visuals.jitter];
+ if(stamp.every((value,i)=>value===restViewStamp[i]))restViewStable++;
+ else{restViewStamp=stamp;restViewSerial++;restViewStable=0;}
+ return true;
+}
+function restPieceEligible(g){
+ if(g.body.sleepState!==CANNON.Body.SLEEPING||g.parts.length!==1||g.virtualConveyor||g.family||restSelection.has(g))return false;
+ const m=g.parts[0].mood;
+ return !m.externalBattery&&!m.production&&!m.gripper&&m.blend[1]+m.blend[2]<.001;
+}
+function restPieceDrawMask(g){
+ if(!renderGroupVisible(g))return 0;
+ if(g.block){
+  const {p,size}=renderBlockPose(g);
+  return renderSphereVisible(p,Math.hypot(size.x,size.y,size.z)/2+.02)?3:1;
+ }
+ const pose=partPose(g,g.parts[0]),mesh=unitMeshes[g.parts[0].shape];
+ return renderSphereVisible(pose.p,(geometryRadii.get(mesh.buffer)||1)*CUBE_SIZE)?1:0;
+}
+function restPageMatches(page,start,end){
+ if(!page||page.count!==end-start)return false;
+ const recull=page.view!==restViewSerial;
+ for(let j=start;j<end;j++){
+  const g=groups[j],rec=page.records[j-start];
+  if(g!==rec.g||!restPieceEligible(g))return false;
+  const part=g.parts[0],p=g.body.position,q=g.body.quaternion,oq=part.q,off=part.offset,block=g.block;
+  if(part!==rec.part||part.shape!==rec.shape||block!==rec.block||g.body.boundingRadius!==rec.radius||
+     p.x!==rec.x||p.y!==rec.y||p.z!==rec.z||q.x!==rec.qx||q.y!==rec.qy||q.z!==rec.qz||q.w!==rec.qw||
+     off.x!==rec.ox||off.y!==rec.oy||off.z!==rec.oz||oq.x!==rec.ix||oq.y!==rec.iy||oq.z!==rec.iz||oq.w!==rec.iw)return false;
+  if(block&&(block.size.x!==rec.sx||block.size.y!==rec.sy||block.size.z!==rec.sz||
+     block.center.x!==rec.cx||block.center.y!==rec.cy||block.center.z!==rec.cz))return false;
+  if(recull&&restPieceDrawMask(g)!==rec.mask)return false;
+ }
+ page.view=restViewSerial;
+ return true;
+}
+// 20 floats per vertex: original position/normal, edge metadata, material,
+// centre, quaternion and dimensions. The pose takes the same shader path as
+// the immediate draw. A negative mark denotes an unselected pyramid, metal
+// enganche or its tip; positive marks retain the per-piece selection tint.
+function writeRestMesh(cursor,source,stride,pose,size,material,outline){
+ const data=restScratch,p=pose.p,q=pose.q,padding=outline?.0009:0;
+ for(let i=0;i<source.length;i+=stride){
+  for(let v=0;v<6;v++)data[cursor++]=source[i+v];
+  for(let v=6;v<9;v++)data[cursor++]=outline?source[i+v]:0;
+  data[cursor++]=material===-2&&i>=30*stride?-3:material;
+  data[cursor++]=p.x;data[cursor++]=p.y;data[cursor++]=p.z;
+  data[cursor++]=q.x;data[cursor++]=q.y;data[cursor++]=q.z;data[cursor++]=q.w;
+  data[cursor++]=size.x+padding;data[cursor++]=size.y+padding;data[cursor++]=size.z+padding;
+ }
+ return cursor;
+}
+function buildRestPage(start,end){
+ for(let j=start;j<end;j++)if(!restPieceEligible(groups[j]))return null;
+ // Maximum solid is the 42-vertex enganche and maximum box outline is 72.
+ restScratch??=new Float32Array(restPageSize*(42+72)*20);
+ const records=[],edges=[],cubeSize=V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE);
+ let cursor=0;
+ for(let j=start;j<end;j++){
+  const g=groups[j],part=g.parts[0],{position:p,quaternion:q}=g.body,oq=part.q,off=part.offset,block=g.block;
+  const r={g,part,block,shape:part.shape,radius:g.body.boundingRadius,x:p.x,y:p.y,z:p.z,qx:q.x,qy:q.y,qz:q.z,qw:q.w,
+           ox:off.x,oy:off.y,oz:off.z,ix:oq.x,iy:oq.y,iz:oq.z,iw:oq.w,mask:restPieceDrawMask(g)};
+  if(block)Object.assign(r,{cx:block.center.x,cy:block.center.y,cz:block.center.z,sx:block.size.x,sy:block.size.y,sz:block.size.z});
+  records.push(r);if(!r.mask)continue;
+  const pose=block?renderBlockPose(g):partPose(g,part),size=block?.size||cubeSize;
+  const material=part.shape==='cube'?0:part.shape==='coupler'?-2:-1;
+  cursor=writeRestMesh(cursor,unitMeshes[part.shape].data,6,pose,size,material,false);
+  if(r.mask&2)edges.push(pose);
+ }
+ const solids=cursor/20;
+ for(const pose of edges)cursor=writeRestMesh(cursor,boxOutlineVertexData,9,pose,pose.size,0,true);
+ const buffer=gl.createBuffer();if(!buffer)return null;
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,restScratch.subarray(0,cursor),gl.STATIC_DRAW);
+ boundGeometry=null;restBuilds++;
+ return {count:end-start,solids,outlines:cursor/20-solids,records,buffer,view:restViewSerial};
+}
+function restPageAt(start){
+ const index=start/restPageSize,end=Math.min(start+restPageSize,groups.length);
+ const old=restPages[index];
+ if(restPageMatches(old,start,end))return old;
+ releaseRestPage(old);
+ // During a pan keep the pieces on their immediate path if their culling
+ // changed. When the view settles, build at most 64 pieces per frame.
+ return restPages[index]=restBuilds<2&&restViewStable>=2?buildRestPage(start,end):null;
+}
+function drawRestPage(page,outline){
+ const count=outline?page.outlines:page.solids;if(!count)return;
+ sceneGeometryBindings?.unbind();boundGeometry=null;gl.bindBuffer(gl.ARRAY_BUFFER,page.buffer);
+ for(let i=0;i<attributes.length;i++){
+  const location=attributes[i][0];gl.enableVertexAttribArray(location);
+  gl.vertexAttribPointer(location,3,gl.FLOAT,false,80,outline&&i>1?24:(i%2)*12);
+ }
+ for(let i=0;i<3;i++){
+  const location=restPoseAttributes[i];gl.enableVertexAttribArray(location);
+  gl.vertexAttribPointer(location,i===1?4:3,gl.FLOAT,false,80,[40,52,68][i]);
+ }
+ gl.enableVertexAttribArray(partMarkAttribute);gl.vertexAttribPointer(partMarkAttribute,1,gl.FLOAT,false,80,36);
+ if(outline){tint(.48,.51,.54,.88);gl.uniform2f(uniforms.uOutlineStroke,1,Math.max(1,previewViewport?.height||canvas.clientHeight));}
+ gl.uniform1i(uniforms.uUseInstances,1);gl.uniform1f(uniforms.uKind,outline?18:1);
+ submitDraw(gl.TRIANGLES,outline?page.solids:0,count);
+ gl.uniform1i(uniforms.uUseInstances,0);
+ for(const location of restPoseAttributes)gl.disableVertexAttribArray(location);
+ gl.disableVertexAttribArray(partMarkAttribute);gl.vertexAttrib1f(partMarkAttribute,0);
+}
+
 function drawQubits(){
  if(traceCall)traceCall('drawQubits');
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  if(visuals.shadows!=='off')drawGroupShadows();
  gl.depthMask(true);gl.disable(gl.BLEND);
  const instanceBlocks=blockInstances&&groups.length>=32;
- for(const g of groups){
+ const cacheRest=beginRestPages();
+ for(let groupIndex=0;groupIndex<groups.length;groupIndex++){
+  if(cacheRest&&groupIndex%restPageSize===0){
+   const page=restPageAt(groupIndex);
+   if(page){flushBlockInstances(false);page.frame=restFrame;drawRestPage(page,false);groupIndex+=page.count-1;continue;}
+  }
+  const g=groups[groupIndex];
   if(!renderGroupVisible(g))continue;
   if(instanceBlocks&&g.block&&g.parts.length===1&&!g.virtualConveyor&&!partSelection?.members.has(g)){
    const m=g.parts[0].mood;
@@ -8187,7 +8315,7 @@ function drawQubits(){
   flushBlockInstances(false);
   if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
  flushBlockInstances(false);
- drawCeilingFeeders();drawConveyors();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines();drawServoGuides();drawGuides();drawTaskGuides();
+ drawCeilingFeeders();drawConveyors();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);drawServoGuides();drawGuides();drawTaskGuides();
 }
 addQubit([position[0]-Math.sin(yaw)*1.25,HALF+.003,position[2]-Math.cos(yaw)*1.25]);
 
@@ -8392,6 +8520,7 @@ for(let axis=0;axis<3;axis++)for(const a of [-.5,.5])for(const b of [-.5,.5]){
 // Renderer-owned unit box, shared by every regular block, cargo and box guide.
 // Only its pose, dimensions and stroke uniforms change; no per-body cache or
 // topology invalidation is needed. Rigid irregular outlines keep unit scale.
+let boxOutlineVertexData;
 const boxOutlineGeometry=(()=>{
  const data=new Float32Array(12*6*9);let cursor=0;
  for(let i=0;i<edgeData.length;i+=12)for(let vertex=0;vertex<6;vertex++){
@@ -8399,7 +8528,7 @@ const boxOutlineGeometry=(()=>{
   data[cursor++]=vertex===2||vertex===3||vertex===5?1:0;
   data[cursor++]=vertex===0||vertex===2||vertex===3?1:-1;data[cursor++]=0;
  }
- const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);boundGeometry=null;return b;
+ boxOutlineVertexData=data;const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);boundGeometry=null;return b;
 })();
 function drawOutline(p,q,size,alpha=.85,selectedOutline=false){
  if(!renderSphereVisible(p,Math.hypot(size.x,size.y,size.z)/2+.02))return;
@@ -8475,13 +8604,16 @@ function updateSelectionHud(){
  const available=active&&(!!selected?.g||multiSelection.length>0)&&!selectedRotorIds.length;
  selectionHud.update(available&&hudInputActive?selectionHudSnapshot():[],{available});
 }
-function drawStructureOutlines(){
+function drawStructureOutlines(restPass=0){
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  const selectedGroups=new Set(partSelection?[]:selectionGroups());
  const chosenRotors=selectedRotors(),rotorParts=new Map(),parts=chosenRotors.length?mechanicalPartIndex():null;
  for(const rotor of chosenRotors)for(const id of [rotor.aId,rotor.bId]){const hit=parts.get(id);if(!hit)continue;if(!rotorParts.has(hit.g))rotorParts.set(hit.g,new Set());rotorParts.get(hit.g).add(hit.part);}
  const instanceBlocks=blockInstances&&groups.length>=32;
- for(const g of groups){const visible=renderGroupVisible(g);if(!visible&&(!visuals.markers||!selectedGroups.has(g)))continue;const chosen=selectedGroups.has(g);
+ for(let groupIndex=0;groupIndex<groups.length;groupIndex++){
+  const page=restPass&&groupIndex%restPageSize===0&&restPages[groupIndex/restPageSize];
+  if(page&&page.frame===restPass){flushBlockInstances(true);drawRestPage(page,true);groupIndex+=page.count-1;continue;}
+  const g=groups[groupIndex],visible=renderGroupVisible(g);if(!visible&&(!visuals.markers||!selectedGroups.has(g)))continue;const chosen=selectedGroups.has(g);
   if(instanceBlocks&&visible&&g.block&&!chosen&&!rotorParts.has(g)){
    const pose=renderBlockPose(g),size=pose.size;
    if(renderSphereVisible(pose.p,Math.hypot(size.x,size.y,size.z)/2+.02))blockInstances.add(pose,.0009);
@@ -11904,6 +12036,8 @@ function drawStoryGlass(){
 }
 const storyTargetMesh=buildLathe([[.88,.006],[1,.006]],72);
 function clearNarrativeScene(){
+ while(restPages.length)releaseRestPage(restPages.pop());
+ restSelection=null;
  clearOpeningScene();
  cutterRuns.clear();cutterPassParts.clear();cutterEffects.length=0;cutterManualOff.clear();cutterAutoScanLeft=0;
  clearMechanicalRest();sensorContactsCache=null;
