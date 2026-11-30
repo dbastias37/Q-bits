@@ -4,7 +4,7 @@ Actualizado el 28 de noviembre de 2026 para `dbastias37/Q-bits`.
 
 ## Presupuesto de fotograma del banco (30 nov 2026)
 
-Se conserva la frecuencia inicial de 240 Hz por las colisiones de referencia y la recogida del brazo. El índice de grupos activos conserva el estado físico y guardable en 18 combinaciones a 60, 120 y 240 Hz. El siguiente paso es aislar el coste de las 64 bisagras activas. [Tablas, herramientas y JSON](mediciones/frame-budget/README.md).
+La física sigue iniciando a 240 Hz. Las seis escenas/frecuencias de 64 rotores conservan el estado de referencia tras reutilizar la pertenencia a componentes y evitar trabajo geométrico redundante. El siguiente paso es comprobar los envíos de sombras y su imagen. [Tablas, herramientas y JSON](mediciones/frame-budget/README.md).
 
 ## Monitores de materia y procesos (28 nov 2026)
 

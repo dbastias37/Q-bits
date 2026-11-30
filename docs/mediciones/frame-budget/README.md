@@ -82,3 +82,25 @@ Las 18 combinaciones conservaron la huella completa de la base. `gameSha256` ide
 El dibujo aún visita el inventario visible y Cannon conserva todos sus cuerpos. Quedan 12,37 ms de diferencia entre 200 y 2.000 dormidas a 240 Hz. Las escenas con tareas o estados en transición siguen evaluando los cambios de ánimo en su orden original. En esta tanda la caída de 400 cubos costó más a las tres frecuencias. La mayoría está en movimiento y el camino de reposo no cubre ese trabajo.
 
 [Base de la escena mixta suelta](base-mixta-suelta.json) · [Tiempos, inventarios y equivalencia](reposo.json) · [Perfil](reposo-profile.json).
+
+### Mecanismos
+
+En la escena con 64 bisagras, la consulta eléctrica repetía la búsqueda del mismo componente entre todos los rotores. Ahora usa el índice de conectividad y consulta la alimentación activa una vez por componente en cada lectura. Para una pareja de colisionadores individuales, la estabilización usa sus límites locales ya calculados. La prueba de separación calcula los productos cruzados según los necesita y conserva el orden de ejes, las tolerancias y el primer eje separador.
+
+CPU de Node en ms por fotograma, bloque de reposo → bloque de mecanismos.
+
+| Escena | 60 Hz | 120 Hz | 240 Hz |
+|---|---:|---:|---:|
+| 64 rotores / 500 piezas | 13,50 → 11,10 | 25,37 → 26,28 | 43,77 → 39,27 |
+
+| Perfil, ms de pared por fotograma | 60 Hz | 120 Hz |
+|---|---:|---:|
+| Estabilización geométrica | 6,34 → 2,81 | 9,09 → 4,90 |
+| Preparación eléctrica | 0,58 → 0,52 | 1,20 → 1,09 |
+| Ánimo y consulta de alimentación | 1,22 → 0,76 | 2,58 → 1,40 |
+| Ajustes en el wrapper del solver | 0,79 → 0,63 | 1,12 → 0,96 |
+| Solver nativo de Cannon | 5,35 → 5,01 | 8,72 → 7,95 |
+
+El solver nativo sigue resolviendo las 64 bisagras con el presupuesto de iteraciones original. Los tiempos instrumentados incluyen esperas del proceso y se miden por separado del coste de CPU. A 120 Hz la preparación geométrica mejoró, aunque la mediana de CPU total subió de 25,37 a 26,28 ms en estas tandas. Las tres frecuencias con 500 y 2.000 piezas de lastre soldado concuerdan con sus seis huellas de referencia, incluyendo motor, cuerpos e inventario guardable.
+
+[Tiempos y estados](mecanismos.json) · [Perfil previo](motores-solver-antes.json) · [Perfil posterior](motores-solver.json).

@@ -25,12 +25,20 @@ const optionalBlocks = ['beginIdleMoodBatch','flushIdleMoods'];
 function trial(scene, hz, profile) {
   let source = fs.readFileSync(gameFile, 'utf8');
   if (profile) {
+    const nativeBoundary='const solveRotorContacts=world.solver.solve;';
+    assert.equal(source.split(nativeBoundary).length,2,'one Cannon solver boundary');
+    source=source.replace(nativeBoundary,`const nativeBudgetSolve=world.solver.solve;
+      const solveRotorContacts=function(dt,world){
+        const start=performance.now();
+        try{return nativeBudgetSolve.call(this,dt,world);}
+        finally{if(window.frameBudgetTimes)window.frameBudgetTimes.nativeSolver+=performance.now()-start;}
+      };`);
     const at = source.lastIndexOf('})();');
     assert(at >= 0);
     const hooks = [...blocks,...optionalBlocks].map(name =>
       'if(typeof '+name+'==="function")'+name+'=measure('+JSON.stringify(name)+','+name+');').join('\n');
     source = source.slice(0,at) + `{
-      const totals = window.frameBudgetTimes = {};
+      const totals = window.frameBudgetTimes = {nativeSolver:0};
       function measure(name, fn) {
         totals[name] = 0;
         return function(...args) {
@@ -97,7 +105,7 @@ function trial(scene, hz, profile) {
   if(profile){
     const p=Object.fromEntries(Object.entries(sandbox.frameBudgetTimes).map(([k,v])=>[k,v/samples]));
     result.profileMs={...p,stepOutsideWorld:p.stepPhysics-p['world.step'],
-      worldOutsideSolver:p['world.step']-p['world.solver.solve']};
+      worldOutsideSolver:p['world.step']-p['world.solver.solve'],solverOutsideNative:p['world.solver.solve']-p.nativeSolver};
   }
   return result;
 }
