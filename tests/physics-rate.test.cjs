@@ -1,9 +1,9 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const P=require('../assets/js/preferences.js'),createGame=require('./game-harness.cjs');
 function lab(){const game=createGame();game.t.clearNarrativeScene();Object.assign(game.t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle'});return game;}
-test('old preferences default to 240; rates persist independently of graphics and reject invalid input',()=>{
- assert.equal(P.sanitize({}).physicsHz,240);
- for(const value of [0,-1,NaN,Infinity,90,'60',null])assert.equal(P.sanitize({physicsHz:value}).physicsHz,240);
+test('old preferences without a rate default to 60; rates persist independently of graphics and reject invalid input',()=>{
+ assert.equal(P.sanitize({}).physicsHz,60);
+ for(const value of [0,-1,NaN,Infinity,90,'60',null])assert.equal(P.sanitize({physicsHz:value}).physicsHz,60);
  const map=new Map(),storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)},tx=P.transaction(storage);
  for(const hz of [120,60,240]){tx.draft.physicsHz=hz;P.setQuality(tx.draft,'low');assert.equal(tx.draft.physicsHz,hz);tx.save();assert.equal(P.load(storage).physicsHz,hz);}
 });
@@ -12,11 +12,11 @@ test('settings preview/discard never changes the physics rate; save and restore 
  screen.querySelectorAll=q=>q==='[data-settings-tab]'?tabs:[];t.initSettingsScreen();const settings=t.getSettingsScreen(),click=id=>doc.querySelector('#'+id).dispatchEvent({type:'click'});
  settings.open('pause');tabs[1].dispatchEvent({type:'click'});
  const change=hz=>{const select=doc.querySelector('#pref-physicsHz');select.value=String(hz);select.dispatchEvent({type:'change'});};
- change(60);assert.equal(settings.draft.physicsHz,60);assert.equal(settings.draft.quality,'balanced');assert.equal(t.getPhysicsStep(),1/240);
- t.renderSettingsPreview(3000);assert.equal(t.getPhysicsStep(),1/240);
- settings.requestClose();click('settings-discard');assert.equal(t.getPhysicsStep(),1/240);
+ change(240);assert.equal(settings.draft.physicsHz,240);assert.equal(settings.draft.quality,'balanced');assert.equal(t.getPhysicsStep(),1/60);
+ t.renderSettingsPreview(3000);assert.equal(t.getPhysicsStep(),1/60);
+ settings.requestClose();click('settings-discard');assert.equal(t.getPhysicsStep(),1/60);
  settings.open('pause');change(120);click('settings-save');assert.equal(t.getPhysicsStep(),1/120);
- click('settings-reset');assert.equal(t.getPhysicsStep(),1/120);assert.equal(settings.draft.physicsHz,240);click('settings-save');assert.equal(t.getPhysicsStep(),1/240);
+ click('settings-reset');assert.equal(t.getPhysicsStep(),1/120);assert.equal(settings.draft.physicsHz,60);click('settings-save');assert.equal(t.getPhysicsStep(),1/60);
 });
 test('changing rates recalibrates existing and future hinges without moving or duplicating matter',()=>{
  const {t}=lab(),r=t.spawnRotor(t.V(0,.35,0));

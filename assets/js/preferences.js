@@ -11,7 +11,7 @@
  };
  const quality={low:{resolution:65,shadows:'off',lighting:0,anisotropy:1,filter:'linear',fps:30,sampling:1},balanced:{resolution:100,shadows:'soft',lighting:35,anisotropy:4,filter:'trilinear',fps:60,sampling:1},high:{resolution:100,shadows:'sharp',lighting:75,anisotropy:8,filter:'trilinear',fps:0,sampling:1.5}};
  const copy=x=>JSON.parse(JSON.stringify(x));
- function defaults(){return {version:1,style:'clean',quality:'balanced',...quality.balanced,textureScale:1,physicsHz:240,cubeEmotions:true,culling:true,markers:true,markerMotion:true,music:true,volume:30,guideVoice:true,guideVolume:35,footsteps:true,footstepVolume:55,joinSounds:true,joinVolume:60,disassemblyMode:'instant',grabSpeed:1,tabletScale:100,tabletHand:'left',tabletStyle:'glass',tabletX:0,tabletY:100,invertObjectDistance:false,invertPieceRotation:false,controls:C.defaults(),subtitles:S.defaults(),profiles:copy(styles)};}
+ function defaults(){return {version:1,style:'clean',quality:'balanced',...quality.balanced,textureScale:1,physicsHz:60,cubeEmotions:true,culling:true,markers:true,markerMotion:true,music:true,volume:30,guideVoice:true,guideVolume:35,footsteps:true,footstepVolume:55,joinSounds:true,joinVolume:60,disassemblyMode:'instant',grabSpeed:1,tabletScale:100,tabletHand:'left',tabletStyle:'glass',tabletX:0,tabletY:100,invertObjectDistance:false,invertPieceRotation:false,controls:C.defaults(),subtitles:S.defaults(),profiles:copy(styles)};}
  const limit=(v,a,b,f)=>typeof v==='number'&&Number.isFinite(v)?Math.max(a,Math.min(b,v)):f;
  const pick=(v,opts,f)=>opts.includes(v)?v:f;
  function sanitize(raw){
