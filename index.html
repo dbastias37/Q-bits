@@ -259,7 +259,7 @@ body[data-booting='true'] #main-screen.cube-menu{visibility:visible;z-index:121;
 #title-greeting{font-size:15px;line-height:1.4;max-width:240px;}
 .campaign-label[data-voice='npc']{font-size:15px;line-height:1.4;}
 #skip-encounter{font-size:10px;}
-#command-menu,#detach-menu{width:280px;max-width:calc(100vw - 40px);}
+#command-menu,#detach-menu{max-height:calc(100dvh - 44px);overflow-y:auto;width:280px;max-width:calc(100vw - 40px);}
 #command-menu button,#detach-menu button{font-size:11px;line-height:1.7;}
 .game-screen .music-settings button{font-size:10px;padding:7px 0;}
 body[data-transitioning='true'] #scene-veil{z-index:110;pointer-events:auto;background:#000;}
@@ -327,7 +327,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <link rel="stylesheet" href="assets/css/culling-lab.css?v=20261117-culling-1">
   <link rel="stylesheet" href="assets/css/tablet.css?v=20261124-opening-walk-1">
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
-  <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-emociones-1">
+  <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -443,6 +443,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <label>Drones<input id="bench-drones" type="number" inputmode="numeric" min="0" max="4" value="2"></label>
         <label>Cintas<input id="bench-belts" type="number" inputmode="numeric" min="0" max="4" value="2"></label>
         <label>Cubos por caída<input id="bench-cubes" type="number" inputmode="numeric" min="1" max="2000" value="120"></label>
+        <label>Destino del desarme<select id="bench-mode"><option value="loose">Piezas sueltas</option><option value="families">Familias por tipo</option><option value="pieces">Contenedor mixto</option><option value="mechanism">Mecanismos completos</option></select></label>
         <label>Máquinas por desarme<input id="bench-release" type="number" inputmode="numeric" min="0" max="6" value="3"></label>
       </div>
       <label class="bench-emotions"><input id="bench-emotions" type="checkbox" checked> Emociones de los cubos</label>
@@ -484,7 +485,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <div id="route-readout" hidden></div>
   <div id="selection-rect" hidden aria-hidden="true"></div>
   <div id="callout"><svg aria-hidden="true"><path id="callout-path" d=""/></svg><div id="callout-text"><span id="callout-count"></span><small id="callout-weight"></small><div id="mood-callout" hidden><span id="mood-name"><span id="mood-unit-name"></span><span id="mood-state-description"></span></span><div id="mood-energy-track" role="progressbar" aria-label="Energía del Q-bit" aria-valuemin="0" aria-valuemax="100"><i id="mood-energy-fill"></i></div><span id="mood-energy-label"></span><span id="mood-group-count"></span></div></div></div>
-  <div id="detach-menu" hidden role="dialog" aria-label="Separar estructura"><div id="detach-title"></div><button id="detach-one" type="button">Sacar esta pieza</button><button id="detach-family" type="button">Desarmar en familias</button><button id="detach-all" type="button">Desarmar en piezas sueltas</button><button id="detach-cancel" type="button">Cancelar</button></div>
+  <div id="detach-menu" hidden role="dialog" aria-label="Separar estructura"><div id="detach-title"></div><button id="detach-one" type="button">Sacar esta pieza</button><button id="detach-family" type="button">Desarmar en familias</button><button id="detach-floor" type="button">Colocar por tipo en el suelo</button><button id="detach-mixed" type="button">Desarmar en un contenedor mixto</button><button id="detach-intact" type="button">Guardar mecanismo completo</button><button id="detach-all" type="button">Desarmar en piezas sueltas</button><button id="detach-cancel" type="button">Cancelar</button></div>
   <div id="puzzle-status" hidden></div><div id="alpha-census"><span class="mini-cube" aria-hidden="true"><i class="front"></i><i class="back"></i><i class="right"></i><i class="left"></i><i class="top"></i><i class="bottom"></i></span><span id="alpha-census-text"></span></div>
   <section id="completion-panel" hidden role="dialog" aria-modal="true" aria-labelledby="completion-title"><h2 id="completion-title">Puzle 01 completado</h2><p>Buen trabajo, equipo.</p><p id="completion-detail"></p><div><button id="completion-continue" type="button">Seguir en la sala</button><button id="completion-restart" type="button">Reintentar</button><button id="completion-lab" type="button">Volver al banco</button></div></section>
   <div id="target"></div><div id="notice" role="status"></div>
@@ -820,7 +821,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     </div>
     <div id="page-manual" role="tabpanel" aria-labelledby="tab-manual" hidden>
       <h3>Manual del banco de pruebas</h3>
-      <details><summary>Desarme inmediato o por etapas</summary><p>Configuración → Juego → Desarme de conjuntos → Guardar. Inmediato conserva el gesto actual. Por etapas, en el banco de pruebas, detiene el montaje y coloca sus piezas en huecos libres del suelo, de arriba hacia abajo. Actívalo con Shift + varias sacudidas o Alt → Desarmar todo. Si espera, libera espacio; no hace falta volver a agitar. Pausar detiene el proceso y salir y volver al banco conserva las piezas pendientes. Campaña y puzles mantienen el desarme inmediato. La selección aparece abajo a la derecha.</p></details>
+      <details><summary>Elegir el destino del desarme</summary><p>Configuración → Juego → Desarme de conjuntos → Guardar. Al sacudir puedes elegir piezas sueltas, familias por tipo, colocación en el suelo con guía azul, un contenedor mixto o el mecanismo completo. El menú de la pieza también permite escoger el destino en el momento. Por etapas, en el banco de pruebas, detiene el montaje y coloca sus piezas en huecos libres del suelo, de arriba hacia abajo. Actívalo con Shift + varias sacudidas o Alt → Desarmar todo. Si espera, libera espacio; no hace falta volver a agitar. Pausar detiene el proceso y salir y volver al banco conserva las piezas pendientes. Campaña y puzles mantienen el desarme inmediato. La selección aparece abajo a la derecha.</p></details>
       <p class="manual-note"><strong>Empieza con una máquina y un cubo.</strong> P abre este panel mientras la simulación sigue en marcha. Esc abre la pausa. Los controles indicados son los predeterminados; si los cambiaste, revisa Configuración → Teclado.</p>
       <details open><summary>Colocar y conectar piezas</summary>
         <p>Pulsa Q para abrir el catálogo y elige una pieza. Apunta al suelo o a una superficie: la vista previa azul muestra dónde quedará. Rojo significa espacio ocupado. Por defecto la posición es libre y la rueda gira 90° por paso. Mantén Shift para ver y usar la cuadrícula del suelo. Con Shift y rueda puedes elegir cualquier ángulo. Suelta Shift para volver a mover el plano libremente. Haz clic para colocar o pulsa Esc para cancelar.</p>
@@ -965,6 +966,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261128-toma-sala-1" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261128-toma-sala-1" defer></script>
-  <script src="assets/js/boot.js?v=20261130-emociones-1" defer></script>
+  <script src="assets/js/boot.js?v=20261130-desarme-1" defer></script>
 </body>
 </html>

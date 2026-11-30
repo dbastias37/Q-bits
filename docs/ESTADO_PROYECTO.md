@@ -8,6 +8,8 @@ Comprueba la rama, el estado local y la revisión remota. El juego es estático.
 
 **Benchmark jugable y controles táctiles.** Después de la carga inicial, Benchmark abre una sala temporal con acopladores, drones y una toma sobre una cinta. Se pueden recorrer las máquinas, variar la carga o ejecutar cuatro fases medidas en el dispositivo. El interruptor **Emociones de los cubos** permite comparar dos pasadas con la misma carga y cámara fija. También está en Configuración → Rendimiento. La palanca táctil, el giro por arrastre y la carrera funcionan también en las escenas jugables. [Uso y lectura de resultados](MANUAL_BANCO_PRUEBAS.md#benchmark-jugable).
 
+**Desarme y traslado.** El menú secundario y la sacudida admiten familias por tipo, colocación de lotes en el suelo, contenedor de piezas mixtas y traslado del mecanismo completo. El acoplador de 254 piezas cabe en un solo contenedor de mecanismo. El plano consume las piezas reservadas al confirmar el destino. [Controles y destinos](FAMILIAS_QBITS.md#elegir-qué-recuperar) · [Mediciones del desarme](DESARME_TRANSACCIONAL.md).
+
 ## Estado vigente
 
 - **Banco.** La sala inicial mide 28 × 28 × 14 m y admite 2.000 piezas. El jugador puede construir por caras, editar cubos de un conjunto, configurar tomas de pared o techo y conectar acopladores. F2 muestra materia y contactos. F3 cuenta procesos. La tableta y el menú contextual permiten operar la simulación en marcha. [Manual del banco](MANUAL_BANCO_PRUEBAS.md).

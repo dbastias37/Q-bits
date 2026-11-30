@@ -552,3 +552,22 @@ test('the public save result stays plain and independent of the hydrated return 
   assert.equal(result.save,result.save);
   assert.equal(mem.raw('lab'),raw);
 });
+
+test('Continue restores a whole 254-piece assembler from its portable container',async()=>{
+ const mem=memory(),{t}=await prepared(mem);
+ assert(t.newSavedGame('lab'));
+ const count=t.scenePartCount();
+ assert(t.spawnSavedMechanism(t.assemblerBlueprintTemplate(),t.V(3,0,-3)));
+ const station=t.assemblerStations()[0];
+ const [packed]=t.groupIntoFamilies([t.rotorPart(station.C.baseId).g],{container:'mechanism'});
+ assert.equal(packed.count,254);
+ t.openPauseMenu();
+ assert.equal(mem.data('lab').snapshot.families[0].container,'mechanism');
+ const {t:reader}=await prepared(mem);
+ assert(reader.continueSavedGame('lab'));assert.equal(reader.scenePartCount(),count+254);
+ assert.equal(reader.assemblerStations().length,0);const [stored]=reader.families;
+ assert.deepEqual([...stored.partIds].sort(),[...packed.partIds].sort());
+ assert(reader.beginFamilyPlacement(stored,'withdraw',1));
+ assert(reader.confirmFamilyPlacement({point:reader.V(2,0,-2),normal:reader.V(0,1,0)}));
+ assert.equal(reader.assemblerStations()[0].C.baseId,station.C.baseId);assert.equal(reader.families.length,0);
+});

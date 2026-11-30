@@ -146,3 +146,14 @@ test('opening the room from the guided menu shows the saved switch after applyin
  assert(api.openBenchmark());advance(10);
  assert.equal(doc.body.dataset.cubeEmotions,'off');assert.equal(node('emotions').checked,false);assert.equal(t.getVisuals().cubeEmotions,false);
 });
+
+for(const mode of ['families','pieces','mechanism'])test('benchmark transfiere acopladores al destino '+mode,async()=>{
+ const {t,node,advance}=await prepared();advance(10);
+ const before=t.scenePartCount();node('mode').value=mode;node('release').value='2';node('break').click();
+ assert(t.getFamilyGroupingJob());advance(100);
+ assert.equal(t.assemblerStations().length,1);assert.equal(t.familyInventoryCount(),508);
+ assert(t.scenePartCount()>=before,'la toma continúa usando la capacidad libre');
+ if(mode==='families')assert(t.families.length>2&&t.families.every(f=>f.count<=100));
+ else assert.equal(t.families.length,mode==='pieces'?1:2);
+ node('clear').click();assert.equal(t.scenePartCount(),0);
+});

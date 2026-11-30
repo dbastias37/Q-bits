@@ -224,6 +224,10 @@ Al terminar la carga inicial, pulsa **Benchmark**, debajo de **Comenzar**. Tambi
 
 La tabla muestra los cuadros 3D dibujados por segundo, la cadencia de los callbacks del navegador y el percentil 95 del intervalo entre callbacks. Si el juego conserva el último dibujo o limita la frecuencia visual, los FPS de dibujo pueden ser menores que los Hz. Para 60 FPS, el presupuesto de cada cuadro es de 16,67 ms. **Copiar resultado** incluye la configuración de la sala, los dibujos de cada fase, la latencia del desarme, la resolución, la frecuencia física y los segundos de simulación descartados. Son mediciones locales y no requieren conexión para copiar el texto.
 
+### Comparar destinos de desarme
+
+En **Escena y acciones → Destino del desarme**, elige piezas sueltas, familias por tipo, contenedor mixto o mecanismos completos. Repite la pasada con las mismas cantidades, física, emociones y cámara. La fase de transferencia espera la confirmación de todos los inventarios. El resumen incluye los milisegundos acumulados de trabajo en el hilo principal y el mayor intervalo entre llamadas de animación durante esa fase. El informe copiado incluye también el máximo de cada fase. La duración del trabajo de JavaScript y el intervalo entre cuadros miden cosas diferentes.
+
 ### Recorrer la escena desde un celular
 
 Mueve la palanca con un pulgar y arrastra el fondo 3D con el otro para girar. **Correr** alterna entre caminar y correr. **Ajustar** permite elegir la mano de movimiento, tres tamaños de palanca y la sensibilidad de giro. Las preferencias quedan en ese navegador. Al soltar la palanca, el personaje se detiene. Los mismos controles están disponibles en el banco y en las partes de la campaña que admiten movimiento. En escritorio, usa WASD y arrastra la escena con el botón principal para mirar en el benchmark.

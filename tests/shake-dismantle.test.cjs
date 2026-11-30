@@ -188,3 +188,13 @@ test('released cubes retain native box geometry and independent collision caches
   a.updateConvexPolyhedronRepresentation();
   assert.deepEqual(hull(a).vertices, hull(new C.Box(a.halfExtents.clone())).vertices);
 });
+
+for(const mode of ['families','pieces','floor','mechanism'])test('una sacudida convierte el montaje al destino '+mode,()=>{
+ const g=setup({mixed:true}),{t}=g;
+ t.applyPreferences({disassemblyMode:mode});press(g);burst(g);releaseShift(g);
+ assert(t.getFamilyGroupingJob());let frames=0;
+ while(t.getFamilyGroupingJob()){assert(++frames<1000);t.advanceFamilyGrouping();}
+ assert.equal(t.groups.length,0);assert.equal(t.familyInventoryCount(),3);
+ if(mode==='pieces'||mode==='mechanism')assert.equal(t.families[0].container,mode);
+ if(mode==='floor')assert(t.getFamilyPlacement());
+});

@@ -2045,13 +2045,14 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null)
  const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
-function removeGroup(g,controllersStopped=false){
+function removeGroup(g,controllersStopped=false,retiringBatch=false){
  if(traceCall)traceCall('removeGroup');
  for(const p of g.parts)linkedSensorParts.delete(p);
- feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g,controllersStopped);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
+ feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);if(retiringBatch!==true)materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g,controllersStopped);invalidateMechanicalIndex();resetBatteryLiquids(g.body);if(retiringBatch!==true)invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
  g.body.removeEventListener('wakeup',groupWoke);g.body.removeEventListener('sleep',groupSlept);delete g.body.sleep;
  awakeGroups.delete(g);mechanicalWakes.delete(g);floorSettleGroups.delete(g);
- const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);invalidateMechanicalIndex();if(selected?.g===g)selected=null;multiSelection=multiSelection.filter(item=>item!==g);}
+ if(retiringBatch!==true){const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);multiSelection=multiSelection.filter(item=>item!==g);}
+ invalidateMechanicalIndex();if(selected?.g===g)selected=null;}
 function corners(pose){if(isTBit(pose))return unitProfile(pose).vertices.map(v=>add(pose.p,pose.q.vmult(v)));const out=[],half=pose.half||V(HALF,HALF,HALF);for(const x of [-half.x,half.x])for(const y of [-half.y,half.y])for(const z of [-half.z,half.z])out.push(add(pose.p,pose.q.vmult(V(x,y,z))));return out;}
 // Rigid geometry is immutable between makeGroup/removeGroup. A translation
 // never changes its rotated extents. Keep a bounded set of exact orientations
@@ -3330,7 +3331,7 @@ function detachPart(hit,all=false){
  const g=hit.g;if(all&&stagedDisassemblyEnabled()&&g.parts.length>1){beginStagedDisassembly([g]);return;}if(g.parts.length===1){announce('Este '+unitLabel(hit.part)+' ya está separado.');return;}
  if(held&&(held.items||[held]).some(item=>item.g===g))releaseQubit();const parts=worldParts(g),velocity=g.body.velocity.clone(),spin=g.body.angularVelocity.clone(),ref=g.body.quaternion.clone();
  removeGroup(g);
- if(all){for(const part of parts)makeGroup([part],part.q,velocity,spin,g.partShapes);announce('Estructura desarmada');}
+ if(all){withBodyCapacity(parts.length,()=>{for(const part of parts)makeGroup([part],part.q,velocity,spin,g.partShapes);});announce('Estructura desarmada');}
  else {
   const one=parts.find(p=>p.id===hit.part.id),rest=parts.filter(p=>p.id!==hit.part.id);
   makeFragments(rest,ref,velocity,spin);const detached=makeGroup([one],one.q,velocity,spin);selected={g:detached,part:detached.parts[0]};announce(unitLabel(one)+' separado');
@@ -3467,6 +3468,10 @@ function heldAssemblyGroups(){
 }
 function dismantleHeldAssembly(){
  const grip=held,members=heldAssemblyGroups();if(!members.length)return false;
+ const mode=savedPreferences.disassemblyMode;
+ if(familyEnabled()&&['families','pieces','floor','mechanism'].includes(mode)){
+  return startFamilyGrouping(members,{container:['pieces','mechanism'].includes(mode)?mode:undefined,disassemble:mode!=='mechanism',byType:mode!=='pieces',floor:mode==='floor'});
+ }
  if(stagedDisassemblyEnabled())return beginStagedDisassembly(members);
  const picked=grip.pickedPartId??grip.part.id,point=picked!==grip.part.id?(rotorPart(picked)?.p.clone()||add(grip.g.body.position,grip.g.body.quaternion.vmult(grip.anchor))):add(grip.g.body.position,grip.g.body.quaternion.vmult(grip.anchor)),distance=grip.distance;
  const pickedGroup=releaseAssemblyFragments(members,picked);
@@ -3474,7 +3479,19 @@ function dismantleHeldAssembly(){
  if(held){held.distance=distance;held.latched=grip.latched;held.reward=grip.reward;held.shakeSeparated=true;}
  snap=null;announce('Estructura desarmada · conservas la pieza que tomaste');redraw=true;return true;
 }
-// Both a player's shake and a benchmark release use the same native matter and impulses.
+// Cannon updates the triangular contact matrix on every single insertion.
+// Reserve it once; keep native addBody, its stable indices and SAP events.
+function withBodyCapacity(extra,create){
+ const matrix=world.collisionMatrix,resize=matrix.setNumObjects,capacity=world.bodies.length+extra;
+ const own=Object.hasOwn(matrix,'setNumObjects');
+ resize.call(matrix,capacity);
+ matrix.setNumObjects=function(n){if(n>capacity)resize.call(this,n);};
+ try{return create();}
+ finally{
+  if(own)matrix.setNumObjects=resize;else delete matrix.setNumObjects;
+  resize.call(matrix,world.bodies.length);
+ }
+}
 function releaseAssemblyFragments(members,picked=null,lift=0){
  const bounded=(value,max)=>{const length=value.norm();return length>max?mul(value,max/length):value.clone();};
  const originals=members.map(g=>({parts:worldParts(g),shapes:g.partShapes,center:g.body.position.clone(),velocity:bounded(g.body.velocity,.35),spin:bounded(g.body.angularVelocity,2)}));
@@ -3482,12 +3499,14 @@ function releaseAssemblyFragments(members,picked=null,lift=0){
  // Disconnect explicitly so an intact pair of recovered tips stays separate.
  story.dockCandidate=null;retireAssemblyGroups(members);multiSelection=[];
  let pickedGroup=null;
- for(const {parts,shapes,center,velocity,spin} of originals)for(const part of parts){
-  const offset=sub(part.p,center),outward=offset.norm()>1e-6?mul(offset,.06/offset.norm()):V();
-  const motion=bounded(add(add(velocity,spin.cross(offset)),outward),.45);
-  part.p.y+=lift;
-  const fragment=makeGroup([part],part.q,motion,spin,shapes);if(part.id===picked)pickedGroup=fragment;
- }
+ withBodyCapacity(originals.reduce((n,g)=>n+g.parts.length,0),()=>{
+  for(const {parts,shapes,center,velocity,spin} of originals)for(const part of parts){
+   const offset=sub(part.p,center),outward=offset.norm()>1e-6?mul(offset,.06/offset.norm()):V();
+   const motion=bounded(add(add(velocity,spin.cross(offset)),outward),.45);
+   part.p.y+=lift;
+   const fragment=makeGroup([part],part.q,motion,spin,shapes);if(part.id===picked)pickedGroup=fragment;
+  }
+ });
  return pickedGroup;
 }
 // Pending matter is data, not active Cannon bodies. Only a small release budget
@@ -3518,7 +3537,7 @@ function grabFamily(hit=aimFamily(direction(),2.7)){
  b.wakeUp();familyActive=f;familyShake=null;snap=null;story.dockCandidate=null;redraw=true;return true;
 }
 function takeFamily(f){if(!families.includes(f)||held)return;pendingPickup={family:f};if(gameInputActive())completePendingPickup();else captureMouse();}
-function familyHandHint(){return (held?.latched?'Clic: soltar':'Suelta el clic para dejarla')+' · '+heldRotationHint()+' · '+inputLabel('rotate')+' + '+walkingInputLabel()+' · giro libre · sacudir: lotes de 10';}
+function familyHandHint(){return (held?.latched?'Clic: soltar':'Suelta el clic para dejarla')+' · '+heldRotationHint()+' · '+inputLabel('rotate')+' + '+walkingInputLabel()+' · giro libre'+(held?.family?.container?'':' · sacudir: lotes de 10');}
 function familyEnabled(){return !!window.QBitsFamilies&&['lab','campaign'].includes(story.scene)&&!puzzle.active&&!story.transition&&!story.firstCycle&&!story.passage&&!certifiedAutomation();}
 function familyNotice(message){announce(message);return null;}
 function initFamilyUi(){
@@ -3526,31 +3545,65 @@ function initFamilyUi(){
  return familyUi;
 }
 function familyRefresh(f){
- const stats=QBitsFamilies.stats(f.items),parts=familyParts(f.items);f.count=stats.count;f.weight=stats.weight;f.battery=parts.length>0&&parts.every(p=>p.mood?.externalBattery);
+ const stats=QBitsFamilies.stats(f.items);f.count=stats.count;f.weight=stats.weight;f.battery=stats.count>0&&stats.batteries===stats.count;
  for(const id of f.partIds||[])if(familyStoredParts.get(id)===f)familyStoredParts.delete(id);f.partIds=stats.ids;for(const id of f.partIds)familyStoredParts.set(id,f);
  f.rgb=[1,3,5].map(i=>parseInt(f.color.slice(i,i+2),16)/255);f.kind=familyItemKind(f.items[0]);
- if(f.battery){let energy=0,capacity=0;for(const p of parts){const c=externalBatteryCapacity(p);capacity+=c;energy+=p.mood.energy*c;}f.fraction=capacity?energy/capacity:0;}
+ if(f.battery){let energy=0,capacity=0;for(const p of familyParts(f.items)){const c=externalBatteryCapacity(p);capacity+=c;energy+=p.mood.energy*c;}f.fraction=capacity?energy/capacity:0;}
  if(f.battery){f.liquidPack=f.liquidPack||{body:f.body,parts:[{id:-f.id}],p:f.body.position,q:f.body.quaternion,size:V(.15,.15,.15),enabled:false};f.liquidPack.fraction=f.fraction;}else if(f.liquidPack){resetBatteryLiquids(f.body);delete f.liquidPack;}
  f.body.mass=f.weight*.25;f.body.updateMassProperties();f.body.aabbNeedsUpdate=true;redraw=true;
 }
 function familyItemKind(item){
- const parts=familyParts([item]);if(parts.every(p=>p.mood?.externalBattery))return 'Baterías';
+ const single=item.groups.length===1&&item.groups[0].parts.length===1,parts=single?item.groups[0].parts:familyParts([item]);if(parts.every(p=>p.mood?.externalBattery))return 'Baterías';
  if(item.joints.length===1&&parts.length===2)return item.joints[0].servo?'Servos':'Rotores';
  if(parts.length!==1)return 'Construcciones';const p=parts[0];
- return p.mood?.gripper?'Agarres':p.mood?.workshop?.sensor?'Sensores':({cube:'Cubos',tetra:'Triangulares',pyramid:'Pirámides',coupler:'Enganches'}[p.shape]||'Piezas');
+ return p.mood?.cutter?'Láseres':p.mood?.flight?'Hélices':p.mood?.trajectory?'Trayectorias':p.mood?.gripper?'Agarres':p.mood?.workshop?.sensor?'Sensores':({cube:'Cubos',tetra:'Triangulares',pyramid:'Pirámides',coupler:'Enganches'}[p.shape]||'Piezas');
 }
 function familySetSignature(members){return [...members].sort((a,b)=>a.aId-b.aId||a.bId-b.bId).map(m=>m.aId+'-'+m.bId).join(',');}
 // Capture common metadata once per operation. No category canonicalization or
 // traversal of all motors is repeated for each loose cube in a large selection.
 function* familySnapshotSteps(component,shared){
  const ids=new Set(),parts=[],origin=V();let low=Infinity,processed=0;
- for(const g of component){const list=[];parts.push(list);for(const part of g.parts){const pose=partPose(g,part),p={id:part.id,shape:unitShape(pose),p:pose.p,q:pose.q,weight:part.weight,mood:copyMood(part.mood)};list.push(p);ids.add(p.id);origin.x+=p.p.x;origin.z+=p.p.z;for(const v of corners(p))low=Math.min(low,v.y);if(++processed%32===0)yield;}}
+ for(const g of component){const list=[];parts.push(list);for(const part of g.parts){const pose=partPose(g,part),p={id:part.id,shape:unitShape(pose),p:pose.p,q:pose.q,weight:part.weight,mood:copyMood(part.mood)};list.push(p);ids.add(p.id);origin.x+=p.p.x;origin.z+=p.p.z;low=Math.min(low,collisionPoseBounds(p).min.y);if(++processed%32===0)yield;}}
  origin.x/=ids.size;origin.z/=ids.size;origin.y=low;
  const joints=shared.joints.filter(j=>ids.has(j.aId)&&ids.has(j.bId)),keys=new Set(joints.map(j=>j.aId+':'+j.bId));
  const item={version:1,groups:component.map((g,i)=>({q:[g.body.quaternion.x,g.body.quaternion.y,g.body.quaternion.z,g.body.quaternion.w],parts:parts[i].map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:[p.p.x-origin.x,p.p.y-origin.y,p.p.z-origin.z],q:[p.q.x,p.q.y,p.q.z,p.q.w],mood:p.mood}))})),joints,sets:shared.sets.map(s=>({name:s.name,familySignature:s.familySignature||familySetSignature(s.members),members:s.members.filter(m=>ids.has(m.aId)&&ids.has(m.bId))})).filter(s=>s.members.length),contacts:{sensors:shared.contacts.sensors.filter(s=>ids.has(s.id)),rotors:shared.contacts.rotors.filter(r=>keys.has(r.key.split(':').slice(0,2).join(':')))}};
  const arms=shared.arms.filter(a=>ids.has(a.gripperId));if(arms.length)item.robotArms=arms;
  const belts=shared.belts.filter(c=>ids.has(c.baseId));if(belts.length)item.conveyors=belts;
  return item;
+}
+// A loose inventory item is centered in X/Z and rests on its lowest vertex.
+// Translation cancels, so only the vertical row of its rotation is needed.
+function storedUnitHeight(part,q){
+ const x=2*(q.x*q.y+q.w*q.z),y=q.w*q.w-q.x*q.x+q.y*q.y-q.z*q.z,z=2*(q.y*q.z-q.w*q.x);
+ if(!isTBit(part))return HALF*(Math.abs(x)+Math.abs(y)+Math.abs(z));
+ let low=Infinity;
+ for(const v of unitProfile(part).vertices)low=Math.min(low,x*v.x+y*v.y+z*v.z);
+ return -low;
+}
+function* dissectFamilyComponent(component,shared){
+ const retained=shared.endpoints;
+ const sensors=shared.sensorRecords,items=[],special=[];
+ let processed=0;
+ for(const g of component){
+  const members=[];if(g.virtualConveyor)syncVirtualConveyorGroup(g);
+  for(const part of g.parts){
+   if(retained.has(part.id)||part.mood.externalBattery)members.push(part);
+   else{
+    const rotation=g.body.quaternion.mult(part.q),q=[rotation.x,rotation.y,rotation.z,rotation.w];
+    const record={id:part.id,weight:part.weight,shape:part.shape,q,p:[0,storedUnitHeight(part,rotation),0],mood:copyMood(part.mood)};
+    const item={version:1,groups:[{q,parts:[record]}],joints:[]};
+    if(sensors.has(part.id))item.contacts={sensors:[sensors.get(part.id)],rotors:[]};
+    items.push(item);
+   }
+   if(++processed%64===0)yield;
+  }
+  if(members.length)special.push({...g,parts:members});
+ }
+ if(special.length){
+  const item=yield* familySnapshotSteps(special,shared);
+  items.push(...yield* familyDecomposeSteps(item));
+ }
+ return items;
 }
 function* familyDecomposeSteps(item){
  if(QBitsFamilies.count([item])===1)return [item];
@@ -3563,7 +3616,11 @@ function* familyDecomposeSteps(item){
  };
  // Recover recognized two-ended rotors/servos once; a shared endpoint cannot
  // become two items. All remaining matter is recovered as its original piece.
- for(const joint of item.joints){if(++processed%16===0)yield;const a=byId.get(joint.aId),b=byId.get(joint.bId);if(!a||!b||used.has(a.id)||used.has(b.id)||owners.get(a.id)===owners.get(b.id))continue;const one=subset([a,b],[joint]);if(QBitsOrganizers.validItem(one)){result.push(one);used.add(a.id);used.add(b.id);}}
+ for(const joint of item.joints){if(++processed%16===0)yield;const a=byId.get(joint.aId),b=byId.get(joint.bId);if(!a||!b||used.has(a.id)||used.has(b.id)||owners.get(a.id)===owners.get(b.id))continue;const one=subset([a,b],[joint]);if(QBitsOrganizers.validItem(one)){
+   const same=m=>m.aId===a.id&&m.bId===b.id;
+   one.sets=(item.sets||[]).filter(s=>s.members.some(same)).map(s=>({...s,members:s.members.filter(same)}));
+   one.contacts.rotors=(item.contacts?.rotors||[]).filter(r=>r.key.split(':').slice(0,2).join(':')===a.id+':'+b.id);
+   result.push(one);used.add(a.id);used.add(b.id);}}
  const packs=new Map();for(const p of parts)if(!used.has(p.id)&&p.mood?.externalBattery){const key=p.mood.externalBattery.packId;if(!packs.has(key))packs.set(key,[]);packs.get(key).push(p);}
  for(const pack of packs.values())if(pack.length<=10&&pack.every(p=>owners.get(p.id)===owners.get(pack[0].id))){result.push(subset(pack));pack.forEach(p=>used.add(p.id));if(++processed%16===0)yield;}
  for(const p of parts)if(!used.has(p.id)){result.push(subset([p]));if(++processed%32===0)yield;}
@@ -3572,7 +3629,7 @@ function* familyDecomposeSteps(item){
 function familyDecompose(item){const steps=familyDecomposeSteps(item);let step;do{step=steps.next();}while(!step.done);return step.value;}
 function familyExistingIds(exclude=[]){
  const ids=new Set(),excluded=new Set(exclude);for(const g of groups)if(!excluded.has(g))for(const p of g.parts)ids.add(p.id);
- for(const f of families)for(const p of familyParts(f.items))ids.add(p.id);
+ for(const id of familyStoredParts.keys())ids.add(id);
  for(const job of disassemblyJobs)for(let i=job.cursor;i<job.parts.length;i++)ids.add(job.parts[i].id);
  for(const cable of powerCables)for(const p of cable.materials||[])ids.add(p.id);
  for(const shelf of shelves)for(const cell of shelf.cells)for(const item of cell.items)for(const p of familyParts([item]))ids.add(p.id);
@@ -3580,27 +3637,37 @@ function familyExistingIds(exclude=[]){
 }
 function createFamily(items,p,options={}){
  const id=options.id??familySerial+1,name=QBitsFamilies.sanitizeName(options.name),color=QBitsFamilies.sanitizeColor(options.color),q=options.q||Q(),v=options.v||V(),w=options.w||V();
- if(!options.trusted&&!QBitsFamilies.validFamily({version:1,id,name,color,items,p:[p.x,p.y,p.z],q:[q.x,q.y,q.z,q.w],v:[v.x,v.y,v.z],w:[w.x,w.y,w.z]},{usedIds:options.restoring?undefined:familyExistingIds(options.excludeGroups||[])}))return null;
+ if(!options.trusted&&!QBitsFamilies.validFamily({version:1,id,name,color,...(options.container?{container:options.container}:{}),items,p:[p.x,p.y,p.z],q:[q.x,q.y,q.z,q.w],v:[v.x,v.y,v.z],w:[w.x,w.y,w.z]},{usedIds:options.restoring?undefined:familyExistingIds(options.excludeGroups||[])}))return null;
  const body=new CANNON.Body({mass:QBitsFamilies.weight(items)*.25,allowSleep:true,sleepSpeedLimit:.025,sleepTimeLimit:.6});body.addShape(new CANNON.Box(V(FAMILY_HALF,FAMILY_HALF,FAMILY_HALF)));body.position.copy(p);body.quaternion.copy(options.q||Q());body.velocity.copy(options.v||V());body.angularVelocity.copy(options.w||V());body.linearDamping=.03;body.angularDamping=.35;
- const f={id,name,color,items:options.trusted?items:shelfClone(items),body};body.familyRef=f;familySerial=Math.max(familySerial,f.id);for(const part of familyParts(items))serial=Math.max(serial,part.id);
- familyRefresh(f);world.addBody(body);families.push(f);return f;
+ const f={id,name,color,container:options.container,items:options.trusted?items:shelfClone(items),body};body.familyRef=f;familySerial=Math.max(familySerial,f.id);familyRefresh(f);for(const id of f.partIds)serial=Math.max(serial,id);
+ world.addBody(body);families.push(f);return f;
 }
-function removeFamily(f){const i=families.indexOf(f);if(i<0)return;if(held?.family===f)releaseQubit();resetBatteryLiquids(f.body);world.removeBody(f.body);delete f.body.familyRef;for(const id of f.partIds||[])if(familyStoredParts.get(id)===f)familyStoredParts.delete(id);families.splice(i,1);if(familyActive===f)familyActive=null;if(familyPlacement?.family===f)familyPlacement=null;redraw=true;}
-function familyRecord(f,items=f.items){return {version:1,id:f.id,name:f.name,color:f.color,items,p:[f.body.position.x,f.body.position.y,f.body.position.z],q:[f.body.quaternion.x,f.body.quaternion.y,f.body.quaternion.z,f.body.quaternion.w],v:[f.body.velocity.x,f.body.velocity.y,f.body.velocity.z],w:[f.body.angularVelocity.x,f.body.angularVelocity.y,f.body.angularVelocity.z]};}
+function removeFamily(f){const i=families.indexOf(f);if(i<0)return;if(held?.family===f)releaseQubit();resetBatteryLiquids(f.body);world.removeBody(f.body);delete f.body.familyRef;for(const id of f.partIds||[])if(familyStoredParts.get(id)===f)familyStoredParts.delete(id);families.splice(i,1);if(familyActive===f)familyActive=null;if(familyPlacement?.family===f)cancelFamilyPlacement();redraw=true;}
+function familyRecord(f,items=f.items){return {version:1,id:f.id,name:f.name,color:f.color,...(f.container?{container:f.container}:{}),items,p:[f.body.position.x,f.body.position.y,f.body.position.z],q:[f.body.quaternion.x,f.body.quaternion.y,f.body.quaternion.z,f.body.quaternion.w],v:[f.body.velocity.x,f.body.velocity.y,f.body.velocity.z],w:[f.body.angularVelocity.x,f.body.angularVelocity.y,f.body.angularVelocity.z]};}
 function serializeFamilies(){return families.map(f=>familyRecord(f,shelfClone(f.items)));}
 function restoreFamilies(records){
  if(!Array.isArray(records))return 0;const used=familyExistingIds(),names=new Set(families.map(f=>f.id)),valid=[];let count=scenePartCount();
  for(const r of records){if(!QBitsFamilies.validFamily(r,{usedIds:used})||names.has(r.id)||count+QBitsFamilies.count(r.items)>MAX_QUBITS)return 0;names.add(r.id);for(const p of familyParts(r.items))used.add(p.id);count+=QBitsFamilies.count(r.items);valid.push(r);}
- const made=[];for(const r of valid){const f=createFamily(r.items,V(...r.p),{...r,q:shelfQuaternion(r.q),v:V(...r.v),w:V(...r.w),restoring:true});if(!f){made.forEach(removeFamily);return 0;}made.push(f);}return made.length;
+ const made=[];for(const r of valid){const f=createFamily(shelfClone(r.items),V(...r.p),{...r,trusted:true,q:shelfQuaternion(r.q),v:V(...r.v),w:V(...r.w),restoring:true});if(!f){made.forEach(removeFamily);return 0;}made.push(f);}return made.length;
 }
 function clearFamilies(){cancelFamilyGrouping();cancelFamilyPlacement();for(const f of [...families])removeFamily(f);familyEffects.length=0;familyActive=null;familyShake=null;familyUi?.clear();}
 function familySpots(count,origin,excludedGroups=[],excludedFamilies=[]){
+ const excluded=new Set(excludedGroups);
+ const obstacles=groups.filter(g=>!excluded.has(g));
+ for(const g of obstacles)if(g.virtualConveyor)syncVirtualConveyorGroup(g);
+ const fixtures=cargos.map(cargoPose).concat(storyWorld.walls.map(w=>({p:w.p,q:w.q||Q(),half:w.half})),alphaObstacles(),families.filter(f=>!excludedFamilies.includes(f)).map(f=>familyPose(f)),puzzleObstacleBounds().map(w=>({p:w.p,q:w.q||Q(),half:w.half}))).map(collisionEntry);
  const out=[];for(let i=0;i<900&&out.length<count;i++){
   const ring=Math.ceil((Math.sqrt(i+1)-1)/2),side=Math.max(1,ring*2),d=i-(2*ring-1)**2,edge=Math.floor(d/side),step=d%side;let x=0,z=0;
   if(ring){if(edge===0){x=ring;z=-ring+step;}else if(edge===1){x=ring-step;z=ring;}else if(edge===2){x=-ring;z=ring-step;}else{x=-ring+step;z=-ring;}}
   const p=V(origin.x+x*.24,FAMILY_HALF+.006,origin.z+z*.24);if(!inRoomXZ(p.x,p.z,FAMILY_HALF)||Math.hypot(position[0]-p.x,position[2]-p.z)<PLAYER_RADIUS+.12)continue;
   const pose={p,q:Q(),half:V(FAMILY_HALF,FAMILY_HALF,FAMILY_HALF)};
-  if(creationPosesClear([pose],false,{groups:excludedGroups,families:excludedFamilies})&&!out.some(v=>Math.hypot(v.x-p.x,v.z-p.z)<.20))out.push(p);
+  const entry=collisionEntry(pose);
+  if(!inRoomFootprint(entry,.001)||fixtures.some(f=>boundsOverlap(f,entry)&&obbOverlap(pose,f.pose)))continue;
+  const blocked=obstacles.some(g=>{
+   const b=g.body,r=b.boundingRadius+FAMILY_HALF;
+   return Math.abs(b.position.x-p.x)<=r&&Math.abs(b.position.y-p.y)<=r&&Math.abs(b.position.z-p.z)<=r&&collisionEntriesOverlap([entry],physicalCollisionParts(g));
+  });
+  if(!blocked)out.push(p);
  }return out.length===count?out:null;
 }
 // Cleanup still runs through the game hooks. Batch only Cannon's array resize
@@ -3610,14 +3677,19 @@ function retireAssemblyGroups(members){
  world.removeBody=body=>{removed.add(body);};
  try{
   if(held&&(held.items||[held]).some(i=>selectedSet.has(i.g)))releaseQubit(false);
-  for(const c of conveyors)if(c.virtual&&selectedSet.has(c.virtual.baseGroup)&&c.virtual.records.every(r=>selectedSet.has(r.g))){for(const r of c.virtual.records){delete r.g.virtualConveyor;delete r.rotor.virtualConveyor;}c.virtual=null;}
-  // Each disconnection invalidates the topology. Resolve membership once
-  // before the first edit, while all original endpoints are still present.
-  const joints=rotors.filter(r=>rotorGroups(r).some(g=>selectedSet.has(g)));
-  for(const r of joints)disconnectRotor(r);
   robotStopForGroups(members);
-  for(const g of members)removeGroup(g,true);
-  pruneConveyors();pruneRobotArms();
+  for(const c of conveyors)if(c.virtual){
+   if(selectedSet.has(c.virtual.baseGroup)&&c.virtual.records.every(r=>selectedSet.has(r.g))){
+    for(const r of c.virtual.records){delete r.g.virtualConveyor;delete r.rotor.virtualConveyor;}c.virtual=null;
+   }else if(selectedSet.has(c.virtual.baseGroup)||c.virtual.records.some(r=>selectedSet.has(r.g)))materializeConveyor(c);
+  }
+  const joints=rotors.filter(r=>rotorGroups(r).some(g=>selectedSet.has(g)));
+  for(const r of joints)disconnectRotor(r,true);
+  if(joints.length)cleanRotorSets();
+  for(const g of members)removeGroup(g,true,true);
+  let kept=0;for(const g of groups)if(!selectedSet.has(g))groups[kept++]=g;
+  groups.length=kept;multiSelection=multiSelection.filter(g=>!selectedSet.has(g));invalidateMechanicalIndex();
+  pruneConveyors(selectedSet);pruneRobotArms();
  }finally{
   world.removeBody=nativeRemove;const actual=world.bodies.filter(b=>removed.has(b));let write=0;
   for(const body of world.bodies)if(!removed.has(body)){world.bodies[write]=body;body.index=write++;}
@@ -3634,49 +3706,98 @@ function familyEffect(from,to,shape='cube',color='#7aa7b1'){
 function* prepareFamilyGrouping(input,options={}){
  if(!familyEnabled())return familyNotice('Las familias están disponibles en el banco y en los niveles de construcción.');
  if(held?.family||familyPlacement||disassemblyJobs.length)return familyNotice('Suelta la familia o termina la colocación o el desarme en curso.');
- const live=new Set(groups),seen=new Set(),components=[];let processed=0;
- for(const g of input||[])if(live.has(g)&&!seen.has(g)){const component=rotorConnectedGroups([g]);component.forEach(v=>seen.add(v));components.push(component);if(++processed%32===0)yield;}
+ const topology=mechanicalTopologyIndex(),live=topology.edges,seen=new Set(),components=[];let processed=0;
+ for(const g of input||[]){
+  if(!live.has(g))return familyNotice('La selección cambió. Vuelve a elegir las piezas.');
+  if(seen.has(g))continue;
+  const component=rotorConnectedGroups([g]);component.forEach(v=>seen.add(v));components.push(component);
+  if(++processed%32===0)yield;
+ }
  const members=[...seen];if(!members.length)return familyNotice('Selecciona las piezas que quieres agrupar.');
  const busy=members.some(g=>g.parts.some(p=>p.id===story.guideId||p.mood.production)||g.blueprintJob||g.haulJob||g.route||g.cooler||g.robotHeld||g.pendingMoodOrder||g.body.type!==CANNON.Body.DYNAMIC||g.storyFloat);
  if(busy||runningConveyorForGroups(members)||[...robotGrips.values()].some(grip=>members.includes(grip.g)||members.includes(robotGripperHit(grip.id)?.g))||[...flightStates.values()].some(f=>f.enabled&&f.component?.some(g=>members.includes(g))))return familyNotice('Detén los trabajos, suelta las cargas y selecciona piezas disponibles para agrupar.');
- syncVirtualConveyors();const shared={joints:serializeRotorState(),sets:serializeRotorSets(),contacts:serializeContactState(),arms:serializeRobotArms(),belts:serializeConveyors()},items=[],origin=members[0].body.position.clone(),visuals=[];
+ const container=options.container,intact=container==='mechanism',dissect=!intact&&(options.disassemble||container==='pieces');
+ const shared={joints:serializeRotorState(),sets:serializeRotorSets(),contacts:serializeContactState(),arms:dissect?[]:serializeRobotArms(),belts:dissect?[]:serializeConveyors()},items=[],origin=members[0].body.position.clone(),visuals=[];
+ shared.endpoints=new Set(shared.joints.flatMap(j=>[j.aId,j.bId]));
+ shared.sensorRecords=new Map(shared.contacts.sensors.map(s=>[s.id,s]));
  yield;
- for(const component of components){const item=yield* familySnapshotSteps(component,shared);items.push(...(options.disassemble||QBitsFamilies.count([item])>QBitsFamilies.CAPACITY?yield* familyDecomposeSteps(item):[item]));yield;}
- const byKind=new Map();for(const item of items){const key=options.byType?familyItemKind(item):'Familia';if(!byKind.has(key))byKind.set(key,[]);byKind.get(key).push(item);}
- let batches=[];try{for(const [kind,list]of byKind)for(const batch of familyPartition(list,100))batches.push({items:batch,name:options.name||kind});}catch(e){return familyNotice(e.message);}
- const poses=familySpots(batches.length,origin,members);if(!poses)return familyNotice('Libera un poco de suelo para colocar las familias.');
+ for(const component of components){
+  const count=component.reduce((n,g)=>n+g.parts.length,0);
+  if(dissect||(!intact&&count>QBitsFamilies.CAPACITY))items.push(...yield* dissectFamilyComponent(component,shared));
+  else items.push(yield* familySnapshotSteps(component,shared));
+  yield;
+ }
+ const byKind=new Map();
+ for(const item of items){
+  const key=intact?item:options.byType?familyItemKind(item):'Familia';
+  if(!byKind.has(key))byKind.set(key,[]);byKind.get(key).push(item);
+ }
+ const batches=[];
+ for(const [kind,list] of byKind){
+  const name=options.name||(intact?'Mecanismo completo':container==='pieces'?'Contenedor de piezas':kind);
+  for(const batch of familyPartition(list,container?MAX_QUBITS:QBitsFamilies.CAPACITY))batches.push({items:batch,name});
+ }
+ const poses=options.destinations||familySpots(batches.length,origin,members);
+ if(options.destinations&&(poses.length!==batches.length||!creationPosesClear(poses.map(p=>({p,q:Q(),half:V(FAMILY_HALF,FAMILY_HALF,FAMILY_HALF)})),false,{groups:members})))return familyNotice('El destino cambió. Vuelve a colocar el contenedor.');
+ if(!poses)return familyNotice('Libera un poco de suelo para colocar las familias.');
  yield;
- const used=familyExistingIds(members);for(let i=0;i<batches.length;i++){const batch=batches[i];batch.name=QBitsFamilies.sanitizeName(batch.name);batch.color=QBitsFamilies.sanitizeColor(options.color);
-  const record={version:1,id:familySerial+i+1,name:batch.name,color:batch.color,items:batch.items,p:[poses[i].x,poses[i].y,poses[i].z],q:[0,0,0,1],v:[0,0,0],w:[0,0,0]};
-  if(!QBitsFamilies.validFamily(record,{usedIds:used})||batch.items.some(item=>!storedShelfConveyorsValid(item)||item.joints.some(j=>!storedRotorOptionsValid(j))))return familyNotice('No se pudo conservar el inventario: hay datos incompatibles, repetidos o demasiado grandes.');
-  for(const p of familyParts(batch.items))used.add(p.id);yield;
+ const used=familyExistingIds(members),foreignCount=used.size;
+ for(const batch of batches){
+  batch.name=QBitsFamilies.sanitizeName(batch.name);batch.color=QBitsFamilies.sanitizeColor(options.color||(intact?'#355682':container?'#736044':undefined));
+  // These records were constructed above from owned live pieces. Imported
+  // records take the strict, independent schema and ownership checks on load.
+  let bytes=2,checked=0;
+  const maxBytes=QBitsFamilies.MAX_JSON_BYTES*(container?Math.ceil(MAX_QUBITS/100):1);
+  for(const item of batch.items){
+   if(item.joints.some(j=>!storedRotorOptionsValid(j))||!storedShelfConveyorsValid(item))return familyNotice('La configuración del mecanismo no es compatible.');
+   for(const group of item.groups)for(const p of group.parts){
+    if(used.has(p.id))return familyNotice('Una pieza ya pertenece a otro inventario.');
+    used.add(p.id);
+   }
+   // Fast conservative UTF-8 bound. Near the limit use the exact import check.
+   const itemBytes=yield* QBitsFamilies.generatedItemBytes(item,container?MAX_QUBITS:QBitsFamilies.CAPACITY);
+   if(itemBytes<0)return familyNotice('No se pudo conservar el inventario. Revisa la configuración de las piezas.');
+   bytes+=itemBytes;
+   if(++checked%64===0)yield;
+  }
+  if(bytes>maxBytes-2048&&!QBitsFamilies.validFamily({version:1,id:1,name:batch.name,color:batch.color,...(container?{container}:{}),items:batch.items,p:[0,0,0],q:[0,0,0,1],v:[0,0,0],w:[0,0,0]}))return familyNotice('El contenido supera el espacio disponible para guardarlo.');
+  yield;
  }
  for(const g of members){if(visuals.length>=FAMILY_EFFECT_LIMIT)break;for(const part of g.parts){const pose=partPose(g,part);visuals.push({id:part.id,p:pose.p,shape:unitShape(pose)});if(visuals.length>=FAMILY_EFFECT_LIMIT)break;}}
  yield;
- const made=[];try{for(let i=0;i<batches.length;i++){const b=batches[i],f=createFamily(b.items,poses[i],{name:b.name,color:b.color,restoring:true,trusted:true});if(!f)throw Error('No se pudo crear la familia.');made.push(f);}}catch(e){made.forEach(removeFamily);return familyNotice(e.message);}
+ if(used.size-foreignCount!==members.reduce((n,g)=>n+g.parts.length,0))return familyNotice('La reserva de piezas está incompleta.');
+ if(topology!==mechanicalTopologyIndex())return familyNotice('El montaje cambió. Selecciona de nuevo las piezas.');
+ const made=[];try{for(let i=0;i<batches.length;i++){const b=batches[i],f=createFamily(b.items,poses[i],{name:b.name,color:b.color,container,restoring:true,trusted:true});if(!f)throw Error('No se pudo crear la familia.');made.push(f);}}catch(e){made.forEach(removeFamily);return familyNotice(e.message);}
  for(const set of rotorSets){const setMembers=rotorSetMembers(set);if(setMembers.some(r=>rotorGroups(r).some(g=>seen.has(g))))set.familySignature=set.familySignature||familySetSignature(setMembers);}
  automationIntervention();retireAssemblyGroups(members);clearSelection();familyActive=made[0];
- const destination=new Map();for(const f of made)for(const p of familyParts(f.items))destination.set(p.id,f);
- for(const p of visuals){const f=destination.get(p.id);if(f)familyEffect(p.p,f.body.position,p.shape,f.color);}
- if(story.ready&&storyGuide()&&!story.dialogue&&!story.familyLesson){story.familyLesson=true;say('Una familia guarda hasta cien piezas. Puedes tomarla como un cubo. El número indica cuántas quedan. Con clic derecho puedes nombrarla, cambiar su color y sacar piezas con la guía azul.',{after:hideStoryDialogue});}
- announce(made.length===1?'Familia «'+made[0].name+'» · '+made[0].count+' piezas':'Agrupadas '+items.reduce((n,i)=>n+QBitsFamilies.count([i]),0)+' piezas en '+made.length+' familias · hasta 100 por familia');redraw=true;return made;
+ for(const p of visuals){const f=familyStoredParts.get(p.id);if(f)familyEffect(p.p,f.body.position,p.shape,f.color);}
+ if(story.ready&&storyGuide()&&!story.dialogue&&!story.familyLesson){
+  story.familyLesson=true;
+  const lesson=intact?'Guardé el montaje entero. Apunta al contenedor, abre su menú y usa la guía azul para desplegarlo.':container?'Ahí están todas tus piezas. Elige un tipo en el menú del contenedor y apunta al lugar donde quieres dejarlo.':'Una familia guarda hasta cien piezas. El número te dice cuántas quedan. Con clic derecho puedes nombrarla, cambiar su color y sacar piezas con la guía azul.';
+  say(lesson,{after:hideStoryDialogue});
+ }
+ announce(made.length===1?made[0].name+' · '+made[0].count+' piezas':'Agrupadas '+made.reduce((n,f)=>n+f.count,0)+' piezas en '+made.length+(container?' contenedores':' familias'));redraw=true;return made;
 }
 function groupIntoFamilies(input,options={}){if(familyGroupingJob)return null;const steps=prepareFamilyGrouping(input,options);let step;do{step=steps.next();}while(!step.done);return step.value;}
 function startFamilyGrouping(input,options={}){
  if(held?.family||familyGroupingJob||!familyEnabled()||familyPlacement||disassemblyJobs.length)return false;
- familyGroupingJob={steps:prepareFamilyGrouping([...input],{...options}),scene:story.scene,level:story.level};resetGameInputs();accumulator=0;announce('Preparando familias… · Esc: cancelar');redraw=true;return true;
+ familyGroupingJob={steps:prepareFamilyGrouping([...input],{...options}),floor:options.floor,onSlice:options.onSlice,scene:story.scene,level:story.level};resetGameInputs();accumulator=0;announce('Preparando familias… · Esc: cancelar');redraw=true;return true;
 }
 function cancelFamilyGrouping(){if(!familyGroupingJob)return false;familyGroupingJob.steps.return();familyGroupingJob=null;accumulator=0;redraw=true;return true;}
 function advanceFamilyGrouping(){
  if(traceCall)traceCall('advanceFamilyGrouping');
  const job=familyGroupingJob;if(!job)return null;
  if(document.hidden||story.transition||story.scene!==job.scene||story.level!==job.level||story.mode!=='playing'){cancelFamilyGrouping();return null;}
- const start=performance.now();let steps=0;
- try{do{const next=job.steps.next();if(next.done){familyGroupingJob=null;accumulator=0;redraw=true;return next.value;}steps++;}while(steps<64&&performance.now()-start<4);}catch(error){cancelFamilyGrouping();familyNotice('No se pudo preparar la familia. Las piezas siguen en el suelo.');}
+ const start=performance.now();let steps=0,committed=null;
+ try{do{const next=job.steps.next();if(next.done){familyGroupingJob=null;accumulator=0;redraw=true;
+   committed=next.value||false;
+   if(job.floor&&next.value?.length)placeNextFloorFamily(next.value);
+   return next.value;}steps++;}while(steps<64&&performance.now()-start<4);}catch(error){cancelFamilyGrouping();familyNotice('No se pudo preparar la familia. Las piezas siguen en el suelo.');committed=false;}
+ finally{job.onSlice?.(performance.now()-start,committed);}
  return null;
 }
 function splitFamily(f,limit=10){
- if(held?.family===f||familyGroupingJob||!familyEnabled()||!families.includes(f)||familyPlacement||!Number.isInteger(limit)||limit<1||limit>100)return null;
+ if(f.container||held?.family===f||familyGroupingJob||!familyEnabled()||!families.includes(f)||familyPlacement||!Number.isInteger(limit)||limit<1||limit>100)return null;
  const items=f.items.flatMap(i=>QBitsFamilies.count([i])>limit?familyDecompose(i):[i]);let batches;try{batches=familyPartition(items,limit);}catch(e){return familyNotice(e.message);}
  if(batches.length<2)return familyNotice('Esta familia ya cabe en un lote de '+limit+'.');
  const spots=familySpots(batches.length,f.body.position,[],[f]);if(!spots)return familyNotice('Libera espacio para separar los lotes.');
@@ -3684,59 +3805,98 @@ function splitFamily(f,limit=10){
  for(const next of made)familyEffect(f.body.position,next.body.position,'cube',f.color);removeFamily(f);familyActive=made[0];announce('Familia dividida en '+made.length+' lotes de hasta '+limit+' piezas');return made;
 }
 function mergeFamilies(target,source){
- if(held?.family===target||held?.family===source||familyGroupingJob||!familyEnabled()||target===source||!families.includes(target)||!families.includes(source))return false;
+ if(target.container||source.container||held?.family===target||held?.family===source||familyGroupingJob||!familyEnabled()||target===source||!families.includes(target)||!families.includes(source))return false;
  let items;try{items=QBitsFamilies.merge(target.items,source.items);}catch(e){announce(e.message);return false;}
  if(!QBitsFamilies.validFamily(familyRecord(target,items))){announce('El contenido combinado supera el tamaño de guardado de una familia.');return false;}
  familyEffect(source.body.position,target.body.position,'cube',target.color);target.items=items;familyRefresh(target);target.body.wakeUp();removeFamily(source);familyActive=target;announce('Familia «'+target.name+'» · '+target.count+' piezas');return true;
 }
-function familyLayout(items){
- const result=[],width=Math.min(5,items.length);let x=0,z=0,rowDepth=0;
+function beginContainerPacking(input,container){
+ if(!familyEnabled()||familyPlacement||familyGroupingJob||held?.family)return false;
+ const members=rotorConnectedGroups(input),parts=new Set(members.flatMap(g=>g.parts.map(p=>p.id)));
+ if(!parts.size)return false;
+ const shells=container==='mechanism'?new Set(members.map(mechanicalComponentGroups)).size:1;
+ const local=Array.from({length:shells},(_,i)=>({p:V((i%5)*.24,FAMILY_HALF,Math.floor(i/5)*.24),q:Q(),half:V(FAMILY_HALF,FAMILY_HALF,FAMILY_HALF)}));
+ if(held)releaseQubit(false);
+ cancelUnitCreation();cancelShelfPlacement();
+ familyPlacement={mode:'pack',members,parts,container,local,turns:0,poses:[],valid:false};
+ updateFamilyPlacement();announce('Apunta al lugar donde quieres guardar el contenedor · clic para confirmar');return true;
+}
+function placeNextFloorFamily(queue){
+ const pending=queue.filter(f=>families.includes(f));
+ if(!pending.length)return;
+ const [f,...rest]=pending;
+ if(beginFamilyPlacement(f,'withdraw',f.items.length,{floor:true}))familyPlacement.nextFamilies=rest;
+}
+function familyLayout(items,offsets){
+ const result=[],width=items.length>100?Math.ceil(Math.sqrt(items.length)):Math.min(5,items.length);let x=0,z=0,rowDepth=0;
  for(let index=0;index<items.length;index++){
   const item=items[index],bb=shelfItemBounds(item),size=sub(bb.max,bb.min);if(index&&index%width===0){x=0;z+=rowDepth+.05;rowDepth=0;}
   const offset=V(x-bb.min.x,-bb.min.y,z-bb.min.z);for(const g of item.groups)for(const p of g.parts)result.push({shape:p.shape,p:add(V(...p.p),offset),q:shelfQuaternion(p.q),id:p.id});
-  x+=size.x+.05;rowDepth=Math.max(rowDepth,size.z);item.__familyOffset=offset;
+  x+=size.x+.05;rowDepth=Math.max(rowDepth,size.z);offsets.set(item,offset);
  }return result;
 }
-function beginFamilyPlacement(f,mode='move',limit=1){
+function beginFamilyPlacement(f,mode='move',limit=1,options={}){
  if(familyGroupingJob||!familyEnabled()||!families.includes(f)||held||!['move','withdraw'].includes(mode))return false;
- cancelFamilyPlacement();cancelUnitCreation();cancelShelfPlacement();const count=mode==='withdraw'?Math.min(f.items.length,Math.max(1,Math.floor(limit))):0,items=count?QBitsFamilies.cloneItems(f.items.slice(0,count)):[];
- const weight=mode==='move'?f.weight:QBitsFamilies.weight(items);if(weight>settings.maxCarry){announce('Supera la capacidad de '+formatWeight(settings.maxCarry)+' u');return false;}
- familyPlacement={family:f,mode,limit:count,items,local:mode==='move'?[{p:V(0,FAMILY_HALF,0),q:Q(),half:V(FAMILY_HALF,FAMILY_HALF,FAMILY_HALF)}]:familyLayout(items),turns:0,valid:false,poses:[],reason:'Apunta al suelo o a una superficie.'};
- familyActive=f;familyShake=null;updateFamilyPlacement();announce(mode==='move'?'Familia · clic: colocar · rueda: girar · Shift + sacudir: lotes de 10 · Esc: cancelar':'Retirar de «'+f.name+'» · clic: colocar · rueda: girar · Esc: cancelar');return true;
+ cancelFamilyPlacement();cancelUnitCreation();cancelShelfPlacement();
+ const available=options.kind?f.items.filter(i=>familyItemKind(i)===options.kind):f.items;
+ const items=mode==='withdraw'?available.slice(0,Math.max(1,Math.floor(limit))):[],count=items.length,offsets=new Map();
+ if(mode==='withdraw'&&!count)return false;
+ const weight=mode==='move'?f.weight:QBitsFamilies.weight(items);
+ if(!f.container&&!options.floor&&weight>settings.maxCarry){announce('Supera la capacidad de '+formatWeight(settings.maxCarry)+' u');return false;}
+ familyPlacement={family:f,mode,limit:count,items,offsets,local:mode==='move'?[{p:V(0,FAMILY_HALF,0),q:Q(),half:V(FAMILY_HALF,FAMILY_HALF,FAMILY_HALF)}]:familyLayout(items,offsets),turns:0,valid:false,poses:[],reason:'Apunta al suelo o a una superficie.'};
+ familyActive=f;familyShake=null;updateFamilyPlacement();announce(mode==='move'?f.name+' · clic: colocar · rueda: girar · Esc: cancelar':'Retirar de «'+f.name+'» · clic: colocar · rueda: girar · Esc: cancelar');return true;
 }
-function updateFamilyPlacement(hit=creationSurfaceAim(direction(),[],familyPlacement?.mode==='move'?[familyPlacement.family]:[])){
+function updateFamilyPlacement(hit=creationSurfaceAim(direction(),[],familyPlacement?.mode==='move'?[familyPlacement.family]:[]),force=arguments.length>0){
  if(traceCall)traceCall('updateFamilyPlacement');
- const draft=familyPlacement;if(!draft||!families.includes(draft.family))return false;draft.valid=false;draft.merge=null;
- if(!hit?.point||hit.normal.y<.98){draft.poses=[];draft.reason='Apunta al suelo o a una superficie horizontal cercana.';return false;}
+ const draft=familyPlacement;if(!draft||draft.mode!=='pack'&&!families.includes(draft.family))return false;const previous=draft.valid;draft.valid=false;draft.merge=null;
+ if(!hit?.point||hit.normal.y<.98){draft.poses=[];draft.point=null;draft.reason='Apunta al suelo o a una superficie horizontal cercana.';return false;}
  const q=Q();q.setFromAxisAngle(V(0,1,0),draft.turns*Math.PI/2);const origin=add(hit.point,V(0,.006,0));if(shiftDown()){origin.x=Math.round(origin.x/CUBE_SIZE)*CUBE_SIZE;origin.z=Math.round(origin.z/CUBE_SIZE)*CUBE_SIZE;}
- draft.point=origin;draft.q=q;draft.poses=draft.local.map(p=>({...p,p:add(origin,q.vmult(p.p)),q:q.mult(p.q)}));
- if(draft.mode==='move'){draft.merge=families.find(f=>f!==draft.family&&Math.hypot(f.body.position.x-origin.x,f.body.position.z-origin.z)<FAMILY_HALF*1.4&&Math.abs(f.body.position.y-hit.point.y)<FAMILY_HALF+.03&&f.count+draft.family.count<=100)||null;}
+ const same=draft.point?.almostEquals(origin,1e-8)&&draft.lastTurns===draft.turns;
+ if(same&&!force&&draft.mode==='withdraw'&&performance.now()-draft.checkedAt<80){draft.valid=previous;return previous;}
+ draft.checkedAt=performance.now();draft.lastTurns=draft.turns;draft.point=origin;draft.q=q;
+ if(!same)draft.poses=draft.local.map(p=>({...p,p:add(origin,q.vmult(p.p)),q:q.mult(p.q)}));
+ if(draft.mode==='move'&&!draft.family.container){draft.merge=families.find(f=>!f.container&&f!==draft.family&&Math.hypot(f.body.position.x-origin.x,f.body.position.z-origin.z)<FAMILY_HALF*1.4&&Math.abs(f.body.position.y-hit.point.y)<FAMILY_HALF+.03&&f.count+draft.family.count<=100)||null;}
  if(draft.merge){draft.valid=true;draft.reason='Clic: unir a «'+draft.merge.name+'» · '+(draft.merge.count+draft.family.count)+' / 100';}
- else{draft.valid=creationPosesClear(draft.poses,false,{families:draft.mode==='move'?[draft.family]:[]});draft.reason=draft.valid?'Clic / E: colocar · rueda: girar · Esc: cancelar':'Posición ocupada · mueve la guía azul';}
+ else{draft.valid=creationPosesClear(draft.poses,false,{groups:draft.members,families:draft.mode==='move'?[draft.family]:[]});draft.reason=draft.valid?'Clic / E: colocar · rueda: girar · Esc: cancelar':'Posición ocupada · mueve la guía azul';}
  redraw=true;return draft.valid;
 }
 function confirmFamilyPlacement(hit){
- if(!familyPlacement||!updateFamilyPlacement(hit))return null;const draft=familyPlacement,f=draft.family;
+ if(!familyPlacement||!updateFamilyPlacement(hit,true))return null;const draft=familyPlacement,f=draft.family;
+ if(draft.mode==='pack'){
+  const members=rotorConnectedGroups(draft.members),ids=new Set(members.flatMap(g=>g.parts.map(p=>p.id)));
+  cancelFamilyPlacement();
+  if(ids.size!==draft.parts.size||[...ids].some(id=>!draft.parts.has(id)))return familyNotice('La selección cambió. Vuelve a seleccionar el mecanismo.');
+  return startFamilyGrouping(members,{container:draft.container,destinations:draft.poses.map(p=>p.p)});
+ }
  if(draft.merge){const result=mergeFamilies(draft.merge,f);cancelFamilyPlacement();return result?draft.merge:null;}
  if(draft.mode==='move'){f.body.position.copy(draft.poses[0].p);f.body.quaternion.copy(draft.q);f.body.velocity.set(0,0,0);f.body.angularVelocity.set(0,0,0);f.body.aabbNeedsUpdate=true;f.body.wakeUp();cancelFamilyPlacement();familyActive=f;return f;}
- if(draft.limit>f.items.length)return null;
+ const withdrawn=new Set(draft.items);
+ if(f.items.filter(item=>withdrawn.has(item)).length!==draft.limit)return null;
  if(draft.items.some(item=>!storedShelfConveyorsValid(item)||item.joints.some(j=>!storedRotorOptionsValid(j))))return familyNotice('El mecanismo guardado contiene datos incompatibles. La familia se conserva.');
  const made=[],joints=[],oldContacts=serializeContactState();try{
-  for(const item of draft.items){const offset=item.__familyOffset;
-   for(const record of item.groups){const parts=record.parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:add(draft.point,draft.q.vmult(add(V(...p.p),offset))),q:draft.q.mult(shelfQuaternion(p.q)),mood:shelfClone(p.mood)}));made.push(makeGroup(parts,draft.q.mult(shelfQuaternion(record.q))));}
-   for(const saved of item.joints){const r=shelfRestoreJoint(saved);if(!r)throw Error('No se pudo recuperar la articulación.');joints.push(r);}
+  withBodyCapacity(draft.items.reduce((n,item)=>n+item.groups.length,0),()=>{
+   for(const item of draft.items){
+    const offset=draft.offsets.get(item);
+    for(const record of item.groups){
+     const parts=record.parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:add(draft.point,draft.q.vmult(add(V(...p.p),offset))),q:draft.q.mult(shelfQuaternion(p.q)),mood:shelfClone(p.mood)}));
+     made.push(makeGroup(parts,draft.q.mult(shelfQuaternion(record.q))));
+    }
+   }
+  });
+  for(const item of draft.items)for(const saved of item.joints){
+   const r=shelfRestoreJoint(saved);if(!r)throw Error('No se pudo recuperar la articulación.');joints.push(r);
   }
-  if(made.some(g=>!validPose(g,g.body.position,g.body.quaternion,made)))throw Error('No hay espacio para recuperar este contenido.');
-  const sets=new Map();for(const item of draft.items)for(const saved of item.sets||[]){const signature=saved.familySignature||familySetSignature(saved.members),record=sets.get(signature)||{name:saved.name,members:[]};record.members.push(...saved.members.map(m=>joints.find(r=>r.aId===m.aId&&r.bId===m.bId)).filter(Boolean));sets.set(signature,record);}
-  for(const [signature,record]of sets){const existing=rotorSets.filter(s=>s.familySignature===signature),members=[...record.members,...existing.flatMap(rotorSetMembers)];if(members.length){const set=createRotorSet(existing[0]?.name||record.name,members);set.familySignature=signature;}}
-  restoreContactState({sensors:[...oldContacts.sensors,...draft.items.flatMap(i=>i.contacts?.sensors||[])],rotors:[...oldContacts.rotors,...draft.items.flatMap(i=>i.contacts?.rotors||[])]});
   const arms=draft.items.flatMap(i=>i.robotArms||[]),belts=draft.items.flatMap(i=>i.conveyors||[]);restoreRobotArms(arms);restoreConveyors(belts);
   if(arms.some(a=>!robotArms.some(r=>r.gripperId===a.gripperId))||belts.some(b=>!conveyors.some(c=>c.baseId===b.baseId)))throw Error('No se pudo recuperar el controlador del mecanismo.');
- }catch(e){joints.forEach(disconnectRotor);made.forEach(removeGroup);pruneRobotArms();pruneConveyors();restoreContactState(oldContacts);announce(e.message);return null;}
- f.items.splice(0,draft.limit);cancelFamilyPlacement();for(const g of made)familyEffect(f.body.position,g.body.position,g.parts[0].shape,f.color);
- if(f.items.length)familyRefresh(f);else removeFamily(f);multiSelection=made;selected=made.length?{g:made[0],part:made[0].parts[0]}:null;announce('Contenido retirado · '+made.reduce((n,g)=>n+g.parts.length,0)+' piezas conservadas');return made;
+  if((joints.length||belts.length)&&made.some(g=>!validPose(g,g.body.position,g.body.quaternion,made)))throw Error('No hay espacio para recuperar este contenido.');
+  const sets=new Map();for(const item of draft.items)for(const saved of item.sets||[]){const signature=saved.familySignature||familySetSignature(saved.members),record=sets.get(signature)||{name:saved.name,members:[]};record.members.push(...saved.members.map(m=>joints.find(r=>r.aId===m.aId&&r.bId===m.bId)).filter(Boolean));sets.set(signature,record);}
+  for(const [signature,record]of sets){const existing=rotorSets.filter(s=>s.familySignature===signature),members=[...record.members,...existing.flatMap(rotorSetMembers)];if(members.length){const set=createRotorSet(existing[0]?.name||record.name,members);if(familySetSignature(members)!==signature)set.familySignature=signature;}}
+  restoreContactState({sensors:[...oldContacts.sensors,...draft.items.flatMap(i=>i.contacts?.sensors||[])],rotors:[...oldContacts.rotors,...draft.items.flatMap(i=>i.contacts?.rotors||[])]});
+ }catch(e){retireAssemblyGroups(made);restoreContactState(oldContacts);announce(e.message);return null;}
+ f.items=f.items.filter(item=>!withdrawn.has(item));cancelFamilyPlacement();for(const g of made)familyEffect(f.body.position,g.body.position,g.parts[0].shape,f.color);
+ if(f.items.length)familyRefresh(f);else removeFamily(f);multiSelection=made;selected=made.length?{g:made[0],part:made[0].parts[0]}:null;announce('Contenido retirado · '+made.reduce((n,g)=>n+g.parts.length,0)+' piezas conservadas');if(draft.nextFamilies)placeNextFloorFamily(draft.nextFamilies);return made;
 }
-function cancelFamilyPlacement(){familyPlacement=null;familyShake=null;redraw=true;}
+function cancelFamilyPlacement(){disposePreviewMesh(familyPlacement?.mesh);familyPlacement=null;familyShake=null;redraw=true;}
 function aimFamily(dir=direction(),max=4){
  let best=null;const origin=V(...camera);for(const f of families){const distance=rayPuzzleBox(origin,dir,familyPose(f),max);if(distance===null||distance<0||best&&distance>=best.distance)continue;best={family:f,distance,point:add(origin,mul(dir,distance))};}
  if(!best)return null;const wall=storyWorld.walls.concat(puzzle.walls).some(w=>(rayPuzzleBox(origin,dir,w,best.distance)??Infinity)<best.distance-.002),g=aimQubit(best.distance,dir),cargo=raycastCargo(best.distance,dir);return wall||g||cargo?null:best;
@@ -3751,7 +3911,27 @@ function editFamily(f=null,members=null){
  });
 }
 function openFamilyMenu(f){
- if(!families.includes(f))return;familyActive=f;const one=QBitsFamilies.count(f.items.slice(0,1)),near=families.filter(other=>other!==f&&other.count+f.count<=100&&other.body.position.distanceTo(f.body.position)<1);
+ if(!families.includes(f))return;familyActive=f;
+ if(f.container){
+  const actions=[{label:'Mover contenedor · guía azul',run:()=>{beginFamilyPlacement(f,'move');captureMouse();}}];
+  const withdraw=(label,kind)=>actions.push({label,run:()=>{
+   let limit=f.items.length;
+   if(f.container==='pieces'){
+    const list=kind?f.items.filter(i=>familyItemKind(i)===kind):f.items;
+    limit=familyPartition(list,QBitsFamilies.CAPACITY)[0].length;
+   }
+   beginFamilyPlacement(f,'withdraw',limit,{kind});captureMouse();
+  }});
+  if(f.container==='mechanism')withdraw('Desplegar mecanismo completo · guía azul');
+  else{
+   for(const kind of new Set(f.items.map(familyItemKind)))withdraw('Colocar '+kind.toLowerCase()+' · hasta 100 piezas',kind);
+   withdraw(f.count>100?'Colocar lote mixto · hasta 100 piezas':'Colocar todo el contenido · guía azul');
+  }
+  actions.push({label:'Cerrar',run:()=>captureMouse()});
+  openCommandMenu(f.body.position,f.name+' · '+f.count+' piezas',actions);
+  return;
+ }
+ const one=QBitsFamilies.count(f.items.slice(0,1)),near=families.filter(other=>!other.container&&other!==f&&other.count+f.count<=100&&other.body.position.distanceTo(f.body.position)<1);
  const run=fn=>()=>{fn();captureMouse();};openCommandMenu(f.body.position,f.name+' · '+f.count+' / 100 piezas',[
   {label:'Tomar familia',run:()=>takeFamily(f)},
   {label:'Colocar familia · guía azul',run:run(()=>beginFamilyPlacement(f,'move'))},
@@ -3765,7 +3945,7 @@ function openFamilyMenu(f){
  ]);
 }
 function noteFamilyShake(dx,dy,time){
- const f=held?.family||(familyPlacement?.mode==='move'?familyPlacement.family:null);if(!f||!shiftDown()||!running||storySuspended()){familyShake=null;return;}
+ const f=held?.family||(familyPlacement?.mode==='move'?familyPlacement.family:null);if(!f||f.container||!shiftDown()||!running||storySuspended()){familyShake=null;return;}
  const amount=Math.abs(dx)>=Math.abs(dy)?dx:dy;if(!Number.isFinite(amount)||Math.abs(amount)<3)return;const now=Number.isFinite(time)?time:performance.now();
  if(!familyShake||now-familyShake.last>250||now-familyShake.start>1300)familyShake={start:now,last:now,sign:Math.sign(amount),stroke:0,turns:0,travel:0};
  const shake=familyShake;shake.last=now;shake.travel+=Math.min(Math.abs(amount),120);
@@ -3800,7 +3980,11 @@ function drawFamilyGlass(){
 }
 function drawFamilyPlacement(){
  if(!familyPlacement?.poses.length)return;gl.uniform1f(uniforms.uJitter,0);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);const color=familyPlacement.valid?[.25,.75,1,.5]:[1,.25,.2,.5];
- for(const pose of familyPlacement.poses){if(pose.half)drawBox(pose.p,pose.q,mul(pose.half,2),color);else drawUnitMesh(pose,color,3);}gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(uniforms.uJitter,visuals.jitter/100);
+ if(familyPlacement.mode==='withdraw'&&familyPlacement.local.length>16){
+  const draft=familyPlacement;
+  draft.mesh||=buildPreviewMesh(draft.local.map(p=>({shape:p.shape,p:[p.p.x,p.p.y,p.p.z],q:[p.q.x,p.q.y,p.q.z,p.q.w]})),V());
+  drawPreviewMesh(draft.mesh,draft.point,draft.q,1,0,color);
+ }else for(const pose of familyPlacement.poses){if(pose.half)drawBox(pose.p,pose.q,mul(pose.half,2),color);else drawUnitMesh(pose,color,3);}gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(uniforms.uJitter,visuals.jitter/100);
 }
 function serializeDisassembly(){return disassemblyJobs.map(j=>({parts:j.parts.slice(j.cursor).map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:[p.p.x,p.p.y,p.p.z],q:[p.q.x,p.q.y,p.q.z,p.q.w],mood:JSON.parse(JSON.stringify(p.mood))})),origin:[j.origin.x,j.origin.y,j.origin.z]}));}
 function restoreDisassembly(records){
@@ -3877,7 +4061,7 @@ function drawDisassembly(){
  }
 }
 function noteAssemblyShake(dx,dy,time){
- if(!held||held.age<.25||!shiftDown()||!running||document.hidden||document.pointerLockElement!==canvas||!storyLookAllowed()||story.transition||radialOpen()||!panel.hidden||!menu.hidden||!commandMenu.hidden){resetAssemblyShake();return;}
+ if(familyGroupingJob||!held||held.age<.25||!shiftDown()||!running||document.hidden||document.pointerLockElement!==canvas||!storyLookAllowed()||story.transition||radialOpen()||!panel.hidden||!menu.hidden||!commandMenu.hidden){resetAssemblyShake();return;}
  if(!heldAssemblyGroups().length){resetAssemblyShake();return;}
  if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
  const now=Number.isFinite(time)?time:performance.now(),axis=Math.abs(dx)>=Math.abs(dy)?'x':'y';
@@ -5127,9 +5311,9 @@ function conveyorPath(conveyor){
  const ports=conveyor.ports;if(!ports)return [];const entry=V(...ports.entry.p),exit=V(...ports.exit.p),dir=V(...ports.entry.direction),lift=V(0,HALF*Math.SQRT2+.004,0);
  const points=ports.assemblyLane?assemblerPath(ports.assemblyLane,entry,exit):conveyor.kind==='straight'?[entry,exit]:[entry,add(entry,mul(dir,sub(exit,entry).dot(dir))),exit];return points.map(p=>add(p,lift));
 }
-function conveyorRemoveSurfaces(conveyor){
+function conveyorRemoveSurfaces(conveyor,retiringBody=false){
  materializeConveyor(conveyor);const body=conveyor.surfaceBody;if(body)for(const surface of conveyor.surfaces||[]){const index=body.shapes.indexOf(surface.shape);if(index>=0){body.shapes.splice(index,1);body.shapeOffsets.splice(index,1);body.shapeOrientations.splice(index,1);surface.shape.body=null;}}
- if(body)conveyorUpdateBodyProperties(body);conveyor.surfaces=[];conveyor.surfaceBody=null;conveyor.surfaceParts=null;conveyor.worldGeometry=null;
+ if(body&&!retiringBody)conveyorUpdateBodyProperties(body);conveyor.surfaces=[];conveyor.surfaceBody=null;conveyor.surfaceParts=null;conveyor.worldGeometry=null;
 }
 function conveyorComplete(conveyor){return !!conveyorTopology(conveyor)?.complete;}
 function conveyorEnsureSurfaces(conveyor){
@@ -5580,11 +5764,11 @@ function detachConveyorModule(conveyor){
 }
 function conveyorStopForGroups(list){for(const conveyor of conveyors){const base=rotorPart(conveyor.baseId);if(base&&rotorConnectedGroups([base.g]).some(g=>list.includes(g)))stopConveyor(conveyor,'Detenida para manipular');}}
 function clearConveyors(){assemblerStationCache=null;for(const conveyor of [...conveyors]){stopConveyor(conveyor);conveyorRemoveSurfaces(conveyor);}conveyors.length=0;}
-function pruneConveyors(){
+function pruneConveyors(retired=null){
  for(const conveyor of [...conveyors]){
   const topology=conveyorTopology(conveyor);
   if(topology.complete&&topology.members.every(r=>rotorGroups(r).includes(topology.base.g)))continue;
-  stopConveyor(conveyor,'Cinta incompleta');conveyorRemoveSurfaces(conveyor);conveyors.splice(conveyors.indexOf(conveyor),1);
+  stopConveyor(conveyor,'Cinta incompleta');conveyorRemoveSurfaces(conveyor,retired?.has(conveyor.surfaceBody?.qubitGroup));conveyors.splice(conveyors.indexOf(conveyor),1);
  }
 }
 function validAssemblerQueue(rows){
@@ -6159,12 +6343,12 @@ function invalidateRotorBody(g){
   world.removeConstraint(rotor.constraint);rotor.constraint=null;unpinRotor(rotor);
  }
 }
-function disconnectRotor(rotor){
+function disconnectRotor(rotor,batch=false){
  if(!rotors.includes(rotor))return false;
  if(rotor.virtualConveyor)materializeConveyor(rotor.virtualConveyor);
  stopServoMarch(servoMarchFor(rotor),'Conjunto detenido · articulación separada');
  invalidateMechanicalIndex();
- if(rotor.constraint)world.removeConstraint(rotor.constraint);rotor.constraint=null;unpinRotor(rotor);rotors.splice(rotors.indexOf(rotor),1);invalidateMechanicalIndex();cleanRotorSets();return true;
+ if(rotor.constraint)world.removeConstraint(rotor.constraint);rotor.constraint=null;unpinRotor(rotor);rotors.splice(rotors.indexOf(rotor),1);invalidateMechanicalIndex();if(batch!==true)cleanRotorSets();return true;
 }
 function rotorTipsCompatible(a,b,tolerance=.002){
  if(!a||!b||unitShape(a)!=='coupler'||unitShape(b)!=='coupler'||a.g===b.g)return false;
@@ -8320,7 +8504,7 @@ function updateTarget(){
   const feederHit=aimCeilingFeeder();if(feederHit){crosshair.classList.add('ready');targetLabel.textContent='Toma de Q-bits · '+feederStatus(feederHit.feeder)+' · clic: configurar';return;}
  }
  if(faceBuildActive(creationPreview)){crosshair.classList.toggle('ready',!!creationPreview.valid);targetLabel.textContent=creationPreview.reason;return;}
- const familyHit=!held&&aimFamily();if(held?.family||familyPlacement||familyHit){familyActive=held?.family||familyPlacement?.family||familyHit.family;targetLabel.textContent=held?.family?familyHandHint():familyPlacement?.reason||familyActive.name+' · ×'+familyActive.count+' · clic: tomar · clic derecho: familia';crosshair.classList.toggle('ready',familyPlacement?!!familyPlacement.valid:true);return;}
+ const familyHit=!held&&aimFamily();if(held?.family||familyPlacement||familyHit){familyActive=held?.family||familyPlacement?.family||familyHit?.family;targetLabel.textContent=held?.family?familyHandHint():familyPlacement?.reason||familyActive.name+' · ×'+familyActive.count+' · clic: tomar · clic derecho: familia';crosshair.classList.toggle('ready',familyPlacement?!!familyPlacement.valid:true);return;}
  if(ctrlDown()&&canBrushParts())brushAssemblyPart();
  const hit=held||aimQubit(),shelfTarget=!held&&aimShelf();crosshair.classList.toggle('ready',creationPreview?.authoring?!!creationPreview.valid:!!hit||!!shelfTarget);
  if(shelfPreview)targetLabel.textContent=shelfPreview.valid?(shelfPreview.snapped?'Repisa alineada · ':'')+'Clic / E · colocar · Esc · cancelar':shelfPreview.reason;
@@ -9134,6 +9318,16 @@ function closeDetachMenu(resume=false){menu.hidden=true;detachChoice=null;if(men
 function applyDetachMenu(all){const choice=detachChoice;closeDetachMenu(false);if(choice&&groups.includes(choice.g)){const module=!all&&conveyorForPart(choice.part.id);if(module)detachConveyorModule(module);else detachPart(choice,all);}captureMouse();}
 document.querySelector('#detach-one').addEventListener('click',()=>applyDetachMenu(false));
 document.querySelector('#detach-family').addEventListener('click',()=>{const choice=detachChoice;closeDetachMenu(false);if(choice&&groups.includes(choice.g))startFamilyGrouping([choice.g],{disassemble:true,byType:true});captureMouse();});
+for(const [id,mode] of [['detach-floor','floor'],['detach-mixed','pieces'],['detach-intact','mechanism']]){
+ document.getElementById(id).addEventListener('click',()=>{
+  const choice=detachChoice;closeDetachMenu(false);
+  if(choice&&groups.includes(choice.g)){
+   if(mode==='floor')startFamilyGrouping([choice.g],{disassemble:true,byType:true,floor:true});
+   else beginContainerPacking([choice.g],mode);
+  }
+  captureMouse();
+ });
+}
 document.querySelector('#detach-all').addEventListener('click',()=>applyDetachMenu(true));
 document.querySelector('#detach-cancel').addEventListener('click',()=>closeDetachMenu(true));
 canvas.addEventListener('mousemove',event=>{if(document.pointerLockElement!==canvas){const rect=canvas.getBoundingClientRect();hoverPointer={x:event.clientX-rect.left,y:event.clientY-rect.top};}});
@@ -9692,7 +9886,10 @@ function openCommandMenu(point,title,items,restartGroup=null){
  const familyMembers=partSelection?[]:familySelectionGroups();if(familyEnabled()&&familyMembers.length&&!familyPlacement){
   const at=items.findIndex(item=>item.label==='Cerrar');items.splice(at<0?items.length:at,0,
    {label:'Agrupar en familia…',run:()=>editFamily(null,familyMembers)},
-   {label:'Desarmar y agrupar por tipo',run:()=>{startFamilyGrouping(familyMembers,{disassemble:true,byType:true});captureMouse();}});
+   {label:'Desarmar y agrupar por tipo',run:()=>{startFamilyGrouping(familyMembers,{disassemble:true,byType:true});captureMouse();}},
+   {label:'Desarmar por tipo y colocar en el suelo',run:()=>{startFamilyGrouping(familyMembers,{disassemble:true,byType:true,floor:true});captureMouse();}},
+   {label:'Desarmar en un contenedor mixto',run:()=>{beginContainerPacking(familyMembers,'pieces');captureMouse();}},
+   {label:'Guardar mecanismo completo · guía azul',run:()=>{beginContainerPacking(familyMembers,'mechanism');captureMouse();}});
  }
  if(mechanismRun(restartGroup)||neutralWalkerRun(restartGroup)){
   const index=items.findIndex(item=>item.label==='Cerrar');
@@ -14294,9 +14491,9 @@ function buildPreviewMesh(parts,middle){
  }
  const batches=[...materials.values()].map(b=>({color:b.color,count:b.offset/12,ends:b.ends,buffer:buffer(b.data)}));boundGeometry=null;return {batches};
 }
-function drawPreviewMesh(mesh,p,q,scale=1,firstPart=0){
+function drawPreviewMesh(mesh,p,q,scale=1,firstPart=0,color=null){
  for(const batch of mesh.batches){let first=0;if(firstPart){let lo=0,hi=batch.ends.length;while(lo<hi){const mid=(lo+hi)>>1;if(batch.ends[mid].index<firstPart)lo=mid+1;else hi=mid;}first=lo?batch.ends[lo-1].end:0;}
-  if(first===batch.count)continue;bindGeometry(batch.buffer,true);gl.uniform1f(uniforms.uKind,5);setPose(p,q,V(scale,scale,scale));tint(...batch.color);submitDraw(gl.TRIANGLES,first,batch.count-first);
+  if(first===batch.count)continue;bindGeometry(batch.buffer,true);gl.uniform1f(uniforms.uKind,5);setPose(p,q,V(scale,scale,scale));tint(...(color||batch.color));submitDraw(gl.TRIANGLES,first,batch.count-first);
  }
 }
 function clearShelfPreviewMeshes(shelf){for(const entry of shelf.previewMeshes?.values()||[])disposePreviewMesh(entry.mesh);shelf.previewMeshes?.clear();}
@@ -16068,9 +16265,15 @@ function frame(time=performance.now()) {
   const dt=Number.isFinite(rawDt)?Math.min(rawDt,MAX_FRAME_DT):0;
   let distance = 0;
   previousTime = time;
+  const preparingInventory=!!familyGroupingJob;
   advanceFamilyGrouping();
   window.QBitsGuideAudio?.setPaused(guideNarrationPaused());window.QBitsFootsteps?.setPaused(document.hidden||storySuspended()||!!story.transition);window.QBitsJoinAudio?.setPaused(document.hidden||storySuspended()||!!story.transition);
   pollGamepadInput(dt);
+  // Preparation freezes physics and the camera. The last presented scene stays
+  // visible beneath the DOM status; redraw the new ownership on commit/cancel.
+  // The interval ending at commit also elapsed while the world was frozen.
+  // Resume stepping on the following RAF instead of catching it up on commit.
+  if(preparingInventory){accumulator=0;requestAnimationFrame(frame);return;}
   updateSelectionHud(dt);
   if(radialGlassFrame(time).stamp!==radialGlassStamp)redraw=true;
   if(settingsScreen?.isOpen){
@@ -16401,7 +16604,18 @@ function createBenchmarkRoom(){
    const column=i%14,row=Math.floor(i/14)%9,layer=Math.floor(i/126)%16;
    addQubit([-.85+column*.135,1.1+layer*.135,.15+row*.135],1,'cube');
   },
-  release(count){
+  transferring:()=>!!familyGroupingJob,
+  cancelTransfer:()=>cancelFamilyGrouping(),
+  release(count,mode,onSlice){
+   if(mode&&mode!=='loose'){
+    const ids=stations.slice(0,count),sources=ids.map(id=>rotorPart(id)?.g).filter(Boolean);
+    if(!sources.length)return 0;
+    const started=startFamilyGrouping(sources,{disassemble:mode!=='mechanism',byType:mode==='families',container:mode==='families'?undefined:mode,onSlice(ms,result){
+     if(result)stations.splice(0,ids.length);
+     onSlice(ms,result,result?ids.length:0);
+    }});
+    return started?sources.length:0;
+   }
    syncVirtualConveyors();
    let released=0;
    for(const id of stations.splice(0,count)){
