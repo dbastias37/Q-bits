@@ -1,0 +1,848 @@
+{
+  "baseCommit": "2dc35b82e17896f5ec038789716b51c485b2029a",
+  "implementationCommit": "8ee74f27e2f504a835e0cecd82310cd44669cf05",
+  "sha256": {
+    "assets/js/game.js": "bc971bad4b1f9fc16961dcc43cf85cce825b87a905c5bbbac0444cd73542a243",
+    "assets/js/families.js": "2a0e85cdee32ecc5598d939c4aef627cf7cbe2132ad6c0535fce9b4404f586e7",
+    "tests/benchmark-disassembly-transaction.cjs": "07b3377bf622d18059c7d50566396dbc51745d946cd7eaff331c2e38e13a255d",
+    "tests/benchmark-assembler-browser.cjs": "39a15b2d8068bcf21cd962d788d7b17ef2a567c7b5573c20f3cc6b15763e7d0e"
+  },
+  "node": {
+    "base": {
+      "mode": "families",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "stations": 6,
+      "pieces": 2000,
+      "transferred": 1524,
+      "work": [
+        {
+          "cpuMs": 251.58,
+          "calls": 25,
+          "p95Ms": 15.903923999999733,
+          "maxMs": 21.923050999999987,
+          "containers": 18
+        },
+        {
+          "cpuMs": 226.004,
+          "calls": 22,
+          "p95Ms": 13.240015000000312,
+          "maxMs": 15.60602899999958,
+          "containers": 18
+        },
+        {
+          "cpuMs": 223.321,
+          "calls": 24,
+          "p95Ms": 12.074337000000014,
+          "maxMs": 14.710311000000729,
+          "containers": 18
+        }
+      ],
+      "frames": [
+        {
+          "cpuMs": 523.007,
+          "calls": 25,
+          "p95Ms": 28.688755999999557,
+          "maxMs": 155.23571500000025,
+          "containers": 18
+        },
+        {
+          "cpuMs": 503.118,
+          "calls": 25,
+          "p95Ms": 27.639578999999685,
+          "maxMs": 131.4065469999996,
+          "containers": 18
+        },
+        {
+          "cpuMs": 463.709,
+          "calls": 25,
+          "p95Ms": 22.12185700000009,
+          "maxMs": 107.26180999999997,
+          "containers": 18
+        }
+      ]
+    },
+    "familias": {
+      "mode": "families",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "stations": 6,
+      "pieces": 2000,
+      "transferred": 1524,
+      "work": [
+        {
+          "cpuMs": 46.533,
+          "calls": 7,
+          "p95Ms": 8.040964999999915,
+          "maxMs": 8.040964999999915,
+          "containers": 18
+        },
+        {
+          "cpuMs": 33.15,
+          "calls": 6,
+          "p95Ms": 5.420979000000443,
+          "maxMs": 5.420979000000443,
+          "containers": 18
+        },
+        {
+          "cpuMs": 34.783,
+          "calls": 6,
+          "p95Ms": 6.2621670000007725,
+          "maxMs": 6.2621670000007725,
+          "containers": 18
+        }
+      ],
+      "frames": [
+        {
+          "cpuMs": 133.922,
+          "calls": 9,
+          "p95Ms": 26.041450000000168,
+          "maxMs": 26.041450000000168,
+          "containers": 18
+        },
+        {
+          "cpuMs": 120.27,
+          "calls": 11,
+          "p95Ms": 20.325683000000026,
+          "maxMs": 20.325683000000026,
+          "containers": 18
+        },
+        {
+          "cpuMs": 149.72,
+          "calls": 9,
+          "p95Ms": 18.823096000000078,
+          "maxMs": 18.823096000000078,
+          "containers": 18
+        }
+      ]
+    },
+    "mixto": {
+      "mode": "pieces",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "stations": 6,
+      "pieces": 2000,
+      "transferred": 1524,
+      "work": [
+        {
+          "cpuMs": 54.066,
+          "calls": 10,
+          "p95Ms": 8.390463999999838,
+          "maxMs": 8.390463999999838,
+          "containers": 1
+        },
+        {
+          "cpuMs": 34.779,
+          "calls": 7,
+          "p95Ms": 10.125905999999304,
+          "maxMs": 10.125905999999304,
+          "containers": 1
+        },
+        {
+          "cpuMs": 30.24,
+          "calls": 6,
+          "p95Ms": 4.64603999999963,
+          "maxMs": 4.64603999999963,
+          "containers": 1
+        }
+      ],
+      "frames": [
+        {
+          "cpuMs": 124.058,
+          "calls": 10,
+          "p95Ms": 62.879171999999926,
+          "maxMs": 62.879171999999926,
+          "containers": 1
+        },
+        {
+          "cpuMs": 92.69,
+          "calls": 9,
+          "p95Ms": 13.242428999999902,
+          "maxMs": 13.242428999999902,
+          "containers": 1
+        },
+        {
+          "cpuMs": 112.166,
+          "calls": 9,
+          "p95Ms": 25.52270099999987,
+          "maxMs": 25.52270099999987,
+          "containers": 1
+        }
+      ]
+    },
+    "mecanismos": {
+      "mode": "mechanism",
+      "node": "v24.22.3",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "stations": 6,
+      "pieces": 2000,
+      "transferred": 1524,
+      "work": [
+        {
+          "cpuMs": 192.008,
+          "calls": 21,
+          "p95Ms": 29.825205000000096,
+          "maxMs": 30.57368600000018,
+          "containers": 6
+        },
+        {
+          "cpuMs": 122.291,
+          "calls": 17,
+          "p95Ms": 10.323790999999801,
+          "maxMs": 10.323790999999801,
+          "containers": 6
+        },
+        {
+          "cpuMs": 117.875,
+          "calls": 17,
+          "p95Ms": 11.949170999998387,
+          "maxMs": 11.949170999998387,
+          "containers": 6
+        }
+      ],
+      "frames": [
+        {
+          "cpuMs": 192.241,
+          "calls": 21,
+          "p95Ms": 13.680318000000625,
+          "maxMs": 25.27501399999983,
+          "containers": 6
+        },
+        {
+          "cpuMs": 208.011,
+          "calls": 20,
+          "p95Ms": 23.737613999999667,
+          "maxMs": 25.53493999999955,
+          "containers": 6
+        },
+        {
+          "cpuMs": 195.975,
+          "calls": 19,
+          "p95Ms": 14.040211999999883,
+          "maxMs": 14.040211999999883,
+          "containers": 6
+        }
+      ]
+    }
+  },
+  "chromium": {
+    "base": [
+      {
+        "browser": "143.0.7499.42",
+        "gameSha256": "8d777a77d122bf58c7ee74e5c8ea073850233af5e9e0bd4b1336f6e31ead7962",
+        "runtimeSha256": {
+          "cannon.min.js": "7633532c35f0555573fc5ed8605341cac8777f48c49d38225a9ffcd2e3f72ba1",
+          "graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "contact-sweep.wasm": "1e6b518acebddc5e6ae34fca6401695062476f3d976294b4d89ea8293e4a98c3"
+        },
+        "viewport": [
+          640,
+          360
+        ],
+        "mode": "families",
+        "blockedWasmRequests": 0,
+        "idleWarmup": 4,
+        "phaseFrames": 60,
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "emotions": true,
+        "contactWasmLoaded": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "drawingBuffer": [
+          640,
+          360
+        ],
+        "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "physicsHz": 60,
+        "shadows": "soft",
+        "transfer": {
+          "name": "transfer",
+          "mainThreadMsPerFrame": 34.070566666666664,
+          "frameWorkMs": {
+            "count": 60,
+            "mean": 8.411666666654249,
+            "p50": 6,
+            "p95": 21,
+            "p99": 34.5,
+            "max": 34.5
+          },
+          "renderSubmitMs": {
+            "count": 60,
+            "mean": 3.113333333469927,
+            "p50": 1.1000000014901161,
+            "p95": 12,
+            "p99": 32.100000001490116,
+            "max": 32.100000001490116
+          },
+          "rafIntervalMs": {
+            "count": 59,
+            "mean": 248.0135593220339,
+            "p50": 166.70000000000073,
+            "p95": 700,
+            "p99": 949.8999999999996,
+            "max": 949.8999999999996
+          },
+          "rafHz": 4.032037614127167,
+          "draws": 51,
+          "physicsSteps": 126,
+          "droppedSimulationSeconds": 12.349499999999999,
+          "intervalsOver25Ms": 40,
+          "workOverBudget": 8,
+          "activity": {
+            "pieces": 2000,
+            "groups": 476,
+            "physicalBodies": 500,
+            "awake": 0,
+            "sleeping": 494,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "preparationWorkMs": {
+            "count": 11,
+            "mean": 11.18181818147952,
+            "p50": 9.199999999254942,
+            "p95": 22.100000001490116,
+            "p99": 22.100000001490116,
+            "max": 22.100000001490116
+          },
+          "slowestFrame": {
+            "index": 58,
+            "transaction": false,
+            "work": 34.5,
+            "drawMs": 32.100000001490116,
+            "interval": 583.2999999999993
+          },
+          "slowestInterval": {
+            "index": 25,
+            "transaction": false,
+            "work": 6,
+            "drawMs": 1.1000000014901161,
+            "interval": 949.8999999999996
+          },
+          "stored": 1524
+        }
+      },
+      {
+        "browser": "143.0.7499.42",
+        "gameSha256": "8d777a77d122bf58c7ee74e5c8ea073850233af5e9e0bd4b1336f6e31ead7962",
+        "runtimeSha256": {
+          "cannon.min.js": "7633532c35f0555573fc5ed8605341cac8777f48c49d38225a9ffcd2e3f72ba1",
+          "graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "contact-sweep.wasm": "1e6b518acebddc5e6ae34fca6401695062476f3d976294b4d89ea8293e4a98c3"
+        },
+        "viewport": [
+          640,
+          360
+        ],
+        "mode": "families",
+        "blockedWasmRequests": 0,
+        "idleWarmup": 4,
+        "phaseFrames": 60,
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "emotions": true,
+        "contactWasmLoaded": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "drawingBuffer": [
+          640,
+          360
+        ],
+        "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "physicsHz": 60,
+        "shadows": "soft",
+        "transfer": {
+          "name": "transfer",
+          "mainThreadMsPerFrame": 25.373049999999996,
+          "frameWorkMs": {
+            "count": 60,
+            "mean": 10.14500000004967,
+            "p50": 4.200000002980232,
+            "p95": 31.300000000745058,
+            "p99": 160.90000000223517,
+            "max": 160.90000000223517
+          },
+          "renderSubmitMs": {
+            "count": 60,
+            "mean": 2.2733333333705863,
+            "p50": 1,
+            "p95": 10.100000001490116,
+            "p99": 15,
+            "max": 15
+          },
+          "rafIntervalMs": {
+            "count": 59,
+            "mean": 145.75593220338985,
+            "p50": 66.60000000000036,
+            "p95": 600,
+            "p99": 816.6999999999998,
+            "max": 816.6999999999998
+          },
+          "rafHz": 6.860784222521977,
+          "draws": 49,
+          "physicsSteps": 116,
+          "droppedSimulationSeconds": 6.2829,
+          "intervalsOver25Ms": 41,
+          "workOverBudget": 8,
+          "activity": {
+            "pieces": 2000,
+            "groups": 476,
+            "physicalBodies": 500,
+            "awake": 0,
+            "sleeping": 494,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "preparationWorkMs": {
+            "count": 13,
+            "mean": 11.969230769058832,
+            "p50": 6.5,
+            "p95": 37.5,
+            "p99": 37.5,
+            "max": 37.5
+          },
+          "slowestFrame": {
+            "index": 26,
+            "transaction": false,
+            "work": 160.90000000223517,
+            "drawMs": 9.900000002235174,
+            "interval": 283.3000000000002
+          },
+          "slowestInterval": {
+            "index": 27,
+            "transaction": false,
+            "work": 8.199999999254942,
+            "drawMs": 2,
+            "interval": 816.6999999999998
+          },
+          "stored": 1524
+        }
+      },
+      {
+        "browser": "143.0.7499.42",
+        "gameSha256": "8d777a77d122bf58c7ee74e5c8ea073850233af5e9e0bd4b1336f6e31ead7962",
+        "runtimeSha256": {
+          "cannon.min.js": "7633532c35f0555573fc5ed8605341cac8777f48c49d38225a9ffcd2e3f72ba1",
+          "graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "contact-sweep.wasm": "1e6b518acebddc5e6ae34fca6401695062476f3d976294b4d89ea8293e4a98c3"
+        },
+        "viewport": [
+          640,
+          360
+        ],
+        "mode": "families",
+        "blockedWasmRequests": 0,
+        "idleWarmup": 4,
+        "phaseFrames": 60,
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "emotions": true,
+        "contactWasmLoaded": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "drawingBuffer": [
+          640,
+          360
+        ],
+        "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "physicsHz": 60,
+        "shadows": "soft",
+        "transfer": {
+          "name": "transfer",
+          "mainThreadMsPerFrame": 19.228416666666664,
+          "frameWorkMs": {
+            "count": 60,
+            "mean": 9.54666666649282,
+            "p50": 5.199999999254942,
+            "p95": 33.69999999925494,
+            "p99": 45.29999999701977,
+            "max": 45.29999999701977
+          },
+          "renderSubmitMs": {
+            "count": 60,
+            "mean": 2.4616666667784255,
+            "p50": 1.199999999254942,
+            "p95": 8,
+            "p99": 21,
+            "max": 21
+          },
+          "rafIntervalMs": {
+            "count": 59,
+            "mean": 124.85254237288136,
+            "p50": 33.399999999999636,
+            "p95": 800,
+            "p99": 1166.5999999999995,
+            "max": 1166.5999999999995
+          },
+          "rafHz": 8.009448434084954,
+          "draws": 48,
+          "physicsSteps": 104,
+          "droppedSimulationSeconds": 5.266099999999997,
+          "intervalsOver25Ms": 38,
+          "workOverBudget": 13,
+          "activity": {
+            "pieces": 2000,
+            "groups": 476,
+            "physicalBodies": 500,
+            "awake": 0,
+            "sleeping": 494,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "preparationWorkMs": {
+            "count": 14,
+            "mean": 12.278571428464991,
+            "p50": 6,
+            "p95": 34.69999999925494,
+            "p99": 34.69999999925494,
+            "max": 34.69999999925494
+          },
+          "slowestFrame": {
+            "index": 16,
+            "transaction": false,
+            "work": 45.29999999701977,
+            "drawMs": 10.099999997764826,
+            "interval": 33.30000000000018
+          },
+          "slowestInterval": {
+            "index": 30,
+            "transaction": false,
+            "work": 3.699999999254942,
+            "drawMs": 1.6000000014901161,
+            "interval": 1166.5999999999995
+          },
+          "stored": 1524
+        }
+      }
+    ],
+    "current": [
+      {
+        "browser": "143.0.7499.42",
+        "gameSha256": "bc971bad4b1f9fc16961dcc43cf85cce825b87a905c5bbbac0444cd73542a243",
+        "runtimeSha256": {
+          "cannon.min.js": "7633532c35f0555573fc5ed8605341cac8777f48c49d38225a9ffcd2e3f72ba1",
+          "graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "contact-sweep.wasm": "1e6b518acebddc5e6ae34fca6401695062476f3d976294b4d89ea8293e4a98c3"
+        },
+        "viewport": [
+          640,
+          360
+        ],
+        "mode": "families",
+        "blockedWasmRequests": 0,
+        "idleWarmup": 4,
+        "phaseFrames": 60,
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "emotions": true,
+        "contactWasmLoaded": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "drawingBuffer": [
+          640,
+          360
+        ],
+        "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "physicsHz": 60,
+        "shadows": "soft",
+        "transfer": {
+          "name": "transfer",
+          "mainThreadMsPerFrame": 27.015949999999997,
+          "frameWorkMs": {
+            "count": 60,
+            "mean": 9.338333333469928,
+            "p50": 6.399999998509884,
+            "p95": 27.400000002235174,
+            "p99": 57.599999997764826,
+            "max": 57.599999997764826
+          },
+          "renderSubmitMs": {
+            "count": 60,
+            "mean": 2.6150000002856055,
+            "p50": 1,
+            "p95": 10.300000000745058,
+            "p99": 17.200000002980232,
+            "max": 17.200000002980232
+          },
+          "rafIntervalMs": {
+            "count": 59,
+            "mean": 217.5067796610169,
+            "p50": 150,
+            "p95": 1050,
+            "p99": 1250,
+            "max": 1250
+          },
+          "rafHz": 4.597557839615365,
+          "draws": 53,
+          "physicsSteps": 139,
+          "droppedSimulationSeconds": 9.832799999999995,
+          "intervalsOver25Ms": 51,
+          "workOverBudget": 6,
+          "activity": {
+            "pieces": 2000,
+            "groups": 476,
+            "physicalBodies": 500,
+            "awake": 0,
+            "sleeping": 494,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "preparationWorkMs": {
+            "count": 7,
+            "mean": 10.714285714285714,
+            "p50": 8.100000001490116,
+            "p95": 27.400000002235174,
+            "p99": 27.400000002235174,
+            "max": 27.400000002235174
+          },
+          "slowestFrame": {
+            "index": 9,
+            "transaction": false,
+            "work": 57.599999997764826,
+            "drawMs": 10.900000002235174,
+            "interval": 300.10000000000036
+          },
+          "slowestInterval": {
+            "index": 19,
+            "transaction": false,
+            "work": 8.800000000745058,
+            "drawMs": 0.7000000029802322,
+            "interval": 1250
+          },
+          "stored": 1524
+        }
+      },
+      {
+        "browser": "143.0.7499.42",
+        "gameSha256": "bc971bad4b1f9fc16961dcc43cf85cce825b87a905c5bbbac0444cd73542a243",
+        "runtimeSha256": {
+          "cannon.min.js": "7633532c35f0555573fc5ed8605341cac8777f48c49d38225a9ffcd2e3f72ba1",
+          "graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "contact-sweep.wasm": "1e6b518acebddc5e6ae34fca6401695062476f3d976294b4d89ea8293e4a98c3"
+        },
+        "viewport": [
+          640,
+          360
+        ],
+        "mode": "families",
+        "blockedWasmRequests": 0,
+        "idleWarmup": 4,
+        "phaseFrames": 60,
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "emotions": true,
+        "contactWasmLoaded": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "drawingBuffer": [
+          640,
+          360
+        ],
+        "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "physicsHz": 60,
+        "shadows": "soft",
+        "transfer": {
+          "name": "transfer",
+          "mainThreadMsPerFrame": 15.491833333333336,
+          "frameWorkMs": {
+            "count": 60,
+            "mean": 5.591666666790843,
+            "p50": 3.7999999970197678,
+            "p95": 18.800000000745058,
+            "p99": 22.100000001490116,
+            "max": 22.100000001490116
+          },
+          "renderSubmitMs": {
+            "count": 60,
+            "mean": 1.9583333333333333,
+            "p50": 0.8999999985098839,
+            "p95": 7.100000001490116,
+            "p99": 18.599999997764826,
+            "max": 18.599999997764826
+          },
+          "rafIntervalMs": {
+            "count": 59,
+            "mean": 92.65084745762711,
+            "p50": 49.900000000001455,
+            "p95": 316.6999999999998,
+            "p99": 600,
+            "max": 600
+          },
+          "rafHz": 10.793209424849994,
+          "draws": 56,
+          "physicsSteps": 120,
+          "droppedSimulationSeconds": 3.416499999999998,
+          "intervalsOver25Ms": 34,
+          "workOverBudget": 5,
+          "activity": {
+            "pieces": 2000,
+            "groups": 476,
+            "physicalBodies": 500,
+            "awake": 0,
+            "sleeping": 494,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "preparationWorkMs": {
+            "count": 4,
+            "mean": 8.374999999068677,
+            "p50": 6.300000000745058,
+            "p95": 14.899999998509884,
+            "p99": 14.899999998509884,
+            "max": 14.899999998509884
+          },
+          "slowestFrame": {
+            "index": 11,
+            "transaction": false,
+            "work": 22.100000001490116,
+            "drawMs": 7.299999997019768,
+            "interval": 33.399999999999636
+          },
+          "slowestInterval": {
+            "index": 18,
+            "transaction": false,
+            "work": 14.399999998509884,
+            "drawMs": 1.3999999985098839,
+            "interval": 600
+          },
+          "stored": 1524
+        }
+      },
+      {
+        "browser": "143.0.7499.42",
+        "gameSha256": "bc971bad4b1f9fc16961dcc43cf85cce825b87a905c5bbbac0444cd73542a243",
+        "runtimeSha256": {
+          "cannon.min.js": "7633532c35f0555573fc5ed8605341cac8777f48c49d38225a9ffcd2e3f72ba1",
+          "graphics.js": "b2fff6140dc7a141ebc4a1a3876aa611c3ef9248674299413e3ae94e65d1e299",
+          "contact-sweep.wasm": "1e6b518acebddc5e6ae34fca6401695062476f3d976294b4d89ea8293e4a98c3"
+        },
+        "viewport": [
+          640,
+          360
+        ],
+        "mode": "families",
+        "blockedWasmRequests": 0,
+        "idleWarmup": 4,
+        "phaseFrames": 60,
+        "setup": {
+          "stations": 6,
+          "stationPieces": 1524,
+          "floorCubes": 476
+        },
+        "emotions": true,
+        "contactWasmLoaded": true,
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "drawingBuffer": [
+          640,
+          360
+        ],
+        "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "physicsHz": 60,
+        "shadows": "soft",
+        "transfer": {
+          "name": "transfer",
+          "mainThreadMsPerFrame": 15.323699999999999,
+          "frameWorkMs": {
+            "count": 60,
+            "mean": 6.261666666778425,
+            "p50": 3,
+            "p95": 21.5,
+            "p99": 40.79999999701977,
+            "max": 40.79999999701977
+          },
+          "renderSubmitMs": {
+            "count": 60,
+            "mean": 1.8850000001490117,
+            "p50": 0.9000000022351742,
+            "p95": 4.300000000745058,
+            "p99": 31.700000002980232,
+            "max": 31.700000002980232
+          },
+          "rafIntervalMs": {
+            "count": 59,
+            "mean": 82.48305084745765,
+            "p50": 50,
+            "p95": 250,
+            "p99": 283.3000000000002,
+            "max": 283.3000000000002
+          },
+          "rafHz": 12.123702866536522,
+          "draws": 54,
+          "physicsSteps": 121,
+          "droppedSimulationSeconds": 2.7498000000000022,
+          "intervalsOver25Ms": 37,
+          "workOverBudget": 4,
+          "activity": {
+            "pieces": 2000,
+            "groups": 476,
+            "physicalBodies": 500,
+            "awake": 0,
+            "sleeping": 494,
+            "contacts": 0,
+            "constraints": 0,
+            "conveyors": 0
+          },
+          "preparationWorkMs": {
+            "count": 6,
+            "mean": 8.233333333705863,
+            "p50": 6.100000001490116,
+            "p95": 13.300000000745058,
+            "p99": 13.300000000745058,
+            "max": 13.300000000745058
+          },
+          "slowestFrame": {
+            "index": 39,
+            "transaction": false,
+            "work": 40.79999999701977,
+            "drawMs": 8.199999999254942,
+            "interval": 183.39999999999964
+          },
+          "slowestInterval": {
+            "index": 20,
+            "transaction": false,
+            "work": 7.199999999254942,
+            "drawMs": 1.4000000022351742,
+            "interval": 283.3000000000002
+          },
+          "stored": 1524
+        }
+      }
+    ]
+  },
+  "suite": {
+    "tests": 1944,
+    "pass": 1938,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 6
+  },
+  "touchSmoke": {
+    "bankWalk": 1.0307298871897748,
+    "viewport": [
+      393,
+      852
+    ],
+    "walkMeters": 1.7256013947502031,
+    "yawChange": -0.4061068594455719,
+    "pitchChange": -0.1282442808151245,
+    "result": "Resultado de la pasada\nFase\tFPS\tHz\tp95 (ms)\tFPS con emociones\nMáquinas en marcha\t4,4\t4,4\t816,7\t6,1\nLluvia de cubos\t4,7\t4,7\t383,3\t3,7\nDesarme en el aire\t3,9\t3,9\t433,3\t3,4\nAsentamiento\t3,8\t3,8\t466,7\t3,0\n\nPasada sin emociones. FPS de dibujo · Hz del navegador · p95 entre llamadas de animación. Objetivo a 60 FPS: 16,67 ms. 12 cubos soltados · 1 acoplador desarmado en 5,0 ms. 308 piezas al final · piezas sueltas · pico RAF durante el desarme 616,7 ms (pasada anterior: 308). 852 × 393 · física 240 Hz · límite visual 60 FPS · simulación descartada: 18,08 s · cámara fija.\n\nCopiar resultado",
+    "errors": []
+  }
+}
