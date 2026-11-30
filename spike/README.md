@@ -1,5 +1,7 @@
 # Bloque 0 · Three.js y Rapier para Q-bits
 
+**Se recomienda mantener Cannon en el juego.** En Chromium la pila de 400 cubos queda por debajo de la aceleración exigida. [Resultados de las cuatro escenas y control de sueño](RESULTADOS.md).
+
 Prueba estática e independiente del juego, sobre `0585f9159788032cc8e079b34ea300ad73ff013a`. Abre la página, elige una escena y cambia entre 60 y 240 Hz. **Medir 60 cuadros** reinicia la escena, calienta 240 cuadros y ejecuta una repetición. La página usa módulos ES locales, Three.js r187, WebGL2 con `InstancedMesh` y Rapier 3D 0.21.0 con WASM embebido. [Versiones y licencias](vendor/README.md).
 
 Desde la raíz del repositorio se puede servir directamente.
@@ -35,6 +37,8 @@ Cada motor ejecuta el paso del mundo y el control inmediato del motor. El cronó
 - El intervalo de cuadro proviene de dos callbacks consecutivos de `requestAnimationFrame`, incluido el posterior al último cuadro. La consulta WebGL asíncrona mide el dibujo en el dispositivo gráfico. Se contabilizan muestras no disponibles o invalidadas por `GPU_DISJOINT_EXT`. El tiempo de GPU y el de CPU pueden solaparse. [Especificación de la extensión WebGL](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/).
 - Los datos de cada corrida incluyen las muestras individuales, contador de subpasos, cantidad de cuerpos dormidos, ejes con giro relativo y desplazamiento del primer cuerpo. El verificador comprueba inventario, intervalos de actividad y tamaño de las muestras antes de calcular los cocientes.
 
+El ensayo automatizado abre un proceso de Chromium limpio por corrida con lienzo visible de 640 × 360 y escala 1. La página interactiva usa 960 × 540. El control adicional `--awake-pile` impide el sueño únicamente en los 400 cubos de la pila, en ambos motores, y repite la misma secuencia. Permite distinguir el coste del solver de la diferencia en el tiempo de entrada en reposo.
+
 ## Capacidades de Rapier en JavaScript
 
 | Requisito | Vía en 0.21.0 | Qué comprueba la prueba |
@@ -67,6 +71,10 @@ QBITS_CHROMIUM=/usr/bin/chromium \
 node spike/tools/chromium-bench.mjs /tmp/qbits-muestras/chromium.json
 node spike/tools/summarize.mjs /tmp/qbits-muestras
 ```
+
+Para incluir el control de actividad, repite los dos comandos de medición con `--awake-pile` y escribe `node-awake.json` y `chromium-awake.json` en la misma carpeta. Vuelve a ejecutar el resumen.
+
+Chromium guarda cada corrida completa en un archivo `.partial`. Si la ejecución se interrumpe, añade `--resume` al mismo comando con el mismo código y entorno para continuar en el siguiente par o repetición. El verificador comprueba el orden y la cantidad de cuadros.
 
 `QBITS_SWIFTSHADER=1` selecciona render por software de forma explícita. En un equipo con GPU se puede usar el controlador normal y consultar `meta.renderer` para identificarlo. El servidor de prueba escucha en loopback. Sus ganchos se insertan únicamente en la respuesta de medición de Cannon.
 

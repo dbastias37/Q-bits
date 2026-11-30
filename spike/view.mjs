@@ -10,9 +10,9 @@ function couplerGeometry(templates) {
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geometry.computeVertexNormals();
   return geometry;
 }
-export function makeView(canvas, data, run, id) {
+export function makeView(canvas, data, run, id, size=[960,540]) {
   const renderer=new THREE.WebGLRenderer({canvas,antialias:false,alpha:false});
-  renderer.setPixelRatio(1);renderer.setSize(960,540,false);
+  renderer.setPixelRatio(1);renderer.setSize(...size,false);
   const scene=new THREE.Scene();scene.background=new THREE.Color(0xf5f6f4);
   const camera=new THREE.PerspectiveCamera(42,16/9,.025,80);
   const targets={sleep:[[1,9,10],[0,0,0]],rotors:[[3,8,12],[0,0,0]],pile:[[1.1,1.15,1.6],[0,.12,0]],chassis:[[1.9,1.3,2],[0,.1,0]]};
@@ -47,7 +47,7 @@ export function makeView(canvas, data, run, id) {
   }
   const gl=renderer.getContext(), info=gl.getExtension('WEBGL_debug_renderer_info');
   return {
-    gl,meta:{three:THREE.REVISION,gl:gl.getParameter(gl.VERSION),renderer:info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),size:[960,540],instances:counts},
+    gl,meta:{three:THREE.REVISION,gl:gl.getParameter(gl.VERSION),renderer:info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),size,instances:counts},
     draw() {
       for (const e of entries) {
         const {p,q}=run.api.pose(e.i);

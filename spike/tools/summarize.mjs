@@ -54,4 +54,28 @@ for(const id of cases) for(const hz of [60,240]) {
 }
 const performanceGate={};
 for(const hz of [60,240]) performanceGate[hz]=rows.filter(r=>r.hz===hz && heavy.includes(r.id)).every(r=>r.nodeRatio>=2 && r.chromeRatio>=2);
-console.log(JSON.stringify({physics:rows,chromium:lines,performanceGate},null,2));
+const awakePile=[];
+if (fs.existsSync(source+'/node-awake.json') || fs.existsSync(source+'/chromium-awake.json')) {
+  for (const name of ['node-awake','chromium-awake']) {
+    const control=read(name);assert.equal(control.keepAwake,true);
+    assert.deepEqual(control.protocol,protocol);assert.equal(control.runs.length,12);
+    for (const hz of [60,240]) {
+      const runs=control.runs.filter(r=>r.hz===hz);
+      assert.deepEqual(runs.map(r=>[r.rep,r.engine]),[0,1,2].flatMap(i=>order(i).map(e=>[i+1,e])));
+      for(const r of runs) {
+        assert.equal(r.id,'pile');
+        for(const state of [r.initial,r.final]) {
+          assert.equal(state.sleeping,0);assert.equal(state.dynamicBodies,400);
+          assert.ok(state.minY>-.005 && state.maxY>.20 && state.maxY<.7);
+        }
+        assert.equal(r.initial.substeps,protocol.warmup*hz/60);
+        assert.equal(r.final.substeps-r.initial.substeps,protocol.frames*hz/60);
+      }
+      const [cannon,rapier]=['cannon','rapier'].map(engine=>median(runs.filter(r=>r.engine===engine).map(r=>{
+        const metric=r.physicsCpu??r.threadCpu.physics;assert.equal(metric.n,protocol.frames);return metric.mean;
+      })));
+      awakePile.push({name,hz,cannon,rapier,ratio:cannon/rapier});
+    }
+  }
+}
+console.log(JSON.stringify({physics:rows,chromium:lines,performanceGate,awakePile},null,2));

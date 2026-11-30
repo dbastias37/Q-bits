@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import legacy from './legacy.cjs';
@@ -39,16 +40,31 @@ const server=http.createServer((req,res)=>{
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;
 const args=process.env.QBITS_SWIFTSHADER==='1'?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']:[];
-let browser;
 try {
-  browser=await chromium.launch({executablePath:process.env.QBITS_CHROMIUM||undefined,headless:true,args});
-  const report={environment:{chromium:browser.version(),platform:process.platform,cpu:os.cpus()[0].model,args},protocol:settings,keepAwake,runs:[]};
+  const env={platform:process.platform,cpu:os.cpus()[0].model,args};
+  const resume=process.argv.includes('--resume');
+  const report=resume?JSON.parse(fs.readFileSync(output+'.partial')):
+    {environment:env,protocol:settings,keepAwake,runs:[]};
+  assert.deepEqual(report.protocol,settings);
+  assert.equal(report.keepAwake,keepAwake);
+  for(const key of Object.keys(env)) assert.deepEqual(report.environment[key],env[key]);
+  let ordinal=0;
   for (const id of (keepAwake?['pile']:smoke?['chassis']:cases)) for (const hz of (smoke?[60]:[60,240])) {
     for (let rep=0;rep<settings.repetitions;rep++) for (const engine of order(rep)) {
-      const context=await browser.newContext({viewport:{width:1000,height:720},deviceScaleFactor:1});
+      const completed=report.runs[ordinal++];
+      if(completed) {
+        assert.deepEqual([completed.id,completed.hz,completed.rep,completed.engine],[id,hz,rep+1,engine]);
+        assert.deepEqual(completed.meta.size,[640,360]);
+        assert.equal(completed.raf.n,settings.frames);
+        continue;
+      }
+      const browser=await chromium.launch({executablePath:process.env.QBITS_CHROMIUM||undefined,headless:true,args});
       try {
+        if(report.environment.chromium) assert.equal(report.environment.chromium,browser.version());
+        report.environment.chromium=browser.version();
+        const context=await browser.newContext({viewport:{width:640,height:360},deviceScaleFactor:1});
         const page=await context.newPage(), errors=[];
-        page.on('pageerror',err=>errors.push(err.message));
+        page.on('pageerror',err=>errors.push(err.stack||err.message));
         // Serve the existing world and patched solver only to the reference.
         await page.goto(base+(engine==='cannon'?'/index.html':'/spike/index.html?runner'),{waitUntil:'load'});
         if(engine==='cannon') await page.waitForFunction(()=>typeof window.__originalSpike==='function');
@@ -61,12 +77,16 @@ try {
             import('/spike/view.mjs'),import('/spike/browser-run.mjs')]);
           const data=await (await fetch('/spike/scenes.json')).json();
           const reference=engine==='cannon'?cannonReference(window.__originalSpike(id,hz),data.scenes[id],hz,keepAwake):null;
-          document.body.replaceChildren();
+          // Keep original HUD nodes addressable for outstanding announcements
+          // from fixture setup, out of layout and separate from the visible canvas.
+          const oldUI=document.createElement('div');oldUI.hidden=true;
+          while(document.body.firstChild) oldUI.append(document.body.firstChild);
+          document.body.append(oldUI);
           for (const sheet of document.querySelectorAll('style,link[rel="stylesheet"]')) sheet.remove();
           document.body.removeAttribute('data-booting');document.body.style.cssText='margin:0;background:white';
           const canvas=document.createElement('canvas');document.body.append(canvas);
-          canvas.style.cssText='display:block;width:960px;height:540px';
-          const run=await makeRun(data,id,hz,reference,keepAwake),view=makeView(canvas,data,run,id);
+          canvas.style.cssText='display:block;width:640px;height:360px';
+          const run=await makeRun(data,id,hz,reference,keepAwake),view=makeView(canvas,data,run,id,[640,360]);
           try {return await measureBrowser(run,view,settings,true);}
           finally {view.dispose();run.dispose();}
         },{id,hz,engine,settings,keepAwake});
@@ -87,10 +107,14 @@ try {
         if (errors.length) throw Error(errors.join('\n'));
         if (result.final.substeps-result.initial.substeps!==settings.frames*hz/60) throw Error('Faltan pasos de física');
         report.runs.push({id,hz,rep:rep+1,engine,...result});
+        if(output) {
+          fs.writeFileSync(output+'.tmp',JSON.stringify(report)+'\n');
+          fs.renameSync(output+'.tmp',output+'.partial');
+        }
         console.error(id,hz,rep+1,engine,result.physics.mean.toFixed(3),result.raf.mean.toFixed(2),'ms');
-      } finally {await context.close();}
+      } finally {await browser.close();}
     }
   }
   const json=JSON.stringify(report)+'\n';
-  if(output) fs.writeFileSync(output,json);else process.stdout.write(json);
-} finally {await browser?.close();await new Promise(resolve=>server.close(resolve));}
+  if(output) fs.renameSync(output+'.partial',output);else process.stdout.write(json);
+} finally {await new Promise(resolve=>server.close(resolve));}

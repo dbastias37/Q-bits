@@ -4,6 +4,16 @@ export function cannonReference(t, scene, hz, keepAwake=false) {
   const bodies = t.world.bodies, original = scene.bodies;
   if (keepAwake) for (const b of bodies) if (b.mass>0) {b.allowSleep=false;b.wakeUp();}
   if (bodies.length !== original.length || t.rotors.length !== scene.joints.length) throw Error('Inventario Cannon distinto');
+  const components=['x','y','z','w'];
+  const matches=(value,array)=>array.every((n,i)=>Math.abs(value[components[i]]-n)<1e-9);
+  original.forEach(([,p,q],i)=>{
+    if (!matches(bodies[i].position,p) || !matches(bodies[i].quaternion,q)) throw Error('Pose inicial distinta en el cuerpo '+i);
+  });
+  scene.joints.forEach((s,i)=>{
+    const j=t.rotors[i].constraint;
+    if (j.bodyA!==bodies[s.a] || j.bodyB!==bodies[s.b] || !matches(j.axisA,s.axisA) || !matches(j.axisB,s.axisB) ||
+        !matches(j.pivotA,s.anchorA) || !matches(j.pivotB,s.anchorB)) throw Error('Anclajes distintos en la bisagra '+i);
+  });
   const dt = 1/hz;
   return {
     pose(i) {const b=bodies[i]; return {p:b.position, q:b.quaternion};},

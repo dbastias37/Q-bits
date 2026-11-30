@@ -22,7 +22,7 @@ async function start(measure=false) {
     if (measure) {
       status.textContent='Calentando 240 cuadros y midiendo 60…';
       const r=await measureBrowser(run,view), ms=n=>n.toLocaleString('es-CL',{maximumFractionDigits:2});
-      status.textContent='Promedio en ms · Física '+ms(r.physics.mean)+' · Envío de render '+ms(r.render.mean)+
+      status.textContent='Promedio en ms · Física (tiempo transcurrido) '+ms(r.physics.mean)+' · Envío de render '+ms(r.render.mean)+
         ' · Intervalo de cuadro '+ms(r.raf.mean)+' · GPU '+(r.gpu.ms?ms(r.gpu.ms.mean):'sin muestra válida');
     }
     animation=requestAnimationFrame(draw);
