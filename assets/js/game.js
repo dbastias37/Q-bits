@@ -1,5 +1,6 @@
 (() => {
 let traceCall=null;
+let playBenchmark=null,touchNavigation=null;
 // Read earlier saves once and preserve them under the current identity.
 function readQbitsStorage(key){
  const current=window.localStorage.getItem(key);if(current!==null)return current;
@@ -21,7 +22,7 @@ function armSaveTimer(delay=AUTOSAVE_MS){
  }
 }
 function noteSaveActivity(){
- if(!story.started||!story.ready||sceneAuthoringActive||saveSession.preparing||saveSession.restoring)return;
+ if(!story.started||!story.ready||playBenchmark?.active||sceneAuthoringActive||saveSession.preparing||saveSession.restoring)return;
  frozenSaveMode=null;saveActivity=true;
  if(saveTimer===null)armSaveTimer(awaitingSaveGesture?1000:AUTOSAVE_MS);
 }
@@ -512,10 +513,10 @@ const keys = new Set();
 let gamepadActive=false,gamepadMove=[0,0],gamepadRotationCodes=new Set(),hudInputActive=false,hudReturnCapture=false;
 const controlHolds=new Map(),controller=window.QBitsControls?.gamepad();
 const keyboardInput=window.QBitsControls?.keyboard(()=>savedPreferences.controls?.keyboard||window.QBitsControls.defaults().keyboard,(id,down,event)=>dispatchControlAction(id,down,'keyboard',event));
-function gameInputActive(){return panel.hidden&&menu.hidden&&commandMenu.hidden&&!hudInputActive&&!familyGroupingJob&&!familyUi?.isOpen()&&!trajectoryPanel?.isOpen&&(document.pointerLockElement===canvas||gamepadActive);}
+function gameInputActive(){return panel.hidden&&menu.hidden&&commandMenu.hidden&&!hudInputActive&&!familyGroupingJob&&!familyUi?.isOpen()&&!trajectoryPanel?.isOpen&&Boolean(document.pointerLockElement===canvas||gamepadActive||touchNavigation?.touch||playBenchmark?.active);}
 function inputLabel(action){return window.QBitsControls?.labelFor(action,savedPreferences,gamepadActive?'gamepad':'keyboard')||action;}
-function walkingInputLabel(){return gamepadActive?'stick izquierdo':['forward','left','backward','right'].map(inputLabel).join(' / ');}
-function lookingInputLabel(){return gamepadActive?'stick derecho':'mouse';}
+function walkingInputLabel(){return gamepadActive?'stick izquierdo':touchNavigation?.touch?'la palanca':['forward','left','backward','right'].map(inputLabel).join(' / ');}
+function lookingInputLabel(){return gamepadActive?'stick derecho':touchNavigation?.touch?'el dedo sobre la escena':'mouse';}
 function controlEvent(code,event={},source='keyboard'){return {code,repeat:false,cancelled:!!event.cancelled,target:canvas,clientX:event.clientX??canvas.clientWidth/2,clientY:event.clientY??canvas.clientHeight/2,altKey:altDown()||(!!event.altKey&&!/^Alt/.test(event.code||'')),ctrlKey:ctrlDown()||(!!event.ctrlKey&&!/^Control/.test(event.code||'')),shiftKey:shiftDown()||!!event.shiftKey,metaKey:!!event.metaKey,source,preventDefault(){event.preventDefault?.();},stopPropagation(){event.stopPropagation?.();}};}
 function setHudInput(enabled,source='keyboard'){
  if(enabled)updateSelectionHud();
@@ -524,7 +525,7 @@ function setHudInput(enabled,source='keyboard'){
 }
 function dispatchControlAction(id,down,source='keyboard',event={}){
  if(traceCall){traceCall('dispatchControlAction');if(down&&!event.cancelled)diagnostics.event(performance.now(),'dispatchControlAction · '+id);}
- if(cullingLab.benchmark)return;
+ if(cullingLab.benchmark||playBenchmark?.active)return;
  if(down&&familyUi?.isOpen())return;
  if(down&&familyGroupingJob){if(id==='pause'){cancelFamilyGrouping();announce('Agrupación cancelada · piezas conservadas');}return;}
  if(down&&familyPlacement&&!['forward','backward','left','right','crouch','shift','primary','secondary','interact','pause','near','far','fullscreen'].includes(id)&&!['ShiftLeft','ShiftRight','KeyE','Enter','Escape'].includes(window.QBitsControls?.actions.find(a=>a.id===id)?.code))return;
@@ -553,7 +554,7 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
  handleKey(e);
 }
 function releaseInputSource(source){for(const [id,holders]of [...controlHolds])if(holders.has(source+':'+id))dispatchControlAction(id,false,source,{cancelled:true});}
-function resetGameInputs(){keyboardInput?.clear();releaseInputSource('gamepad');gamepadActive=false;gamepadMove=[0,0];controller?.reset();if(hudInputActive){hudReturnCapture=false;setHudInput(false);}keys.clear();}
+function resetGameInputs(){touchNavigation?.reset();keyboardInput?.clear();releaseInputSource('gamepad');gamepadActive=false;gamepadMove=[0,0];controller?.reset();if(hudInputActive){hudReturnCapture=false;setHudInput(false);}keys.clear();}
 function onPhysicalKeyDown(event){
  if(traceCall)traceCall('onPhysicalKeyDown');
  if((event.code==='F2'||event.code==='F3')&&!event.defaultPrevented&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&
@@ -562,6 +563,13 @@ function onPhysicalKeyDown(event){
   if(event.code==='F2')diagnostics.toggleMatter(performance.now());
   else if(event.shiftKey&&traceCall)diagnostics.nextPage();
   else traceCall=diagnostics.toggleTrace(performance.now());
+  return;
+ }
+ if(playBenchmark?.active){
+  if(event.code==='Escape'){event.preventDefault();playBenchmark.leave();return;}
+  if(editableTarget(event.target)||event.ctrlKey||event.altKey||event.metaKey)return;
+  const action=window.QBitsControls?.keyboardAction(savedPreferences.controls.keyboard,event.code),code=tabletMovement[action];
+  if(code){keys.add(code);event.preventDefault();}
   return;
  }
  if(familyUi?.isOpen())return;
@@ -594,6 +602,7 @@ function onPhysicalKeyUp(event){
  if(tabletMovement[action])keys.delete(tabletMovement[action]);
 }
 function onPhysicalMouseDown(event){
+ if(playBenchmark?.active)return;
  if(traceCall)traceCall('onPhysicalMouseDown');
  if(familyGroupingJob||familyUi?.isOpen())return;
  if(familyPlacement){onCanvasMouseDown(event);return;}
@@ -605,7 +614,7 @@ function onPhysicalMouseDown(event){
  gamepadActive=false;
  if(keyboardInput?.down('Mouse'+event.button,event))event.preventDefault();else if(!keyboardInput)onCanvasMouseDown(event);
 }
-function onPhysicalMouseUp(event){if(keyboardInput?.up('Mouse'+event.button,event))event.preventDefault();else if(!keyboardInput||(event.button===0&&savedPreferences.controls?.keyboard.bindings.primary==='Mouse0'&&!controlHolds.has('primary')))onCanvasMouseUp(event);}
+function onPhysicalMouseUp(event){if(playBenchmark?.active)return;if(keyboardInput?.up('Mouse'+event.button,event))event.preventDefault();else if(!keyboardInput||(event.button===0&&savedPreferences.controls?.keyboard.bindings.primary==='Mouse0'&&!controlHolds.has('primary')))onCanvasMouseUp(event);}
 function inputMenuScope(){
  if(workshopPanel?.isOpen)return panel;
  if(settingsScreen?.isOpen)return document.querySelector(document.querySelector('#settings-confirm').hidden?'#settings-screen':'#settings-confirm');
@@ -647,7 +656,7 @@ function pollGamepadInput(dt){
  gamepadMove=mode==='game'&&gamepadActive?sample.move:[0,0];
  if(mode==='game'&&gamepadActive&&(gamepadMove[0]||gamepadMove[1]||sample.look[0]||sample.look[1]))noteSaveActivity();
  if(gamepadActive&&mode==='game'&&storyLookAllowed()&&!storySuspended()){
-  const [x,y]=sample.look,speed=2.1*config.sensitivity;yaw-=x*speed*dt;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));pitch=clamp(pitch-y*speed*dt*(config.invertY?-1:1),-Math.PI/2+.012,Math.PI/2-.012);if(x||y)redraw=true;
+  const [x,y]=sample.look,speed=2.1*config.sensitivity;yaw-=x*speed*dt;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));pitch=clamp(pitch-y*speed*dt*(config.invertY?-1:1),-Math.PI/2+.012,Math.PI/2-.012);if(x||y){redraw=true;if(playBenchmark?.active)playBenchmark.moved();}
   if(held&&shiftDown()){for(const [code,pressed]of [['KeyW',gamepadMove[1]<-.1],['KeyS',gamepadMove[1]>.1],['KeyA',gamepadMove[0]<-.1],['KeyD',gamepadMove[0]>.1]]){if(pressed){keys.add(code);gamepadRotationCodes.add(code);}}}
  }
 }
@@ -709,6 +718,7 @@ function resize() {
   const width = Math.max(1, Math.round(canvas.clientWidth * scale));
   const height = Math.max(1, Math.round(canvas.clientHeight * scale));
   if (canvas.width !== width || canvas.height !== height) {
+    if(playBenchmark?.active)playBenchmark.interrupt();
     canvas.width = width;
     canvas.height = height;
     gl.viewport(0, 0, width, height);
@@ -718,8 +728,9 @@ function resize() {
 }
 
 async function captureMouse() {
+ if(playBenchmark?.active)return;
  if(workshopPanel?.isOpen)closeWorkshopPanel(false);
-  if(gamepadActive){panel.hidden=true;menu.hidden=true;detachChoice=null;closeCommandMenu(false);hint.hidden=true;if(pendingPickup)completePendingPickup();return;}
+  if(gamepadActive||touchNavigation?.touch){panel.hidden=true;menu.hidden=true;detachChoice=null;closeCommandMenu(false);hint.hidden=true;if(pendingPickup)completePendingPickup();return;}
   if(radialOpen())return;
   if(story.ready&&!story.allowTransitionCapture&&(story.mode!=='playing'||['asleep','invocation','choice','repeat'].includes(story.phase)))return;
   if (document.pointerLockElement === canvas || lockPending) return;
@@ -832,6 +843,7 @@ canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
   closeUnitRadial(false);
   running = false;
+  if(playBenchmark?.active)playBenchmark.interrupt();
   releaseQubit();
   keys.clear();
 });
@@ -2954,7 +2966,12 @@ function propellerObstruction(module){
  };
  for(const g of groups){if(g!==module.g&&g.body.position.distanceTo(tip)>g.body.boundingRadius+radius+.1)continue;for(const p of poses(g))if(!ignored.has(p.part.id)&&intersects(p))return QBitsWorkshop.hasSensor(p.part)?'sensor':'solid';}
  for(const c of cargos)if(intersects(cargoPose(c)))return 'solid';
- for(const wall of storyWorld.walls)if(intersects(wall))return 'solid';
+ // Scene fixtures such as the feeder have axis-aligned walls with no stored quaternion.
+ const reach=Math.hypot(radius,CUBE_SIZE/2+.002);
+ for(const wall of storyWorld.walls){
+  if(!wall.q&&wall.min&&wall.max&&(tip.x+reach<wall.min.x||tip.x-reach>wall.max.x||tip.y+reach<wall.min.y||tip.y-reach>wall.max.y||tip.z+reach<wall.min.z||tip.z-reach>wall.max.z))continue;
+  if(intersects(wall.q?wall:{p:wall.p,q:Q(),half:wall.half}))return 'solid';
+ }
  return tip.y<.001?'solid':null;
 }
 function flightSnapshot(flight,dt=0,starting=false){
@@ -3452,6 +3469,13 @@ function dismantleHeldAssembly(){
  const grip=held,members=heldAssemblyGroups();if(!members.length)return false;
  if(stagedDisassemblyEnabled())return beginStagedDisassembly(members);
  const picked=grip.pickedPartId??grip.part.id,point=picked!==grip.part.id?(rotorPart(picked)?.p.clone()||add(grip.g.body.position,grip.g.body.quaternion.vmult(grip.anchor))):add(grip.g.body.position,grip.g.body.quaternion.vmult(grip.anchor)),distance=grip.distance;
+ const pickedGroup=releaseAssemblyFragments(members,picked);
+ grabQubit({g:pickedGroup,part:pickedGroup.parts[0],point,distance});
+ if(held){held.distance=distance;held.latched=grip.latched;held.reward=grip.reward;held.shakeSeparated=true;}
+ snap=null;announce('Estructura desarmada · conservas la pieza que tomaste');redraw=true;return true;
+}
+// Both a player's shake and a benchmark release use the same native matter and impulses.
+function releaseAssemblyFragments(members,picked=null,lift=0){
  const bounded=(value,max)=>{const length=value.norm();return length>max?mul(value,max/length):value.clone();};
  const originals=members.map(g=>({parts:worldParts(g),shapes:g.partShapes,center:g.body.position.clone(),velocity:bounded(g.body.velocity,.35),spin:bounded(g.body.angularVelocity,2)}));
  // Retire motors, controllers, skins and all hand anchors before rebuilding.
@@ -3461,11 +3485,10 @@ function dismantleHeldAssembly(){
  for(const {parts,shapes,center,velocity,spin} of originals)for(const part of parts){
   const offset=sub(part.p,center),outward=offset.norm()>1e-6?mul(offset,.06/offset.norm()):V();
   const motion=bounded(add(add(velocity,spin.cross(offset)),outward),.45);
+  part.p.y+=lift;
   const fragment=makeGroup([part],part.q,motion,spin,shapes);if(part.id===picked)pickedGroup=fragment;
  }
- grabQubit({g:pickedGroup,part:pickedGroup.parts[0],point,distance});
- if(held){held.distance=distance;held.latched=grip.latched;held.reward=grip.reward;held.shakeSeparated=true;}
- snap=null;announce('Estructura desarmada · conservas la pieza que tomaste');redraw=true;return true;
+ return pickedGroup;
 }
 // Pending matter is data, not active Cannon bodies. Only a small release budget
 // runs once per animation frame, never once per physics substep.
@@ -8056,7 +8079,7 @@ function resetSimulationClock(time=null,resetLogic=false){
  if(resetLogic)logicAccumulator=0;
 }
 function simulationSuspended(){
- return document.hidden||storySuspended()||!!story.transition||
+ return document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
   !!settingsScreen?.isOpen||radialOpen()||!!robotPoseDraft||!!cullingLab.benchmark;
 }
 function stepLogic(dt){
@@ -8170,6 +8193,7 @@ panel.addEventListener('mousedown',event=>{if(window.QBitsControls?.keyboardActi
 for(const surface of [panel,canvas])surface.addEventListener('auxclick',event=>{if(event.button===1)event.preventDefault();});
 document.addEventListener('mouseup',onPhysicalMouseUp);
 function handleWheel(event){
+ if(playBenchmark?.active)return;
  if(traceCall)traceCall('handleWheel');
  if(familyPlacement&&gameInputActive()){event.preventDefault();familyPlacement.turns=(familyPlacement.turns+Math.sign(event.deltaY)*(savedPreferences.invertPieceRotation?-1:1)+4)%4;updateFamilyPlacement();return;}
  if(robotPoseDraft){
@@ -13046,6 +13070,7 @@ function persistCampaignCheckpoint(level=story.scene==='campaign'?story.level:0,
  return result;
 }
 function saveCurrentGame(options={}){
+ if(playBenchmark?.active)return {ok:false,deferred:true};
  if(traceCall)traceCall('saveCurrentGame');
  if(sceneAuthoringActive){const error='El Editor guarda escenas con Capturar y guardar, no en la ranura del banco.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
  if(!story.ready||!story.started||saveSession.preparing||saveSession.restoring)return {ok:false,deferred:true};
@@ -13078,13 +13103,13 @@ function saveCurrentGame(options={}){
 }
 function autosaveGame(){
  cancelSaveTimer();
- if(!saveActivity||story.mode!=='playing'||document.hidden||sceneAuthoringActive||!story.started)return;
+ if(!saveActivity||story.mode!=='playing'||document.hidden||sceneAuthoringActive||playBenchmark?.active||!story.started)return;
  if(traceCall)traceCall('autosaveGame');
  const result=saveCurrentGame();
  if(result.deferred)awaitingSaveGesture=true;
  else if(!result.ok&&!result.conflict)armSaveTimer();
  // A held movement key can stay down longer than one checkpoint interval.
- else if(result.ok&&gameInputActive()&&['KeyW','KeyA','KeyS','KeyD'].some(key=>keys.has(key)))noteSaveActivity();
+ else if(result.ok&&gameInputActive()&&(touchNavigation?.x||touchNavigation?.y||['KeyW','KeyA','KeyS','KeyD'].some(key=>keys.has(key))))noteSaveActivity();
 }
 function liveSavedGame(mode){return !saveConflicts[mode]&&!sceneAuthoringActive&&story.started&&!saveSession.preparing&&savedGameMode()===mode&&(mode==='lab'?saveSession.labActive:saveSession.campaignActive);}
 function refreshSavedGames(){
@@ -13227,7 +13252,7 @@ function enterLab(capture=true){
 function showMain(){
  if(sceneAuthoringActive){sceneAuthoringActive=false;clearNarrativeScene();story.lab=null;saveSession.labActive=false;saveSession.campaignActive=false;gameScene('intro');story.started=false;}
  saveCurrentGame();document.querySelector('#wake-screen').hidden=true;gameMode('menu');pause(false);panel.hidden=true;document.querySelector('#main-continue').hidden=!story.started&&!['campaign','lab'].some(mode=>saveStore.read(mode).status==='ready');ui.veil.style.opacity='0';ui.top.style.height='0';ui.bottom.style.height='0';canvas.style.filter='none';document.querySelector('#main-play').focus({preventScroll:true});}
-function openPauseMenu(){cancelFamilyGrouping();cancelFamilyPlacement();familyUi?.clear();if(!story.ready||story.mode!=='playing'||story.transition)return;closeWorkshopPanel(false);cancelUnitCreation();cancelShelfPlacement();document.querySelector('#wake-screen').hidden=true;gameMode('pause');pause(false);panel.hidden=true;saveCurrentGame({manual:true});document.querySelector('#pause-opening-help').hidden=!story.firstCycle;document.querySelector('#pause-opening-recover').hidden=!story.firstCycle||!openingPartGroup();document.querySelector('#pause-chapter').textContent=story.firstCycle?'Ciclo 1 · Un lugar para dos':story.passage?'Camino del ciclo 1 al 2':story.scene==='intro'?'Prólogo · El primer encuentro':story.scene==='campaign'?'Nivel '+story.level+' · '+chapters[story.level][1]:'Banco de pruebas';document.querySelector('#pause-resume').focus({preventScroll:true});}
+function openPauseMenu(){if(playBenchmark?.active){resetGameInputs();playBenchmark.interrupt();return;}cancelFamilyGrouping();cancelFamilyPlacement();familyUi?.clear();if(!story.ready||story.mode!=='playing'||story.transition)return;closeWorkshopPanel(false);cancelUnitCreation();cancelShelfPlacement();document.querySelector('#wake-screen').hidden=true;gameMode('pause');pause(false);panel.hidden=true;saveCurrentGame({manual:true});document.querySelector('#pause-opening-help').hidden=!story.firstCycle;document.querySelector('#pause-opening-recover').hidden=!story.firstCycle||!openingPartGroup();document.querySelector('#pause-chapter').textContent=story.firstCycle?'Ciclo 1 · Un lugar para dos':story.passage?'Camino del ciclo 1 al 2':story.scene==='intro'?'Prólogo · El primer encuentro':story.scene==='campaign'?'Nivel '+story.level+' · '+chapters[story.level][1]:'Banco de pruebas';document.querySelector('#pause-resume').focus({preventScroll:true});}
 function resumeGame(){if(story.phase==='complete'){gameMode('complete');return;}gameMode('playing');if(story.scene==='intro'&&['asleep','invocation'].includes(story.phase)){ui.veil.style.opacity='1';ui.top.style.height='52%';ui.bottom.style.height='52%';ui.dialogue.hidden=!story.dialogue;if(story.phase==='asleep')showWakeButton();else{document.querySelector('#wake-screen').hidden=true;canvas.focus({preventScroll:true});}return;}if(story.phase==='choice'||story.phase==='repeat')return;captureMouse();}
 function restartCurrent(){
  if(story.firstCycle){openingResetPrompt(()=>{const guide=worldParts(storyGuide());sceneFade(()=>beginOpeningSupply(null,guide));captureForTransition();});return;}
@@ -13299,7 +13324,7 @@ function updateStoryMarker(){
 function initStory(){
  story.lab=saveLab();story.labAlpha={...alphaSettings};try{story.progress=normalizedCampaignProgress(JSON.parse(readQbitsStorage('qbits.campaign.v1')||'{}'));}catch{story.progress={};}story.ready=true;initializeSavedGames();
  const click=(id,fn)=>document.querySelector('#'+id).addEventListener('click',fn);
- click('main-play',()=>showSavedGames('campaign'));click('wake-button',wakeUp);click('skip-encounter',finishEncounter);click('main-continue',()=>story.started?resumeGame():showSavedGames());click('main-levels',showLevelSelector);click('main-lab',()=>showSavedGames('lab'));click('main-saves',()=>showSavedGames());click('pause-button',openPauseMenu);click('pause-resume',resumeGame);click('pause-restart',restartCurrent);click('pause-levels',showLevelSelector);click('pause-main',showMain);click('pause-lab',()=>showSavedGames('lab'));click('pause-save',()=>saveCurrentGame({manual:true}));click('levels-back',backFromLevels);click('complete-repeat',()=>{sceneFade(()=>beginCampaignLevel(story.level||1));captureForTransition();});click('complete-next',()=>{sceneFade(()=>beginCampaignLevel(Math.min(LEVELS.length-1,story.level+1)));captureForTransition();});click('complete-levels',showLevelSelector);click('complete-main',showMain);click('complete-lab',()=>showSavedGames('lab'));
+ click('main-play',()=>showSavedGames('campaign'));click('wake-button',wakeUp);click('skip-encounter',finishEncounter);click('main-continue',()=>story.started?resumeGame():showSavedGames());click('main-levels',showLevelSelector);click('main-lab',()=>showSavedGames('lab'));click('main-benchmark',()=>playBenchmark.open());click('main-saves',()=>showSavedGames());click('pause-button',openPauseMenu);click('pause-resume',resumeGame);click('pause-restart',restartCurrent);click('pause-levels',showLevelSelector);click('pause-main',showMain);click('pause-lab',()=>showSavedGames('lab'));click('pause-save',()=>saveCurrentGame({manual:true}));click('levels-back',backFromLevels);click('complete-repeat',()=>{sceneFade(()=>beginCampaignLevel(story.level||1));captureForTransition();});click('complete-next',()=>{sceneFade(()=>beginCampaignLevel(Math.min(LEVELS.length-1,story.level+1)));captureForTransition();});click('complete-levels',showLevelSelector);click('complete-main',showMain);click('complete-lab',()=>showSavedGames('lab'));
  for(const mode of ['campaign','lab']){click('saves-'+mode+'-continue',()=>continueSavedGame(mode,{fade:true}));click('saves-'+mode+'-new',()=>requestNewSavedGame(mode));}
  click('saves-back',closeSavedGames);click('saves-confirm-cancel',()=>{const mode=saveSession.confirmation;saveSession.confirmation=null;document.querySelector('#saves-confirm').hidden=true;document.querySelector('#saves-'+(mode||saveSession.focusMode)+'-new').focus({preventScroll:true});});
  click('saves-confirm-new',()=>{if(saveSession.confirmation)newSavedGame(saveSession.confirmation,{fade:true});});
@@ -15853,6 +15878,7 @@ function rememberQuietCanvas(previous,geometryValid){
 }
 
 function renderScene(time=performance.now(),quietState=null){
+ if(playBenchmark?.active)playBenchmark.drawn();
  quietCanvas=null;
  if(traceCall)traceCall('renderScene');
   const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
@@ -15969,6 +15995,8 @@ function liveMechanismPanel(time){
 }
 function frame(time=performance.now()) {
   if (!running) return;
+  if(touchNavigation?.touch)touchNavigation.sync();
+  if(playBenchmark?.active)playBenchmark.tick(time);
   if(diagnostics.visible&&!document.hidden)diagnostics.refresh(time);
   if(traceCall)traceCall('frame');
   if(cullingLab.benchmark){advanceCullingBenchmark(time);requestAnimationFrame(frame);return;}
@@ -16003,15 +16031,16 @@ function frame(time=performance.now()) {
   const active=(gameInputActive()||tabletVisible())&&!document.hidden&&!frozen;
   if(!frozen)updatePosture(dt,active&&storyWalkAllowed(),keys.has('KeyC'));
   if (active) {
-    const forward = clamp(Number(keys.has('KeyW')) - Number(keys.has('KeyS'))-gamepadMove[1],-1,1);
-    const sideways = clamp(Number(keys.has('KeyD')) - Number(keys.has('KeyA'))+gamepadMove[0],-1,1);
+    const forward = clamp(Number(keys.has('KeyW')) - Number(keys.has('KeyS'))-gamepadMove[1]+(touchNavigation?.y||0),-1,1);
+    const sideways = clamp(Number(keys.has('KeyD')) - Number(keys.has('KeyA'))+gamepadMove[0]+(touchNavigation?.x||0),-1,1);
     if ((forward || sideways) && storyWalkAllowed() && !marquee && !(held && shiftDown())) {
       const oldX = position[0], oldZ = position[2];
       const analogSpeed=Math.min(1,Math.hypot(forward,sideways));
-      movePlayer(position, yaw, forward, sideways, dt,(posture.height<EYE_HEIGHT-.1?.58:1)*analogSpeed);
+      movePlayer(position, yaw, forward, sideways, dt,(posture.height<EYE_HEIGHT-.1?.58:touchNavigation?.sprint?1.8:1)*analogSpeed);
       resolvePuzzlePlayer(oldX,oldZ);resolveStoryPlayer(oldX,oldZ);
       if(story.passage){const p=window.QBitsFactoryPassage.constrainMove([oldX,openingFloorHeight(),oldZ],position);position[0]=p[0];position[1]=p[1]+posture.height;position[2]=p[2];}
       distance = Math.hypot(position[0] - oldX, position[2] - oldZ);
+      if(distance&&playBenchmark?.active)playBenchmark.moved();
       redraw = true;
     }
   }
@@ -16246,10 +16275,105 @@ function captureAuthoringScene(){
  }catch(error){return {ok:false,error:error.message||'No se pudo capturar la escena.'};}
 }
 let gamePrepared=false;
+function createBenchmarkRoom(){
+ const stations=[];
+ let previous=null;
+ function reset(){
+  clearNarrativeScene();gameScene('lab');gameMode('playing');
+  Object.assign(settings,freshLabDefaults.settings);Object.assign(moodSettings,freshLabDefaults.moodSettings);
+  world.gravity.set(0,-settings.gravity,0);world.defaultContactMaterial.friction=settings.friction;world.defaultContactMaterial.restitution=settings.bounce;
+  stations.length=0;story.started=true;panel.hidden=true;ui.veil.style.opacity='0';hint.hidden=true;
+  resetGameInputs();posture.height=EYE_HEIGHT;bobHeight=0;bobSide=0;
+  position.splice(0,3,0,EYE_HEIGHT,canvas.clientHeight>canvas.clientWidth?5.2:3.4);camera.splice(0,3,...position);
+  yaw=0;pitch=-.35;redraw=true;
+ }
+ function spawn(kind,i){
+  if(kind==='stations'){
+   const x=[0,-2,2][i%3],z=-.95-Math.floor(i/3)*1.9;
+   const before=conveyors.length;
+   if(!spawnSavedMechanism(assemblerBlueprintTemplate(),V(x,0,z)))throw Error('No se pudo colocar el acoplador.');
+   const lane=conveyors.slice(before).find(c=>c.ports?.assemblyLane==='C');
+   if(!lane)throw Error('Falta la salida del acoplador.');
+   stations.push(lane.baseId);
+  }else if(kind==='drones'){
+   const x=i%2?1.4:-1.4,z=i<2?.35:-3.9;
+   const drone=spawnSavedMechanism(propellerBlueprintTemplate(true),V(x,.18,z));
+   if(!drone)throw Error('No se pudo colocar el dron.');
+   const cell=drone.parts.find(isExternalBattery);
+   cell.mood.energy=1;toggleExternalBattery(cell.id,true);
+   const flight=flightForGroup(drone);configureFlight(flight,{height:.75+.12*i,speed:0});
+   if(!startFlight(flight))throw Error(flight.status);
+  }else{
+   // Supply the ordinary supported conveyor with a charged cell on its chassis.
+   const recipe=conveyorBlueprintTemplate('straight',true);
+   const base=recipe.groups[0].parts.find(p=>p.key===recipe.conveyors[0].base);
+   const key=Math.max(...recipe.groups.flatMap(g=>g.parts.map(p=>p.key)))+1;
+   recipe.groups[0].parts.push({key,shape:'cube',weight:1,p:[base.p[0],base.p[1]+CUBE_SIZE,base.p[2]],q:[0,0,0,1],battery:{pack:key,enabled:true}});
+   const before=conveyors.length,x=i%2?-.62:.62,z=.65+Math.floor(i/2)*.86;
+   if(!spawnSavedMechanism(recipe,V(x,0,z)))throw Error('No se pudo colocar la cinta.');
+   const belt=conveyors[before],chassis=rotorPart(belt.baseId).g,cell=chassis.parts.find(isExternalBattery);
+   cell.mood.energy=1;invalidatePowerSupplyCache();
+   if(!startConveyor(belt))throw Error(belt.status);
+   if(!i){
+    const entry=conveyorPortWorld(belt,'entry'),p=add(entry.p,mul(entry.direction,CUBE_SIZE*1.5));
+    const feeder=createCeilingFeeder(V(p.x,2,p.z));
+    if(!feeder)throw Error('No se pudo montar la toma encima de la cinta.');
+    configureFeeder(feeder,{height:2,shape:'cube',rate:60,idle:60,enabled:true});
+   }
+  }
+  clearSelection();
+ }
+ return {
+  enter(){
+   if(!gamePrepared||story.transition||sceneAuthoringActive||!['boot','menu'].includes(story.mode)||!saveBeforeSwitch())return false;
+   previous={settings:{...settings},moods:{...moodSettings},gravity:world.gravity.clone(),friction:world.defaultContactMaterial.friction,bounce:world.defaultContactMaterial.restitution};
+   return true;
+  },
+  reset,spawn,ready(){clearSelection();resetSimulationClock();redraw=true;},
+  capacity:()=>Math.max(0,room.partLimit-scenePartCount()),stations:()=>stations.length,
+  drop(i){
+   const column=i%14,row=Math.floor(i/14)%9,layer=Math.floor(i/126)%16;
+   addQubit([-.85+column*.135,1.1+layer*.135,.15+row*.135],1,'cube');
+  },
+  release(count){
+   syncVirtualConveyors();
+   let released=0;
+   for(const id of stations.splice(0,count)){
+    const base=rotorPart(id);if(!base)continue;
+    releaseAssemblyFragments(rotorConnectedGroups([base.g]),null,1.2);released++;
+   }
+   clearSelection();redraw=true;return released;
+  },
+  stopFeed(){for(const f of ceilingFeeders)f.enabled=false;},
+  census:()=>({pieces:scenePartCount(),limit:room.partLimit,stations:stations.length,drones:[...flightStates.values()].filter(f=>f.enabled).length,belts:conveyors.filter(c=>c.running).length}),
+  resetClock:()=>resetSimulationClock(),dropped:()=>tickStats.droppedSeconds,touch:()=>!!touchNavigation?.touch,
+  device:()=>canvas.width+' × '+canvas.height+' · física '+Math.round(1/FIXED_STEP)+' Hz · límite visual '+(visuals.fps?visuals.fps+' FPS':'libre'),
+  leave(){
+   resetGameInputs();clearNarrativeScene();stations.length=0;
+   Object.assign(settings,previous.settings);Object.assign(moodSettings,previous.moods);
+   world.gravity.copy(previous.gravity);world.defaultContactMaterial.friction=previous.friction;world.defaultContactMaterial.restitution=previous.bounce;previous=null;
+   gameScene('intro');story.started=false;saveSession.labActive=false;saveSession.campaignActive=false;
+   showMain();touchNavigation.sync();
+  }
+ };
+}
+touchNavigation=window.QBitsTouchNavigation.create(document,canvas,{
+ visible:()=>story.ready&&story.mode==='playing'&&panel.hidden&&!storySuspended()&&!story.transition&&storyLookAllowed()&&!settingsScreen?.isOpen&&!hudInputActive,
+ dragMouse:()=>!!playBenchmark?.active,
+ start:()=>{gamepadActive=false;noteSaveActivity();},
+ look(dx,dy){
+  gamepadActive=false;yaw-=dx;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));
+  pitch=clamp(pitch-dy,-Math.PI/2+.012,Math.PI/2-.012);redraw=true;
+  if(playBenchmark?.active)playBenchmark.moved();else noteSaveActivity();
+ }
+});
+playBenchmark=window.QBitsPlayBenchmark.create(document,createBenchmarkRoom());
+
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 window.QBitsGame={
   sceneEditor:Object.freeze({open:openAuthoringScene,capture:captureAuthoringScene,catalog:()=>SCENE_AUTHORING_CATALOG.map(entry=>({...entry})),beginPlacement:beginSceneAuthoringPlacement,cancelPlacement:cancelSceneAuthoringPlacement,placement:()=>sceneAuthoringPlacement?{...sceneAuthoringPlacement,valid:!!creationPreview?.valid,reason:creationPreview?.reason}:null,beginMarker:beginSceneAuthoringMarker,cancelMarker:cancelSceneAuthoringMarker,setMarkers:setSceneAuthoringMarkers,suspendInput:()=>{if(!sceneAuthoringActive)return false;story.intentionalUnlock=true;if(document.pointerLockElement===canvas)document.exitPointerLock();return true;},resumeInput:()=>{if(!sceneAuthoringActive)return false;captureMouse();return true;},spawn:spawnSceneAuthoringItem,isActive:()=>sceneAuthoringActive,exit:()=>{if(!sceneAuthoringActive)return false;showMain();return true;}}),
   culling:{toggle:toggleCulling,toggleObserver:toggleCullingObserver,toggleStats:toggleCullingStats,benchmark:startCullingBenchmark,cancel:cancelCullingBenchmark,snapshot:()=>({enabled:visuals.culling!==false,observer:cullingLab.observer,stats:cullingLab.stats,benchmark:!!cullingLab.benchmark,last:cullingLab.last,result:cullingLab.result})},
+  openBenchmark:()=>playBenchmark.open(),
   quickWake,
   applyPreferences:()=>applyPreferences(savedPreferences),
   async prepare(onProgress=()=>{}){

@@ -213,3 +213,17 @@ Los triangulares obtenidos al dividir un Q-bit estándar pesan 1/12 u cada uno. 
 **Mano y brazo.** El cubo de agarre conserva su menú, filtros, límite de carga y consumo. Su objeto sostenido se suma al peso del dron. Los rotores y brazos pueden formar parte del montaje, pero necesitan energía suficiente y un montaje libre: una base fija o una cinta anclada impide despegar. No todos los conjuntos pesados podrán volar con cuatro hélices.
 
 **Guardar y desarmar.** Guardar mecanismo, el banco y las repisas conservan geometría y ajustes. El banco y las repisas conservan las identidades y la energía real; una copia de plantilla aparece con baterías vacías. Los motores no se reanudan al recuperar. Aterriza y detén las hélices antes de guardar en la repisa. Separar una pala o sacudir desarma con las mismas reglas de materia y energía que las otras piezas.
+
+## Benchmark jugable
+
+Al terminar la carga inicial, pulsa **Benchmark**, debajo de **Comenzar**. También puedes entrar desde el menú principal. La sala inicial tiene tres acopladores de catálogo, dos drones con batería y dos cintas en marcha. Una toma de techo deja caer un cubo por segundo sobre la primera cinta. **Salir** vuelve al menú. Las partidas de campaña y banco se conservan.
+
+**Escena y acciones** permite elegir de cero a seis acopladores, de cero a cuatro drones y de cero a cuatro cintas. **Preparar escena** aplica esas cantidades. **Soltar cubos** deja caer el lote indicado hasta completar el cupo de 2.000 piezas. **Desarmar en el aire** abre simultáneamente los acopladores elegidos a 1,2 m sobre su posición y conserva la identidad, masa y energía de cada pieza. **Limpiar sala** vacía la escena y cancela cualquier emisión pendiente.
+
+**Reproducir** reconstruye la sala y coloca la cámara en la posición inicial. Mide cuatro fases con el reloj del navegador: máquinas en marcha (4 s), lluvia de cubos (5 s), desarme (6 s) y asentamiento (7 s). Si un lote todavía se está soltando, la fase de lluvia se prolonga hasta entregarlo o llenar la sala. La toma se detiene al comenzar el asentamiento. Puedes recorrer la escena durante la prueba y el resultado registra si moviste la cámara. Ocultar la pestaña o cambiar la resolución durante la medición interrumpe la pasada.
+
+La tabla muestra los cuadros 3D dibujados por segundo, la cadencia de los callbacks del navegador y el percentil 95 del intervalo entre callbacks. Si el juego conserva el último dibujo o limita la frecuencia visual, los FPS de dibujo pueden ser menores que los Hz. Para 60 FPS, el presupuesto de cada cuadro es de 16,67 ms. **Copiar resultado** incluye la configuración de la sala, los dibujos de cada fase, la latencia del desarme, la resolución, la frecuencia física y los segundos de simulación descartados. Son mediciones locales y no requieren conexión para copiar el texto.
+
+### Recorrer la escena desde un celular
+
+Mueve la palanca con un pulgar y arrastra el fondo 3D con el otro para girar. **Correr** alterna entre caminar y correr. **Ajustar** permite elegir la mano de movimiento, tres tamaños de palanca y la sensibilidad de giro. Las preferencias quedan en ese navegador. Al soltar la palanca, el personaje se detiene. Los mismos controles están disponibles en el banco y en las partes de la campaña que admiten movimiento. En escritorio, usa WASD y arrastra la escena con el botón principal para mirar en el benchmark.

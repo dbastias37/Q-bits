@@ -6,6 +6,8 @@ Comprueba la rama, el estado local y la revisión remota. El juego es estático.
 
 **Rendimiento del banco.** Seis acopladores liberan 1.524 piezas en una sala de 2.000. Las pilas apoyadas entran en reposo por contactos y recuperan su física al recibir un impacto, quedar sin base o pasar a la mano. Las piezas sueltas dormidas del banco de alta densidad conservan su pose física y la seleccionada muestra sus gestos. F3 muestra la cadencia del navegador y el p95 entre cuadros. El primer impacto simultáneo y los 60 FPS sostenidos siguen abiertos. [Mediciones y protocolo](REPOSO_PILAS.md).
 
+**Benchmark jugable y controles táctiles.** Después de la carga inicial, Benchmark abre una sala temporal con acopladores, drones y una toma sobre una cinta. Se pueden recorrer las máquinas, variar la carga o ejecutar cuatro fases medidas en el dispositivo. La palanca táctil, el giro por arrastre y la carrera funcionan también en las escenas jugables. [Uso y lectura de resultados](MANUAL_BANCO_PRUEBAS.md#benchmark-jugable).
+
 ## Estado vigente
 
 - **Banco.** La sala inicial mide 28 × 28 × 14 m y admite 2.000 piezas. El jugador puede construir por caras, editar cubos de un conjunto, configurar tomas de pared o techo y conectar acopladores. F2 muestra materia y contactos. F3 cuenta procesos. La tableta y el menú contextual permiten operar la simulación en marcha. [Manual del banco](MANUAL_BANCO_PRUEBAS.md).

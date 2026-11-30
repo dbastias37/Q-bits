@@ -6,6 +6,7 @@
   const percent = document.querySelector('#boot-percent');
   const progress = document.querySelector('#boot-progress');
   const play = document.querySelector('#boot-play');
+  const benchmark = document.querySelector('#boot-benchmark');
   const retry = document.querySelector('#boot-retry');
   const mainMenu=document.querySelector('#main-screen'),openingCanvas=document.querySelector('#opening-canvas');
   let opening, openingStarted = false, quickRequested = false, quickDone = false;
@@ -30,6 +31,8 @@
     opening?.setProgress(valueNow / 100);
     opening?.setReady(canBegin);
     if (!failed) message.textContent = quickRequested ? 'Preparando Despertar…' : '';
+    benchmark.hidden = !canBegin;
+    benchmark.disabled = !canBegin || openingStarted;
     play.hidden = !canBegin;
     play.disabled = !canBegin || openingStarted;
     if (canBegin && !openingStarted) screen.dataset.stage = 'ready';
@@ -44,6 +47,7 @@
     console.error('Q-bits: no se pudo preparar el juego.', error);
     screen.dataset.stage = 'loading';loading.hidden = false;
     message.textContent = /WebGL|tarjeta gráfica/i.test(error?.message || '') ? 'No se pudo iniciar la vista 3D. Activa la aceleración gráfica y reintenta.' : /fuentes/i.test(error?.message || '') ? 'No se pudieron cargar las fuentes del juego. Reintenta la carga.' : 'No se pudo completar la carga. Revisa la conexión y los archivos de música, y reintenta.';
+    benchmark.hidden = true;benchmark.disabled = true;
     play.hidden = true;play.disabled = true;retry.hidden = false;
     retry.focus({preventScroll:true});
   }
@@ -72,7 +76,7 @@
   function loadScript(path) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = path + '?v=20261130-reposo-1';
+      script.src = path + '?v=20261130-banco-movil-1';
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);
@@ -104,6 +108,13 @@
     if (!presentationDone) setTimeout(presentation, 80);
     else if (ready) play.focus({preventScroll:true});
   }
+  benchmark.addEventListener('click', () => {
+    if (!ready || !presentationDone || failed || openingStarted || benchmark.disabled) return;
+    if (!QBitsGame.openBenchmark()) return;
+    openingStarted = true;play.disabled = true;benchmark.disabled = true;
+    opening.dispose();screen.hidden = true;document.body.dataset.booting = 'false';
+    document.querySelector('#bench-title').focus({preventScroll:true});
+  });
   play.addEventListener('click', async () => {
     if (!ready || !presentationDone || failed || openingStarted || play.disabled) return;
     openingStarted = true;play.disabled = true;
@@ -135,7 +146,7 @@
   // Optional numerical kernel. Opening a local file or a browser without Wasm
   // keeps the JS solver; compilation never blocks the menu or loading screen.
   if(typeof location!=='undefined'&&(location.protocol==='https:'||location.protocol==='http:')&&typeof WebAssembly==='object'&&typeof fetch==='function'){
-    fetch('assets/physics/contact-sweep.wasm?v=20261130-reposo-1')
+    fetch('assets/physics/contact-sweep.wasm?v=20261130-banco-movil-1')
       .then(response=>response.ok?response.arrayBuffer():null)
       .then(bytes=>bytes?WebAssembly.compile(bytes):null)
       .then(module=>{if(module)window.QBitsContactModule=module;}).catch(()=>{});
@@ -154,7 +165,7 @@
       await loadScript('assets/js/campaign-automation.js');
       await loadScript('assets/js/campaign-production.js');
       await loadScript('assets/js/workshop.js');
-      await Promise.all(['furniture-models','tablet-model','tablet-view','lab-room','ceiling-feeder','diagnostics'].map(name=>loadScript('assets/js/'+name+'.js')));
+      await Promise.all(['furniture-models','tablet-model','tablet-view','lab-room','ceiling-feeder','diagnostics','play-benchmark','touch-navigation'].map(name=>loadScript('assets/js/'+name+'.js')));
       await loadScript('assets/js/organizers.js');
       await loadScript('assets/js/families.js');
       await loadScript('assets/js/workshop-panel.js');

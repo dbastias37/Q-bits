@@ -23,7 +23,7 @@ function environment({ autoFonts = true, openingFailure = null, randomValue = .5
     click() { this.dispatchEvent(new Event('click')); }
   }
   const nodes = new Map();
-  for (const selector of ['#boot-screen', '#boot-loading', '#boot-message', '#boot-percent', '#boot-progress', '#boot-play', '#boot-retry', '#boot-title', '#room', '#wake-button', '#main-screen', '#pause-screen', '#saves-screen', '#main-screen h1', '#main-play', '#opening-canvas']) nodes.set(selector, new Element());
+  for (const selector of ['#boot-screen', '#boot-loading', '#boot-message', '#boot-percent', '#boot-progress', '#boot-play', '#boot-retry', '#boot-benchmark', '#bench-title', '#boot-title', '#room', '#wake-button', '#main-screen', '#pause-screen', '#saves-screen', '#main-screen h1', '#main-play', '#opening-canvas']) nodes.set(selector, new Element());
   nodes.get('#saves-screen').hidden = true;
   nodes.get('#boot-play').hidden = true;
   nodes.get('#boot-play').disabled = true;
@@ -74,6 +74,7 @@ function environment({ autoFonts = true, openingFailure = null, randomValue = .5
     QBitsGame: {
       prepare: callback => { events.push('game.prepare'); sceneProgress = callback; return gameReady.promise; },
       play: () => events.push('game.play'),
+      openBenchmark: () => {events.push('game.benchmark');return true;},
       quickWake: () => {events.push('game.quickWake');return true;},
       menu: () => events.push('game.menu')
     },
@@ -172,7 +173,7 @@ function assertBlocked(e) {
 const dependencies=[
   'radial-menu.js','rotor-power.js','propeller-power.js','campaign-reconfiguration.js',
   'progression.js','campaign-automation.js','campaign-production.js','workshop.js',
-  'furniture-models.js','tablet-model.js','tablet-view.js','lab-room.js','ceiling-feeder.js','diagnostics.js','organizers.js','families.js',
+  'furniture-models.js','tablet-model.js','tablet-view.js','lab-room.js','ceiling-feeder.js','diagnostics.js','play-benchmark.js','touch-navigation.js','organizers.js','families.js',
   'workshop-panel.js','robot-arm-panel.js','conveyor-panel.js','assembler.js','battery-liquid.js',
   'reservoir-model.js','contact-sensors.js','controls.js','subtitles.js','dialogue-timing.js',
   'guide-audio.js','footsteps.js','join-audio.js','selection-hud.js','preferences.js',
@@ -379,4 +380,17 @@ test('º ignores repeat/modifier shortcuts and cannot bypass failed loading',asy
  e.gameReady.resolve();e.musicReady.resolve();await e.advance(20000);assert.equal(e.events.includes('game.quickWake'),false);
  const bad=environment();await bad.scriptResult('cannon.min.js',false);quickKey(bad);await bad.advance(1000);
  assert.equal(bad.events.includes('game.quickWake'),false);assert.equal(bad.nodes.get('#boot-retry').hidden,false);
+});
+
+test('Benchmark appears below Comenzar at 100%, bypasses the cinematic only on its own branch',async()=>{
+ const e=environment(),bench=e.nodes.get('#boot-benchmark');
+ assert.equal(bench.hidden,true);bench.click();assert(!e.events.includes('game.benchmark'));
+ await e.loadScripts();e.gameReady.resolve();e.musicReady.resolve();await e.advance(20000);
+ assert.equal(bench.hidden,false);assert.equal(bench.disabled,false);
+ bench.click();bench.click();e.nodes.get('#boot-play').click();
+ assert.equal(e.events.filter(s=>s==='game.benchmark').length,1);assert(!e.events.includes('opening.play'));
+ assert.equal(e.document.body.dataset.booting,'false');assert.equal(e.nodes.get('#boot-screen').hidden,true);
+ assert(e.nodes.get('#bench-title').focused);
+ const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+ assert(html.indexOf('id="boot-play"')<html.indexOf('id="boot-benchmark"'));
 });
