@@ -2,6 +2,10 @@
 
 Actualizado el 28 de noviembre de 2026 para `dbastias37/Q-bits`.
 
+## Presupuesto de fotograma del banco (30 nov 2026)
+
+La referencia del banco usa 240 fotogramas de calentamiento, 60 medidos y tres repeticiones a cada frecuencia. El perfil separa la preparación de dibujo, Cannon, el solver y el trabajo exterior por paso. Siguiente decisión: verificar la estabilidad antes de elegir una frecuencia predeterminada. [Tablas, herramientas y JSON](mediciones/frame-budget/README.md).
+
 ## Monitores de materia y procesos (28 nov 2026)
 
 F2 muestra el censo de materia por piezas y por cubos, los estados de Cannon, las piezas con contacto, la masa desplegada y el material en familias, desarme, repisas y cables. Los contactos se deduplican por identidad de pieza y por par de cuerpos. Los puntos sobre una caja soldada se asignan en la cuadrícula local del cuerpo. F3 cuenta llamadas reales de simulación, física, renderizado, entrada, sonido y mecanismos, agrupa las repeticiones y conserva un registro local acotado. Mayús + F3 recorre las vistas.
