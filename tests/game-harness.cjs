@@ -109,6 +109,7 @@ module.exports = function createGame(options = {}) {
     getTrajectorySystem,trajectoryPanelSnapshot,trajectoryPanelAction,openTrajectoryPanel,closeTrajectoryPanel,trajectoryWorldClick,finishTrajectoryDraft,cancelTrajectoryDraft,trajectoryPose,trajectoryAnchor,onTrajectoryPartChanged,removeTrajectoryAdaptation,trajectoryObstacle,startTrajectoryFollower,stepTrajectoryFollower,stopTrajectoryFollower,drawTrajectories,getTrajectoryDraft:()=>trajectoryDraft,getTrajectoryPanel:()=>trajectoryPanel,
     ...(typeof groupIntoFamilies==='function'?{families,createFamily,groupIntoFamilies,familyInventoryCount,serializeFamilies,restoreFamilies,splitFamily,mergeFamilies,beginFamilyPlacement,updateFamilyPlacement,confirmFamilyPlacement,cancelFamilyPlacement,getFamilyPlacement:()=>familyPlacement,updateFamilies,clearFamilies,openFamilyMenu,drawFamilies,drawFamilyGlass,drawFamilyPlacement,familyEffects}:{}),
     ...(typeof grabFamily==='function'?{grabFamily,removeFamily,aimFamily}:{}),
+    ...(typeof beginContainerPacking==='function'?{beginContainerPacking}:{}),
     ...(typeof startFamilyGrouping==='function'?{startFamilyGrouping,advanceFamilyGrouping,cancelFamilyGrouping,getFamilyGroupingJob:()=>familyGroupingJob}:{}),
     saveStore,saveSession,saveCurrentGame,continueSavedGame,newSavedGame,showSavedGames,refreshSavedGames,requestNewSavedGame,closeSavedGames,autosaveGame,
     getPhysicsStep:()=>FIXED_STEP,

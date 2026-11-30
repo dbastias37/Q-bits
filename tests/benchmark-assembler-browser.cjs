@@ -116,7 +116,7 @@ async function run() {
     const idleWarmup=Number(options['idle-warmup']||4);
     if(!Number.isInteger(idleWarmup)||idleWarmup<3) throw Error('Invalid idle warm-up');
     const mode=options.mode||'instant';
-    if (!['instant','staged','rest','pile'].includes(mode)) throw Error('Invalid release mode');
+    if (!['instant','staged','rest','pile','families','pieces','mechanism'].includes(mode)) throw Error('Invalid release mode');
     const charged=options.charged==='true',emotions=options.emotions!=='off';
     const data=await page.evaluate(({hz,mode,charged,emotions})=>{
       const t=__testGame;
@@ -160,7 +160,19 @@ async function run() {
     const count=Number(options.frames||24);
     if (!Number.isInteger(count) || count<3 || !(hz===60||hz===120||hz===240) || data.physicsHz!==hz) throw Error('Invalid measurement configuration');
     const stages={};
-    if(mode==='rest'||mode==='pile'){
+    if(['families','pieces','mechanism'].includes(mode)){
+      await phase('warmup',4);
+      const before=await page.evaluate(()=>__testGame.scenePartCount());
+      const admitted=await page.evaluate(mode=>{
+        const t=__testGame,seeds=t.assemblerStations().map(s=>t.rotorPart(s.C.baseId).g);
+        return t.startFamilyGrouping(seeds,{disassemble:mode!=='mechanism',byType:mode==='families',container:mode==='families'?undefined:mode});
+      },mode);
+      if(!admitted)throw Error('Transfer was refused');
+      stages.transfer=await phase('transfer',count);
+      const stored=await page.evaluate(()=>__testGame.familyInventoryCount());
+      if(before!==2000||stored!==1524)throw Error('Incomplete inventory transfer');
+      stages.transfer.stored=stored;
+    }else if(mode==='rest'||mode==='pile'){
       const settleSeconds=Number(options.settle||(mode==='pile'?14:0));
       if(!Number.isInteger(settleSeconds)||settleSeconds<0)throw Error('Invalid settling duration');
       if(mode==='pile'){

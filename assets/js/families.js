@@ -44,10 +44,10 @@
   }
   return size;
  }
- function jsonSafe(value,maximum=MAX_JSON_BYTES,familyRecord=false){
+ function jsonSafe(value,maximum=MAX_JSON_BYTES,familyRecord=false,initialDepth=0){
   let bytes=0,nodes=0;const ancestors=new Set();
   const visit=(entry,depth)=>{
-   if(depth>MAX_JSON_DEPTH||++nodes>250000)return false;
+   if(depth>MAX_JSON_DEPTH||++nodes>250000*Math.ceil(maximum/MAX_JSON_BYTES))return false;
    if(entry===null){bytes+=4;return bytes<=maximum;}
    if(typeof entry==='string'){if(entry.length>MAX_STRING_LENGTH)return false;bytes+=stringBytes(entry);return bytes<=maximum;}
    if(typeof entry==='number'){if(!Number.isFinite(entry))return false;bytes+=String(entry).length;return bytes<=maximum;}
@@ -65,11 +65,11 @@
     if(!descriptor?.enumerable||!own(descriptor,'value')||array&&(!/^\d+$/.test(key)||String(Number(key))!==key||Number(key)>=entry.length)){ancestors.delete(entry);return false;}
     if(!array){bytes+=stringBytes(key)+1;if(bytes>maximum){ancestors.delete(entry);return false;}}
     const before=bytes;
-    if(!visit(descriptor.value,depth+1)||familyRecord&&depth===0&&key==='items'&&bytes-before>MAX_JSON_BYTES-2048){ancestors.delete(entry);return false;}
+    if(!visit(descriptor.value,depth+1)||familyRecord&&depth===0&&key==='items'&&bytes-before>maximum-2048){ancestors.delete(entry);return false;}
    }
    ancestors.delete(entry);return true;
   };
-  try{return visit(value,0);}catch{return false;}
+  try{return visit(value,initialDepth);}catch{return false;}
  }
  function signatureValid(value){return typeof value==='string'&&value.length>0&&value.split(',').length<=MAX_INPUT_PARTS&&value.split(',').every(part=>{const ids=part.split('-');return ids.length===2&&ids.every(id=>/^\d+$/.test(id)&&positiveId(Number(id)))&&ids[0]!==ids[1];});}
  function familySignaturePairs(value){
@@ -119,14 +119,14 @@
   }
   return true;
  }
- function itemValid(item){
-  if(!plainObject(item)||item.version!==VERSION||!Array.isArray(item.groups)||!item.groups.length||item.groups.length>CAPACITY||!Array.isArray(item.joints)||item.joints.length!==item.groups.length-1)return false;
+ function itemValid(item,limit=CAPACITY){
+  if(!plainObject(item)||item.version!==VERSION||!Array.isArray(item.groups)||!item.groups.length||item.groups.length>limit||!Array.isArray(item.joints)||item.joints.length!==item.groups.length-1)return false;
   const parts=new Map(),owners=new Map();
   for(let index=0;index<item.groups.length;index++){
-   const group=item.groups[index];if(!plainObject(group)||!quaternion(group.q)||!Array.isArray(group.parts)||!group.parts.length||group.parts.length>CAPACITY)return false;
+   const group=item.groups[index];if(!plainObject(group)||!quaternion(group.q)||!Array.isArray(group.parts)||!group.parts.length||group.parts.length>limit)return false;
    for(const part of group.parts){if(!plainObject(part)||!positiveId(part.id)||parts.has(part.id)||!SHAPES.includes(part.shape)||!Number.isFinite(part.weight)||part.weight<=0||part.weight>1000||!vector(part.p,3)||!quaternion(part.q)||!plainObject(part.mood)||typeof part.mood.name!=='string'||!Number.isFinite(part.mood.energy)||part.mood.energy<0||part.mood.energy>1)return false;parts.set(part.id,part);owners.set(part.id,index);}
   }
-  if(parts.size>CAPACITY)return false;
+  if(parts.size>limit)return false;
   const links=item.groups.map(()=>[]),used=new Set();
   for(const joint of item.joints){if(!plainObject(joint)||!pairValid(joint)||!rotorOptionsValid(joint)||!parts.has(joint.aId)||!parts.has(joint.bId)||used.has(joint.aId)||used.has(joint.bId)||owners.get(joint.aId)===owners.get(joint.bId))return false;used.add(joint.aId);used.add(joint.bId);links[owners.get(joint.aId)].push(owners.get(joint.bId));links[owners.get(joint.bId)].push(owners.get(joint.aId));}
   const seen=new Set([0]),queue=[0];for(const at of queue)for(const next of links[at])if(!seen.has(next)){seen.add(next);queue.push(next);}if(seen.size!==item.groups.length)return false;
@@ -134,10 +134,59 @@
   if(!organizers?.validItem)return !item.joints.length&&item.robotArms===undefined&&item.conveyors===undefined&&referencesValid(item,parts)&&[...parts.values()].every(part=>!part.mood.externalBattery&&!part.mood.gripper);
   try{return organizers.validItem(item)&&referencesValid(item,parts);}catch{return false;}
  }
+ // The serializer constructs the pose and module records. Most pieces have
+ // scalar mood fields plus a three-component blend. Bound their UTF-8 size
+ // while checking them, avoiding an extra serialized copy per loose piece.
+ const finiteScalar=Number.isFinite;
+ function simplePartBytes(p){
+  const m=p.mood;
+  if(!Number.isSafeInteger(p.id)||p.id<1||typeof p.weight!=='number'||!(p.weight>0&&p.weight<=1000)||typeof m.name!=='string'||
+   !(m.energy>=0&&m.energy<=1)||typeof m.energy!=='number'||!Array.isArray(m.blend)||m.blend.length!==3||
+   !m.blend.every(n=>typeof n==='number'&&n>=0&&n<=1))return -1;
+  if(!p.p.every(n=>Number.isFinite(n)&&Math.abs(n)<=1000)||!(Math.abs(Math.hypot(...p.q)-1)<=.001))return -1;
+  // Enough for ids, transforms, geometry keys, blend and the enclosing item.
+  let bytes=1024;
+  for(const key in m){
+   if(key==='blend')continue;
+   if(key==='__proto__'||key==='constructor'||key==='prototype')return -1;
+   bytes+=6*key.length+32;
+   const value=m[key];
+   if(typeof value==='string'){if(value.length>MAX_STRING_LENGTH)return -1;bytes+=6*value.length;}
+   else if(typeof value==='number'){if(!finiteScalar(value))return -1;}
+   else if(typeof value!=='boolean'&&value!==null)return null;
+  }
+  return bytes;
+ }
+ // Locally generated items own their groups and IDs. Untrusted records continue
+ // through validFamily, which checks every property before reading the value.
+ function* generatedItemBytes(item,capacity){
+  const single=item.groups.length===1&&item.groups[0].parts.length===1&&!item.joints.length&&!item.contacts&&!item.sets;
+  let bytes=0,count=0;
+  for(const group of item.groups)for(const p of group.parts){
+   const size=simplePartBytes(p);
+   if(size===-1)return -1;
+   if(size===null){
+    if(!jsonSafe(p,MAX_JSON_BYTES,false,6))return -1;
+    bytes+=3*(JSON.stringify(p).length+1);
+   }else{
+    bytes+=size;
+    if(single)return bytes;
+   }
+   if(++count%64===0)yield;
+  }
+  // Validate connections and equipment together, including cross-group IDs.
+  // Check the nested controller data once independently of the part payloads.
+  if(!itemValid(item,capacity))return -1;
+  const metadata={...item,groups:item.groups.map(g=>({q:g.q}))};
+  // Rotor and servo fields, sets and contacts are assembled by the native
+  // serializers and checked by itemValid. Controllers may embed custom plans.
+  if((item.conveyors||item.robotArms)&&!jsonSafe(metadata,MAX_JSON_BYTES,false,2))return -1;
+  return bytes+3*(JSON.stringify(metadata).length+1);
+ }
  function assertItems(items,{capacity=CAPACITY,usedIds,maximumBytes=MAX_JSON_BYTES}={},jsonAlreadyChecked=false){
   if(!Number.isInteger(capacity)||capacity<0||capacity>MAX_INPUT_PARTS||!Array.isArray(items)||items.length>MAX_INPUT_PARTS||usedIds!==undefined&&(!usedIds||typeof usedIds.has!=='function')||!jsonAlreadyChecked&&!jsonSafe(items,maximumBytes))throw error('La familia contiene datos inválidos.');
   const ids=new Set();let total=0;
-  for(const item of items){if(!itemValid(item))throw error('La familia contiene una pieza o mecanismo inválido.');
+  for(const item of items){if(!itemValid(item,capacity))throw error('La familia contiene una pieza o mecanismo inválido.');
    for(const group of item.groups)for(const part of group.parts){if(ids.has(part.id)||usedIds?.has(part.id))throw error('Una pieza está repetida o pertenece a otro inventario.','DUPLICATE_FAMILY_ID');ids.add(part.id);if(++total>capacity)throw error('La familia supera su capacidad de '+capacity+' piezas.','FAMILY_CAPACITY');}
   }
   return {count:total,ids};
@@ -145,12 +194,17 @@
  function validateItems(items,options={}){try{assertItems(items,options);return true;}catch{return false;}}
  function validFamily(record,options={}){
   try{
-   if(!jsonSafe(record,MAX_JSON_BYTES,true)||!plainObject(record)||record.version!==VERSION||!positiveId(record.id)||typeof record.name!=='string'||sanitizeName(record.name)!==record.name||typeof record.color!=='string'||sanitizeColor(record.color)!==record.color||!vector(record.p,3)||!quaternion(record.q)||!vector(record.v,3)||!vector(record.w,3)||!Array.isArray(record.items)||!record.items.length)return false;
+   const container=Object.getOwnPropertyDescriptor(record||{},'container')?.value;
+   if(container!==undefined&&!['pieces','mechanism'].includes(container))return false;
+   const capacity=container?MAX_INPUT_PARTS:CAPACITY;
+   const bytes=container?MAX_JSON_BYTES*Math.ceil(MAX_INPUT_PARTS/CAPACITY):MAX_JSON_BYTES;
+   if(!jsonSafe(record,bytes,true)||!plainObject(record)||record.version!==VERSION||!positiveId(record.id)||typeof record.name!=='string'||sanitizeName(record.name)!==record.name||typeof record.color!=='string'||sanitizeColor(record.color)!==record.color||!vector(record.p,3)||!quaternion(record.q)||!vector(record.v,3)||!vector(record.w,3)||!Array.isArray(record.items)||!record.items.length)return false;
    // The full record traversal has already checked this inventory with its
    // enclosing depth and 2 KiB reserved for changing names and body poses.
    // This private argument cannot be supplied via
    // public validation options; semantic and global-ID checks still run once.
-   assertItems(record.items,{capacity:CAPACITY,usedIds:options.usedIds},true);return true;
+   if(container==='mechanism'&&record.items.length!==1)return false;
+   assertItems(record.items,{capacity,usedIds:options.usedIds},true);return true;
   }catch{return false;}
  }
  function cloneItems(items){assertItems(items,{capacity:MAX_INPUT_PARTS,maximumBytes:MAX_JSON_BYTES*Math.ceil(MAX_INPUT_PARTS/CAPACITY)});return JSON.parse(JSON.stringify(items));}
@@ -174,6 +228,6 @@
  function merge(leftItems,rightItems,capacity=CAPACITY){
   checkLimit(capacity);assertItems(leftItems,{capacity});assertItems(rightItems,{capacity});const combined=leftItems.concat(rightItems);assertItems(combined,{capacity});return JSON.parse(JSON.stringify(combined));
  }
- const api={VERSION,CAPACITY,SPLIT_SIZE,MAX_NAME_LENGTH,MAX_JSON_BYTES,MAX_JSON_DEPTH,sanitizeName,sanitizeColor,count,weight,stats,cloneItems,validateItems,validFamily,partition,split,merge};
+ const api={VERSION,CAPACITY,SPLIT_SIZE,MAX_NAME_LENGTH,MAX_JSON_BYTES,MAX_JSON_DEPTH,sanitizeName,sanitizeColor,count,weight,stats,cloneItems,validateItems,validFamily,generatedItemBytes,partition,split,merge};
  root.QBitsFamilies=api;if(typeof module==='object'&&module.exports)module.exports=api;
 })(typeof window==='object'?window:globalThis);

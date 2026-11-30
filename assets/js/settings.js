@@ -98,7 +98,7 @@
    field(tx.draft,'tabletX','Posición horizontal','range',[0,100,1,' %']);
    field(tx.draft,'tabletY','Posición vertical','range',[0,100,1,' %']);
    note('También puedes mover la tableta arrastrando el nombre Q-bits de su cabecera.');
-   field(tx.draft,'disassemblyMode','Desarme de conjuntos','select',[[['instant','Inmediato · actual'],['staged','Por etapas · banco de pruebas']]]);
+   field(tx.draft,'disassemblyMode','Desarme de conjuntos','select',[[['instant','Inmediato · actual'],['staged','Por etapas · banco de pruebas'],['families','En familias por tipo'],['pieces','En un contenedor mixto'],['floor','Colocar por tipo con guía'],['mechanism','Guardar mecanismo completo']]]);
    note('En el banco de pruebas, Shift + agitar o Desarmar todo: inmediato conserva el gesto actual; por etapas detiene el mecanismo y coloca sus piezas en espacios libres del suelo, de arriba hacia abajo. Si falta espacio, espera. Las piezas pendientes se conservan al salir del banco. La campaña y los puzles mantienen el desarme inmediato.');
    field(tx.draft,'invertObjectDistance','Invertir rueda al acercar y alejar objetos','check');
    note('Por defecto: rueda hacia abajo acerca; rueda hacia arriba aleja.');

@@ -46,6 +46,12 @@ async function camera(page){
   await page.waitForFunction(()=>/lista|interrumpida/.test(document.getElementById('bench-status').textContent));
   assert.match(await status.innerText(),/lista/);assert.match(await page.locator('#bench-summary').innerText(),/3 acopl.*2 en vuelo.*2 cintas activas/);
   await page.tap('#bench-options');await page.fill('#bench-release','1');await page.tap('#bench-break');assert.match(await status.innerText(),/1 acoplador desarmado/);
+  for(const mode of ['pieces','mechanism']){
+   await page.selectOption('#bench-mode',mode);await page.tap('#bench-break');
+   await page.waitForFunction(()=>document.getElementById('bench-status').textContent.includes('transferido'));
+   assert.match(await status.innerText(),/^1 acoplador/);
+  }
+  await page.selectOption('#bench-mode','loose');
   await page.tap('#bench-clear');await page.waitForFunction(()=>document.getElementById('bench-summary').textContent.startsWith('0 /'));
   await page.fill('#bench-cubes','4');await page.tap('#bench-drop');
   await page.waitForFunction(()=>document.getElementById('bench-summary').textContent.startsWith('4 /'));

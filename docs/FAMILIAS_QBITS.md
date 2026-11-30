@@ -4,6 +4,20 @@ Una **familia** reúne piezas existentes dentro de un contenedor que puedes nomb
 
 Cada familia admite **hasta 100 piezas base**. El número flotante **×N** cuenta las piezas que contiene, incluidas las de los módulos: un rotor de dos enganches cuenta como dos, y una batería fabricada con tres cubos cuenta como tres. El número no representa el peso ni convierte los triangulares en cubos completos. Si hay más material, se crean varias familias.
 
+## Elegir qué recuperar
+
+En el menú secundario de una construcción puedes elegir estos destinos. **Separar esta pieza** sigue disponible en **Desarmar piezas…**. En **Configuración → Juego → Desarme de conjuntos** puedes elegir también el destino de una sacudida en el aire.
+
+| Opción | Qué queda en la sala | Cómo se coloca |
+| --- | --- | --- |
+| Desarmar y agrupar por tipo | Una o varias familias homogéneas, hasta 100 piezas base cada una | Se depositan cerca del montaje. Puedes moverlas o retirar sus piezas después. |
+| Desarmar por tipo y colocar en el suelo | Una reserva por tipo y por lote | Apunta al suelo. La guía muestra las piezas del lote. Confirma con clic o E y escoge dónde va el siguiente. Esc conserva los lotes pendientes en sus familias. |
+| Desarmar en un contenedor mixto | Un cuerpo con todos los componentes de la selección, hasta el cupo de la sala | Elige el lugar con la guía azul. Desde el menú del contenedor puedes retirar un tipo o un lote mixto de hasta 100 piezas base. |
+| Guardar mecanismo completo | Un contenedor azul por montaje conectado. Cada uno guarda todos sus cuerpos, uniones y controladores. | Elige dónde guardar el contenedor. Luego usa **Desplegar mecanismo completo**, gira con la rueda y confirma la posición. |
+| Desarmar en piezas sueltas | Cuerpos físicos independientes | Conserva la caída inmediata y la colocación por etapas del banco. |
+
+La guía roja indica que el destino está ocupado o fuera de la sala. Puedes cancelar antes de confirmar. El agarre manual sigue teniendo un límite de peso. La colocación mediante el plano del contenedor permite trasladar un acoplador completo aunque supere esa capacidad. Detén las cintas, aterriza los drones y libera las cargas antes de guardarlos. Al desplegar se recuperan los ajustes y el jugador puede volver a iniciar los motores. Los cables conservan sus extremos por identidad y su longitud sigue limitando el alcance al trasladar el montaje.
+
 ## Agrupar lo que ya está en el suelo
 
 1. Selecciona las piezas o conjuntos que quieres guardar; puedes arrastrar con clic izquierdo desde un espacio vacío para reunir varios.
