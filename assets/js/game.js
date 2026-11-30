@@ -844,6 +844,18 @@ const families=[],familyEffects=[],familyStoredParts=new Map();
 const FAMILY_HALF=.075,FAMILY_EFFECT_LIMIT=16;
 let familySerial=0,familyPlacement=null,familyActive=null,familyUi=null,familyShake=null,familyGroupingJob=null,familyLabelCursor=0;
 const groups=[],cargos=[],rotors=[];let rotorSerial=0;
+// SLEEPY bodies still integrate. Cannon 0.6.2 emits sleep on its timer,
+ // but a direct Body.sleep() clears velocity without dispatching that event.
+const awakeGroups=new Set(),mechanicalWakes=new Set(),floorSettleGroups=new Set();
+let idleMoodBatch=null;
+function groupWoke(){
+ const g=this.qubitGroup;
+ if(!g.virtualConveyor)awakeGroups.add(g);
+ mechanicalWakes.add(g);
+ if(idleMoodBatch)flushIdleMoods();
+}
+function groupSlept(){awakeGroups.delete(this.qubitGroup);}
+function sleepGroupBody(){CANNON.Body.prototype.sleep.call(this);groupSlept.call(this);}
 const flightStates=new Map();
 // Only ownership and connections survive a substep. Positions, contacts and
 // electrical supply remain live. Topology edits invalidate before AND after
@@ -851,6 +863,7 @@ const flightStates=new Map();
 let mechanicalStepCache=null,mechanicalTopology=null,sensorContactsCache=null;
 const emptySensorContacts=Object.freeze([]);
 function invalidateMechanicalIndex(){
+ if(idleMoodBatch)flushIdleMoods();
  mechanicalTopology=null;sensorContactsCache=null;
  if(mechanicalStepCache){mechanicalStepCache.parts=null;mechanicalStepCache.components.clear();mechanicalStepCache.groupWeights=null;}
  invalidatePowerSupplyCache();
@@ -1532,12 +1545,15 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null)
  const local=parts.map(p=>{const shape=unitShape(p),mood=newMood(p.id,p.mood);if(!p.mood&&shape!=='cube')mood.name=(shape==='coupler'?'Enganche ':'T-bit ')+p.id;return {id:p.id,weight:p.weight,shape,offset:inv.vmult(sub(p.p,center)),q:inv.mult(p.q),mood};});
  const partShapes=addRigidCollisionShapes(body,local,retiredShapes),materialShapeCount=body.shapes.length;
  body.updateMassProperties();world.addBody(body);
- const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null};body.qubitGroup=g;body.addEventListener('wakeup',()=>{g.wakeMechanicalComponent=true;});g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
+ const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
 function removeGroup(g){
  if(traceCall)traceCall('removeGroup');
- feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);invalidateMechanicalIndex();if(selected?.g===g)selected=null;multiSelection=multiSelection.filter(item=>item!==g);}
+ feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g);invalidateMechanicalIndex();resetBatteryLiquids(g.body);invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
+ g.body.removeEventListener('wakeup',groupWoke);g.body.removeEventListener('sleep',groupSlept);delete g.body.sleep;
+ awakeGroups.delete(g);mechanicalWakes.delete(g);floorSettleGroups.delete(g);
+ const i=groups.indexOf(g);if(i>=0)groups.splice(i,1);invalidateMechanicalIndex();if(selected?.g===g)selected=null;multiSelection=multiSelection.filter(item=>item!==g);}
 function corners(pose){if(isTBit(pose))return unitProfile(pose).vertices.map(v=>add(pose.p,pose.q.vmult(v)));const out=[],half=pose.half||V(HALF,HALF,HALF);for(const x of [-half.x,half.x])for(const y of [-half.y,half.y])for(const z of [-half.z,half.z])out.push(add(pose.p,pose.q.vmult(V(x,y,z))));return out;}
 // Rigid geometry is immutable between makeGroup/removeGroup. A translation
 // never changes its rotated extents. Keep a bounded set of exact orientations
@@ -2527,7 +2543,9 @@ function startFlight(flight){
 function updateFlights(dt){
  if(traceCall)traceCall('updateFlights');
  if(!Number.isFinite(dt)||dt<=0)return;
- const seen=new Set();for(const g of groups){if(seen.has(g)||!propellerLayout(g).length)continue;const f=flightForGroup(g);if(!f)continue;f.component.forEach(member=>seen.add(member));
+ const topology=mechanicalTopologyIndex();
+ const roots=topology.propellerRoots??=groups.filter(g=>propellerLayout(g).length);
+ const seen=new Set();for(const g of roots){if(seen.has(g))continue;const f=flightForGroup(g);if(!f)continue;f.component.forEach(member=>seen.add(member));
   if(!f.enabled)continue;
   for(const member of f.component)for(const part of member.parts)robotWorkingParts.add(part);
   f.spool=Math.min(1,f.spool+dt*2);const s=flightSnapshot(f,dt);f.power=s;
@@ -4094,7 +4112,7 @@ function virtualizeConveyor(conveyor){
   Object.assign(record,{conveyor,baseId:conveyor.baseId,baseGroup:base,basePart:baseHit.part,p:inverse.vmult(sub(g.body.position,baseHit.p)),q:inverse.mult(g.body.quaternion),mass:g.body.mass,inertia:g.body.inertia.clone(),proxy:{shape,offset,q,half}});proxies.push(record.proxy);
  }
  const mass=records.reduce((n,r)=>n+r.mass,0);conveyor.virtual={baseGroup:base,body,records,proxies,mass};
- for(const record of records){const {g,rotor}=record;if(rotor.constraint)world.removeConstraint(rotor.constraint);rotor.constraint=null;rotor.virtualConveyor=conveyor;rotor.visualPhase=0;g.virtualConveyor=record;world.removeBody(g.body);g.body.mass=0;g.body.invMass=0;
+ for(const record of records){const {g,rotor}=record;if(rotor.constraint)world.removeConstraint(rotor.constraint);rotor.constraint=null;rotor.virtualConveyor=conveyor;rotor.visualPhase=0;g.virtualConveyor=record;awakeGroups.delete(g);world.removeBody(g.body);g.body.mass=0;g.body.invMass=0;
   const proxy=record.proxy;conveyorAppendShape(body,proxy.shape,proxy.offset,proxy.q);
  }
  body.mass+=mass;conveyorUpdateBodyProperties(body);conveyor.surfaces=conveyor.surfaces.slice();conveyor.worldGeometry=null;base.physicalBoundsCache=null;base.gripRadiusCache=null;
@@ -4108,7 +4126,9 @@ function materializeConveyor(conveyor){
  conveyor.virtual=null;const body=compact.body;
  for(const proxy of compact.proxies){const index=body.shapes.indexOf(proxy.shape);if(index>=0){body.shapes.splice(index,1);body.shapeOffsets.splice(index,1);body.shapeOrientations.splice(index,1);}proxy.shape.body=null;}
  body.mass=Math.max(0,body.mass-compact.mass);conveyorUpdateBodyProperties(body);
- for(const record of compact.records){const {g,rotor}=record;delete g.virtualConveyor;delete rotor.virtualConveyor;g.body.mass=record.mass;g.body.updateMassProperties();g.body.aabbNeedsUpdate=true;rotor.frameCache=null;rotor.restPose=null;if(groups.includes(g)&&!world.bodies.includes(g.body))world.addBody(g.body);}
+ for(const record of compact.records){const {g,rotor}=record;delete g.virtualConveyor;delete rotor.virtualConveyor;g.body.mass=record.mass;g.body.updateMassProperties();g.body.aabbNeedsUpdate=true;rotor.frameCache=null;rotor.restPose=null;if(groups.includes(g)&&!world.bodies.includes(g.body)){
+  world.addBody(g.body);if(g.body.sleepState!==CANNON.Body.SLEEPING)awakeGroups.add(g);
+ }}
  conveyor.surfaces=conveyor.surfaces.slice();conveyor.worldGeometry=null;compact.baseGroup.physicalBoundsCache=null;compact.baseGroup.gripRadiusCache=null;return true;
 }
 function materializeConveyorsForGroup(g){for(const conveyor of conveyors)if(conveyor.virtual&&(conveyor.virtual.baseGroup===g||conveyor.virtual.records.some(r=>r.g===g)))materializeConveyor(conveyor);}
@@ -5820,9 +5840,9 @@ world.solver.solve=function(dt,physicsWorld){
  invalidateConveyorContacts();
  // Propagate actual wake events (impact, grabbing, motor start) through the
  // mechanism. Ordinary SLEEPY solver jitter must not repeatedly wake its base.
- for(const g of groups)if(g.wakeMechanicalComponent){const component=rotorConnectedGroups([g]);
+ for(const g of mechanicalWakes){mechanicalWakes.delete(g);const component=rotorConnectedGroups([g]);
   for(const member of component)if(member.body.type===CANNON.Body.DYNAMIC&&member.body.sleepState===CANNON.Body.SLEEPING)member.body.wakeUp();
-  for(const member of component)member.wakeMechanicalComponent=false;
+  for(const member of component)mechanicalWakes.delete(member);
  }
  prepareMechanicalRest(dt,physicsWorld);
  const driven=new Set();for(const rotor of rotors)if(rotor.enabled&&rotor.mount==='wheel')for(const g of rotorConnectedGroups(rotorGroups(rotor)))driven.add(g.body);
@@ -5833,7 +5853,7 @@ world.solver.solve=function(dt,physicsWorld){
   if(story.scene==='lab'&&Math.abs(contact.ni.y)>.97&&Math.abs(contact.getImpactVelocityAlongNormal())<.35)contact.restitution=0;
  }
  const articulated=new Set();for(const rotor of rotors){const pair=rotorGroups(rotor);if(pair.some(g=>!articulated.has(g.body)))for(const g of rotorConnectedGroups(pair))articulated.add(g.body);}
- for(const g of groups)if(!(held?.items||[]).some(item=>item.g===g))g.body.angularDamping=articulated.has(g.body)||g.route||g.haulJob||g.blueprintJob||g.parts.some(p=>p.mood.flight?.enabled)?settings.damping:groupAngularDamping(g.parts.length);
+ for(const g of awakeGroups)if(!(held?.items||[]).some(item=>item.g===g))g.body.angularDamping=articulated.has(g.body)||g.route||g.haulJob||g.blueprintJob||g.parts.some(p=>p.mood.flight?.enabled)?settings.damping:groupAngularDamping(g.parts.length);
  if(story.scene==='lab')settleSupportedGroups(dt,physicsWorld.contacts,driven,articulated);
  const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
  conveyorImpactConstraints(dt,physicsWorld,this);
@@ -7131,8 +7151,8 @@ function rechargeExternalBatteries(dt){
 // Falling, pushing, tipping, powered transport and zero-friction play remain dynamic.
 function settleSupportedGroups(dt,contacts,driven,articulated){
   if(traceCall)traceCall('settleSupportedGroups');
- for(const g of groups)if(g.floorSettleUntil!==undefined&&(world.defaultContactMaterial.friction<=0||simTime>g.floorSettleUntil||g.body.sleepState===CANNON.Body.SLEEPING||driven.has(g.body))){
-  g.body.sleepSpeedLimit=.025;delete g.floorSettleUntil;
+ for(const g of floorSettleGroups)if((world.defaultContactMaterial.friction<=0||simTime>g.floorSettleUntil||g.body.sleepState===CANNON.Body.SLEEPING||driven.has(g.body))){
+  g.body.sleepSpeedLimit=.025;delete g.floorSettleUntil;floorSettleGroups.delete(g);
  }
  if(world.defaultContactMaterial.friction<=0)return;
  const supports=new Map(),passive=new Map(),fixedDrives=new Set();
@@ -7164,7 +7184,7 @@ function settleSupportedGroups(dt,contacts,driven,articulated){
   // Small angular oscillations of broad feet can restart Cannon's sleep timer
   // every other step at 60 Hz. Let its normal delayed sleep settle the chassis.
   if(p.floorOnly&&body.qubitGroup.parts.length>1&&body.velocity.norm2()<.0004){
-   body.sleepSpeedLimit=.065;body.qubitGroup.floorSettleUntil=simTime+.1;
+   body.sleepSpeedLimit=.065;body.qubitGroup.floorSettleUntil=simTime+.1;floorSettleGroups.add(body.qubitGroup);
   }
   body.velocity.x*=decay;body.velocity.z*=decay;body.angularVelocity.scale(decay,body.angularVelocity);
  }
@@ -7178,7 +7198,7 @@ function stepPhysics(dt){
  if(trajectorySystem){if(traceCall)traceCall('trajectorySystem.update');trajectorySystem.update(dt);}
  updatePowerNetwork(dt);updateConveyors(dt);updateRobotGrips(dt);updateRobotArms(dt);tutorialFloat(dt);updateGrab(dt);updateRoutes(dt);updateHauling(dt);
  // Bound substep travel to avoid tunnelling through a 9 cm piece.
- for(const g of groups){if(g.virtualConveyor)continue;const b=g.body,speed=b.velocity.norm();if(speed>6)b.velocity.scale(6/speed,b.velocity);const spin=b.angularVelocity.norm();if(spin>30){
+ for(const g of awakeGroups){const b=g.body,speed=b.velocity.norm();if(speed>6)b.velocity.scale(6/speed,b.velocity);const spin=b.angularVelocity.norm();if(spin>30){
   const limit=rotorForGroup(g)?QBitsRotorPower.LIMITS.rpm[1]*Math.PI/30:30;
   if(spin>limit)b.angularVelocity.scale(limit/spin,b.angularVelocity);
  }}
@@ -7221,6 +7241,7 @@ function simulationSuspended(){
 function stepLogic(dt){
  if(!Number.isFinite(dt)||dt<=0||simulationSuspended())return;
  if(traceCall)traceCall('stepLogic');
+ if(idleMoodBatch)flushIdleMoods();
  tickStats.logic++;
  if(ceilingFeeders.length||feederDrops.size)tickCeilingFeeders(dt);
  tickReconfiguration(dt);
@@ -7246,6 +7267,8 @@ function advanceSimulation(dt){
  tickStats.droppedSeconds+=dt-accepted;
  accumulator+=accepted;
  let simulatedDt=0,steps=0;
+ if(accumulator+TICK_EPS>=FIXED_STEP)beginIdleMoodBatch(accumulator);
+ try{
  while(accumulator+TICK_EPS>=FIXED_STEP&&steps<MAX_PHYSICS_STEPS){
   const step=FIXED_STEP;
   // Consume first: a domain callback may reset clocks or change the scene.
@@ -7259,6 +7282,7 @@ function advanceSimulation(dt){
   tickStats.droppedSeconds+=dropped;
  }
  return simulatedDt;
+ }finally{if(idleMoodBatch)flushIdleMoods();}
 }
 function updatePanel(){
  if(selected&&!groups.includes(selected.g))selected=null;
@@ -10252,11 +10276,50 @@ function onPuzzleButton(g){
  if(!puzzle.active||g.route||g.haulJob)return false;
  const b=bounds(g);return puzzle.buttons.some(p=>b.min.y<(p.surface||0)+.02&&b.min.x>=p.p.x-p.half-.006&&b.max.x<=p.p.x+p.half+.006&&b.min.z>=p.p.z-p.half-.006&&b.max.z<=p.p.z+p.half+.006);
 }
+// Unattached sleeping cubes recover charge and advance their idle clocks,
+// even in a lab with independent spinning wheels or moving cubes.
+ // Coalesce their visits only inside a single synchronous advanceSimulation.
+ // Apply the original additions individually (including rounding) before a
+ // logic tick, a wake, or return to the renderer/caller. Near a transition or
+ // with other equipment the general path keeps its original evaluation order.
+function beginIdleMoodBatch(seconds){
+ if(awakeGroups.size===groups.length||!groups.length||story.scene!=='lab'||puzzle.active||story.firstCycle||story.encounter||story.passage||
+    activePressureButtons().length||rotors.some(r=>r.servo||r.mount!=='wheel')||held||cargos.length||families.length||coolers.length||blueprints.length||
+    robotArms.length||robotGrips.size||conveyors.length||ceilingFeeders.length||feederDrops.size||disassemblyJobs.length||
+    navigationJobs.size||powerCables.length||powerReservoirs.length||cutterRuns.size||cutterPassParts.size||
+    world._listeners?.preStep?.length||world._listeners?.postStep?.length)return;
+ const bound=seconds+FIXED_STEP+.000001,idle=[],other=[];
+ for(const g of groups){
+  if(g.route||g.pendingMoodOrder||g.haulJob||g.blueprintJob||g.robotHeld||g.robotGrip||g.cooler||g.storySocket||g.body.preStep||g.body.postStep)return;
+  if(awakeGroups.has(g)||g.parts.length!==1||g.moodHadTask||rotors.length&&rotorForGroup(g)){other.push(g);continue;}
+  const p=g.parts[0],m=p.mood;
+  if(p.shape!=='cube'||m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory||
+     m.state!=='neutral'||m.energy<.025||m.calm||m.agitation||m.blocked||m.blend[0]!==1||m.blend[1]||m.blend[2]||
+     m.fullTime+bound>=6||m.idle+bound>=moodSettings.idleSeconds*(.85+.3*m.personality)){other.push(g);continue;}
+  idle.push(g);
+ }
+ if(idle.length)idleMoodBatch={idle,other,steps:[],capacity:gameBatteryCapacity(idle[0].parts[0])};
+}
+function flushIdleMoods(){
+ const batch=idleMoodBatch;idleMoodBatch=null;
+ if(!batch?.steps.length)return;
+ for(const g of batch.idle){
+  const m=g.parts[0].mood;
+  for(const dt of batch.steps){
+   m.energy=clamp(m.energy+dt*moodSettings.recovery*(.9+.2*m.personality)*20/batch.capacity,0,1);
+   m.idle+=dt;m.fullTime=m.energy>.995?m.fullTime+dt:0;
+  }
+  if(g.moodLastPosition)g.moodLastPosition.copy(g.body.position);else g.moodLastPosition=g.body.position.clone();
+  g.moodCarried=false;g.moodDuty=false;g.moodHadTask=false;
+ }
+}
 function updateMoods(dt){
  if(traceCall)traceCall('updateMoods');
  if(moodTeachingPaused())return;
+ const batch=idleMoodBatch;
+ if(batch){batch.steps.push(dt);if(!batch.other.length)return;}
  let retried=false;const externalInternals=externallyPoweredInternalIds();
- for(const g of groups){
+ for(const g of batch?.other||groups){
   const previous=g.moodLastPosition||g.body.position;const travel=Math.min(Math.hypot(g.body.position.x-previous.x,g.body.position.z-previous.z),6*dt);g.moodLastPosition=g.body.position.clone();
   const carried=!!held&&(held.items||[held]).some(i=>i.g===g),job=g.haulJob,slot=job?.slots.find(s=>s.g===g),task=!!(g.route||job||g.pendingMoodOrder||g.blueprintJob||g.robotHeld||g.robotGrip||g.parts.some(p=>robotWorkingParts.has(p))),duty=onPuzzleButton(g)||onCampaignPad(g)||!!g.storySocket||!!g.cooler;
   const waiting=!!job&&(job.phase==='planning'||slot?.ready&&['reuniendo','descansando'].includes(job.phase)),resting=!groupWilling(g),moving=travel>dt*.006;
@@ -10420,6 +10483,7 @@ function createCooler(p){
 function removeCooler(c){for(const b of c.bodies)world.removeBody(b);for(const g of groups)if(g.cooler===c)g.cooler=null;coolers.splice(coolers.indexOf(c),1);}
 function updateCooling(dt){
  if(traceCall)traceCall('updateCooling');
+ if(!coolers.length)return;
  const externalInternals=externallyPoweredInternalIds();
  for(const g of groups)g.cooler=null;
  for(const c of coolers){let count=0;const seen=new Set();
@@ -13608,6 +13672,9 @@ function setCutterEnabled(id,enabled,options={}){
   if(!options.automatic)announce('Láser sin energía · conecta una batería activa o carga el cubo (8 J por corte).');
   return false;
  }
+ // An automatic pair can start between fixed steps in the same frame. A cut
+ // copies the input mood and energy into its children before removing the body.
+ if(idleMoodBatch)flushIdleMoods();
  cutterManualOff.delete(source.part.id);cutterManualOff.delete(receiver.part.id);
  cutterRuns.set(source.part.id,{enabled:true,role:'source',pairId:receiver.part.id,previous:new Map(),beam:null,status:'Circuito activo · esperando pieza'});
  cutterRuns.set(receiver.part.id,{enabled:true,role:'receiver',pairId:source.part.id,status:'Receptor activo · corte automático'});

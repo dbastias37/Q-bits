@@ -4,7 +4,7 @@ Actualizado el 28 de noviembre de 2026 para `dbastias37/Q-bits`.
 
 ## Presupuesto de fotograma del banco (30 nov 2026)
 
-La referencia del banco usa 240 fotogramas de calentamiento, 60 medidos y tres repeticiones a cada frecuencia. El perfil separa la preparación de dibujo, Cannon, el solver y el trabajo exterior por paso. La frecuencia predeterminada sigue en 240 Hz. El brazo se bloquea a 60 Hz y el cubo libre de 6 m/s cruza el centro del panel de 2 mm en 8/13 fases a 60 Hz y 3/13 a 120 Hz. Siguiente paso: reducir el coste del reposo a igual frecuencia. [Tablas, herramientas y JSON](mediciones/frame-budget/README.md).
+Se conserva la frecuencia inicial de 240 Hz por las colisiones de referencia y la recogida del brazo. El índice de grupos activos conserva el estado físico y guardable en 18 combinaciones a 60, 120 y 240 Hz. El siguiente paso es aislar el coste de las 64 bisagras activas. [Tablas, herramientas y JSON](mediciones/frame-budget/README.md).
 
 ## Monitores de materia y procesos (28 nov 2026)
 
