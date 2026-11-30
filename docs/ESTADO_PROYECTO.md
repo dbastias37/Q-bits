@@ -12,6 +12,8 @@ Comprueba la rama, el estado local y la revisión remota. El juego es estático.
 
 **Benchmark jugable y controles táctiles.** Después de la carga inicial, Benchmark abre una sala temporal con acopladores, drones y una toma sobre una cinta. Se pueden recorrer las máquinas, variar la carga o ejecutar cuatro fases medidas en el dispositivo. El interruptor **Emociones de los cubos** permite comparar dos pasadas con la misma carga y cámara fija. También está en Configuración → Rendimiento. La palanca táctil, el giro por arrastre y la carrera funcionan también en las escenas jugables. [Uso y lectura de resultados](MANUAL_BANCO_PRUEBAS.md#benchmark-jugable).
 
+**CPU al construir, 30 de noviembre.** Con una placa de 1.000 cubos en la mano sobre otra de 1.000, la guía de caída pasó de nueve millones a mil comparaciones con posibles apoyos en la primera proyección. Validar un acoplador de catálogo requiere 812 pruebas geométricas detalladas frente a las 33.060 anteriores. El presupuesto de 2 ms P95 sigue abierto en el navegador y durante impactos masivos. [Tiempos, controles y reproducción](CPU_GUIA_CONSTRUCCION.md).
+
 **Desarme y traslado.** El menú secundario y la sacudida admiten familias por tipo, colocación de lotes en el suelo, contenedor de piezas mixtas y traslado del mecanismo completo. El acoplador de 254 piezas cabe en un solo contenedor de mecanismo. El plano consume las piezas reservadas al confirmar el destino. [Controles y destinos](FAMILIAS_QBITS.md#elegir-qué-recuperar) · [Mediciones del desarme](DESARME_TRANSACCIONAL.md).
 
 ## Estado vigente
