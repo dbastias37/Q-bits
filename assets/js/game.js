@@ -3394,12 +3394,17 @@ function groupJoinFaces(g){
  const faces=assemblyFaceSets(g.parts.map(part=>({shape:part.shape,p:part.offset,q:part.q}))),squares=faces.filter(face=>face.kind==='square');
  return g.joinFaceCache={parts:g.parts,squares,hasComposite:squares.some(face=>face.composite)};
 }
+// Material poses are already in one coordinate system. Query each unordered
+// pair once and keep the original SAT tolerance and argument order.
+function assemblyPartsOverlap(parts,tolerance){
+ if(parts.length<2)return false;
+ const entries=parts.map((pose,index)=>({...collisionEntry(pose),index}));
+ const tree=collisionIndex(entries);
+ return entries.some(first=>collisionIndexSome(tree,first,second=>
+  second.index>first.index&&obbOverlap(first.pose,second.pose,tolerance)));
+}
 function assemblyValid(parts){
- if(!parts.length)return false;
- for(let i=0;i<parts.length;i++)for(let j=i+1;j<parts.length;j++){
-  if(parts[i].p.distanceTo(parts[j].p)>CUBE_SIZE*2+.00005)continue;
-  if(obbOverlap(parts[i],parts[j],.000001))return false;
- }
+ if(!parts.length||assemblyPartsOverlap(parts,.000001))return false;
  const links=assemblyConnections(parts);
  const reached=new Set([0]),queue=[0];
  for(let i=0;i<queue.length;i++)for(const next of links[queue[i]])if(!reached.has(next)){reached.add(next);queue.push(next);}
@@ -7705,11 +7710,71 @@ function updateRoutes(dt){
   if(s.t>=1){b.position.copy(s.endP);b.quaternion.copy(s.endQ);r.segment=null;r.index++;emitCubeFootstep(g);}
  }
 }
+function landingSurfaceOffset(material,supports,delta){
+ const down=V(0,-1,0),padding=1e-7,nearby=[];
+ const collect=entry=>{nearby.push(entry);return false;};
+ let highest=-Infinity;
+ for(const entry of supports){
+  const pose=entry.pose,q=pose?.q;
+  entry.uprightCube=!entry.solid&&q&&q.x===0&&q.y===0&&q.z===0&&Math.abs(q.w)===1&&!pose.half&&!isTBit(pose);
+  if(!entry.uprightCube)highest=null;
+  else if(highest!==null&&pose.p.y>highest)highest=pose.p.y;
+ }
+ const patches=material.map(pose=>{
+  const samples=corners(pose);samples.push(pose.p);
+  let low=pose.p.y;for(const p of samples)if(p.y<low)low=p.y;
+  return {samples,low};
+ });
+ // For upright cubes the slab entry is monotone in the two heights, even
+ // with rounding. Once a real ray reaches this bound, later (higher) patches
+ // cannot improve it. Exact rays still decide whether a hole is under a piece.
+ if(highest!==null)patches.sort((a,b)=>a.low-b.low);
+ const footprint={min:V(0,-Infinity,0),max:V(0,Infinity,0)};
+ let tree=null;
+ for(let i=0;i<patches.length;i++){
+  const {samples,low}=patches[i];
+  const ceiling=highest===null?0:Math.min(0,.0005-Math.max(0,(low+.0005-highest)-HALF));
+  if(ceiling<=delta)break;
+  // A level support under the first footprint often completes the query.
+  if(supports.length>=16&&i>0){
+   tree||=collisionIndex(supports);
+   let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+   for(const p of samples){
+    if(p.x<x0)x0=p.x;
+    if(p.x>x1)x1=p.x;
+    if(p.z<z0)z0=p.z;
+    if(p.z>z1)z1=p.z;
+   }
+   footprint.min.x=x0-2*padding;footprint.max.x=x1+2*padding;
+   footprint.min.z=z0-2*padding;footprint.max.z=z1+2*padding;
+   nearby.length=0;collisionIndexSome(tree,footprint,collect);
+  }
+  for(const point of samples){
+   const origin=V(point.x,point.y+.0005,point.z);
+   for(const entry of tree?nearby:supports){
+    // Same padded 30 m ray bounds used by rayBoundsOverlap, specialized for down.
+    const {min,max,pose}=entry;
+    if(origin.x<min.x-padding||origin.x>max.x+padding||origin.z<min.z-padding||origin.z>max.z+padding||
+       origin.y<min.y-padding||origin.y-(max.y+padding)>30)continue;
+    let distance;
+    if(entry.uprightCube){
+     const p=pose.p,localY=origin.y-p.y;
+     if(Math.abs(origin.x-p.x)>HALF||Math.abs(origin.z-p.z)>HALF||localY < -HALF)continue;
+     distance=Math.max(0,localY-HALF);
+     if(distance>30)continue;
+    }else distance=entry.solid?rayPuzzleBox(origin,down,entry.solid,30):rayPart(origin,down,pose,30)?.distance;
+    if(distance!=null)delta=Math.max(delta,Math.min(0,.0005-distance));
+   }
+   if(delta>=ceiling)break;
+  }
+ }
+ return delta;
+}
 function landingProjection(g){
  if(g.virtualConveyor)syncVirtualConveyorGroup(g);
  const box=bounds(g),column={min:V(box.min.x-1e-7,box.min.y-30-1e-7,box.min.z-1e-7),max:V(box.max.x+1e-7,box.max.y+.0005+1e-7,box.max.z+1e-7)};
  let delta=-box.min.y;
- const others=[],solids=[],down=V(0,-1,0);
+ const supports=[];
  for(const other of groups){
   if(other===g||held?.items?.some(item=>item.g===other))continue;
   if(other.virtualConveyor)syncVirtualConveyorGroup(other);
@@ -7725,24 +7790,15 @@ function landingProjection(g){
    collisionIndexSome(partQueryIndex(other),localBox,entry=>{entries.push(entry);return false;});
    entries.sort((a,b)=>a.index-b.index);parts=entries.map(entry=>entry.part);
   }
-  for(const part of parts){const entry=collisionEntry(partPose(other,part));if(boundsOverlap(column,entry))others.push(entry);}
+  for(const part of parts){const entry=collisionEntry(partPose(other,part));if(boundsOverlap(column,entry))supports.push(entry);}
  }
- for(const cargo of cargos){const entry=collisionEntry(cargoPose(cargo));if(boundsOverlap(column,entry))others.push(entry);}
- for(const family of families)if(family!==g.family){const pose=familyPose(family),entry=collisionEntry(pose);if(boundsOverlap(column,entry))solids.push({solid:pose,...entry});}
+ for(const cargo of cargos){const entry=collisionEntry(cargoPose(cargo));if(boundsOverlap(column,entry))supports.push(entry);}
+ for(const family of families)if(family!==g.family){const pose=familyPose(family),entry=collisionEntry(pose);if(boundsOverlap(column,entry))supports.push({solid:pose,...entry});}
  for(const solid of [...(puzzle.active?puzzle.walls:[]),...storyWorld.walls]){
   const box=solid.p&&solid.half?collisionPoseBounds({p:solid.p,q:solid.q||Q(),half:solid.half}):solid;
-  if(boundsOverlap(column,box))solids.push({solid,...box});
+  if(boundsOverlap(column,box))supports.push({solid,...box});
  }
- for(const pose of poses(g)){
-  const samples=corners(pose);samples.push(pose.p);
-  for(const point of samples){
-   const origin=add(point,V(0,.0005,0));
-   for(const other of others){if(!rayBoundsOverlap(origin,down,other,30))continue;const hit=rayPart(origin,down,other.pose,30);if(hit)delta=Math.max(delta,Math.min(0,.0005-hit.distance));}
-   // Use each real furniture segment, with its orientation, rather than its
-   // enclosing box. The empty spaces beneath the desk and inside shelves stay open.
-   for(const entry of solids){if(!rayBoundsOverlap(origin,down,entry,30))continue;const distance=rayPuzzleBox(origin,down,entry.solid,30);if(distance!==null)delta=Math.max(delta,Math.min(0,.0005-distance));}
-  }
- }
+ if(supports.length)delta=landingSurfaceOffset(poses(g),supports,delta);
  return {position:add(g.body.position,V(0,delta+.002,0)),delta};
 }
 // Electrical links deliberately never become joints: a floor reservoir adds
@@ -8716,6 +8772,31 @@ function drawLines(points,color){
  gl.bindBuffer(gl.ARRAY_BUFFER,lineGeometry);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);bindGeometry(lineGeometry);
  gl.uniform1f(uniforms.uKind,3);setPose(V(),Q(),V(1,1,1));tint(...color);submitDraw(gl.LINES,0,points.length);
 }
+function drawLandingGhost(g,delta){
+ const color=[.14,.3,.31,.18],position=add(g.body.position,V(0,delta+.002,0)),parts=poses(g,position);
+ if(!blockInstances||parts.length<8||g.family){
+  for(const pose of parts){
+   if(g.family)drawBox(pose.p,pose.q,mul(pose.half,2),color);
+   else drawUnitMesh(pose,color,4);
+  }
+  return;
+ }
+ // Transparent pieces keep their order. Only consecutive visible pieces
+ // using the same mesh share a command, with the original per-piece culling.
+ const size=V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE);
+ let previous=null;
+ gl.uniform1f(uniforms.uKind,4);tint(...color);
+ for(const pose of parts){
+  const mesh=unitMeshes[unitShape(pose)];
+  if(!renderSphereVisible(pose.p,(geometryRadii.get(mesh.buffer)||1)*CUBE_SIZE))continue;
+  if(previous!==mesh){
+   if(previous)submitPoseInstances(previous.count);
+   bindGeometry(mesh.buffer);previous=mesh;
+  }
+  blockInstances.add({p:pose.p,q:pose.q,size});
+ }
+ if(previous)submitPoseInstances(previous.count);
+}
 function drawGuides(){
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  for(const g of groups)if(g.pin){const p=g.pin.point,breath=.5+.5*Math.sin(simTime*1.4);
@@ -8728,7 +8809,7 @@ function drawGuides(){
  if(held&&ctrlDown()){
   const g=held.g,delta=Math.max(...(held.items||[held]).map(item=>landingProjection(item.g).delta));
   const projection={delta,position:add(g.body.position,V(0,delta+.002,0))},ghostBounds=bounds(g,projection.position),base=ghostBounds.center;base.y=ghostBounds.min.y+.003;
-  if(settings.guide==='ghost')for(const item of held.items||[held])for(const p of poses(item.g,add(item.g.body.position,V(0,projection.delta+.002,0)))){if(item.g.family)drawBox(p.p,p.q,mul(p.half,2),[.14,.3,.31,.18]);else drawUnitMesh(p,[.14,.3,.31,.18],4);}
+  if(settings.guide==='ghost')for(const item of held.items||[held])drawLandingGhost(item.g,delta);
   if(settings.guide==='dot')drawBox(base,Q(),V(.012,.001,.012),[.1,.3,.31,.55]);
   if(settings.guide==='x'){const r=.025;drawLines([add(base,V(-r,0,-r)),add(base,V(r,0,r)),add(base,V(-r,0,r)),add(base,V(r,0,-r))],[.1,.3,.31,.55]);}
   if(settings.line!=='none'){
@@ -9012,18 +9093,21 @@ function renderBlockPose(g){
  if(renderVisibility.active){g.blockPoseSerial=renderVisibility.serial;g.visibleBlockPose=pose;}
  return pose;
 }
+function submitPoseInstances(vertices){
+ const count=blockInstances.count;
+ gl.uniform1i(uniforms.uUseInstances,1);
+ blockInstances.flush(vertices);gl.uniform1i(uniforms.uUseInstances,0);
+ if(renderCounts.active){renderCounts.calls++;renderCounts.triangles+=vertices/3*count;}
+}
 function flushBlockInstances(outline){
- const n=blockInstances?.count;
- if(!n)return;
+ if(!blockInstances?.count)return;
  const vertices=outline?72:36;
  if(outline){
   bindGeometry(boxOutlineGeometry,'outline');
   gl.uniform2f(uniforms.uOutlineStroke,visuals.style==='cel'?visuals.outlineWidth:1,Math.max(1,previewViewport?.height||canvas.clientHeight));
   tint(...(visuals.style==='cel'?[.06,.09,.1]:[.48,.51,.54]),.88);
  }else bindGeometry(cubeGeometry);
- gl.uniform1f(uniforms.uKind,outline?18:1);gl.uniform1i(uniforms.uUseInstances,1);
- blockInstances.flush(vertices);gl.uniform1i(uniforms.uUseInstances,0);
- if(renderCounts.active){renderCounts.calls++;renderCounts.triangles+=vertices/3*n;}
+ gl.uniform1f(uniforms.uKind,outline?18:1);submitPoseInstances(vertices);
 }
 function drawGroupSolid(g){
  if(g.virtualConveyor)syncVirtualConveyorGroup(g);
@@ -12393,7 +12477,7 @@ function savedMechanismValid(record){
   if(!storedConveyorGeometryValid(modules,record.groups,p=>p.key,p=>byKey.get(p.key)))return false;
   if(!storedBatteryPacksValid(keys,owners,byKey))return false;
   if(!rigid.every(assemblyValid))return false;
-  for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++)if(obbOverlap(all[i],all[j],.00001))return false;
+  if(assemblyPartsOverlap(all,.00001))return false;
   for(const joint of record.joints){const a=rotorEndpoint(byKey.get(joint.a),joint.servo,'a'),b=rotorEndpoint(byKey.get(joint.b),joint.servo,'b');if(a.point.distanceTo(b.point)>.002||a.axis.dot(b.axis)>-.995)return false;}
   return true;
  }catch{return false;}
@@ -12624,7 +12708,7 @@ function completeMechanismBlueprint(bp,targets){
  for(const joint of record.joints){const a=rotorEndpoint(byKey.get(joint.a),joint.servo,'a'),b=rotorEndpoint(byKey.get(joint.b),joint.servo,'b');if(a.point.distanceTo(b.point)>.002||a.axis.dot(b.axis)>-.995)return false;}
  // Revalidate all solids before changing ownership: corrupt/incomplete plans
 // release their materials instead of creating a partial functioning machine.
- const flat=rigid.flat();for(let i=0;i<flat.length;i++)for(let j=i+1;j<flat.length;j++)if(obbOverlap(flat[i],flat[j],.000001))return false;
+ const flat=rigid.flat();if(assemblyPartsOverlap(flat,.000001))return false;
  const originals=flat.map(p=>({...p,p:p.p.clone(),q:p.q.clone(),mood:copyMood(p.mood)})),made=[],joints=[];
  for(const slot of bp.slots){slot.g.blueprintJob=null;removeGroup(slot.g);}
  try{
