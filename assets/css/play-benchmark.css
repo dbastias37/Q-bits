@@ -1,6 +1,7 @@
 #boot-screen #boot-benchmark{margin:1px auto 0;font-size:.83em;color:#b7c9be}
 #boot-loading{max-height:calc(50% - min(25vh,180px));overflow:auto}
-@media(max-height:520px){#boot-loading{top:70%;max-height:30%}#boot-screen #boot-play,#boot-screen #boot-benchmark{padding:6px 18px;margin:0 auto}}
+#boot-loading .menu-foot{position:static;display:block;margin:6px auto 0;pointer-events:none}
+@media(max-height:520px){#boot-loading{top:68%;max-height:32%}#boot-screen #boot-play,#boot-screen #boot-benchmark{padding:6px 18px;margin:0 auto}}
 
 #bench-screen,#touch-settings{box-sizing:border-box;background:#f2f6f3f5;border:1px solid #9baea6;border-radius:7px;color:#20322c;box-shadow:0 4px 16px #10281c20;font:13px/1.4 system-ui,sans-serif;text-align:left;letter-spacing:0}
 #bench-screen{position:fixed;z-index:80;top:max(12px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));width:min(344px,calc(100vw - 24px));max-height:calc(100dvh - 34px);overflow:auto;padding:11px 13px;overscroll-behavior:contain;scrollbar-width:thin}

@@ -29,8 +29,17 @@ async function camera(page){
   });
   await page.goto(url,{waitUntil:'domcontentloaded'});
   const bench=page.locator('#boot-benchmark');await bench.waitFor({state:'visible',timeout:140000});
-  const playRect=await page.locator('#boot-play').boundingBox(),benchRect=await bench.boundingBox();
-  assert(benchRect.y>=playRect.y+playRect.height-1);
+  for(const viewport of [{width:900,height:520},{width:852,height:393},{width:393,height:852}]){
+   await page.setViewportSize(viewport);
+   await page.waitForFunction(()=>{
+    const buttons=['boot-play','boot-benchmark'].map(id=>document.getElementById(id));
+    const [playRect,benchmarkRect]=buttons.map(button=>button.getBoundingClientRect());
+    return benchmarkRect.top>=playRect.bottom-1 && buttons.every(button=>{
+     const rect=button.getBoundingClientRect();
+     return button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+    });
+   });
+  }
   const slots=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(k=>/^qbits\.save/.test(k)).sort().map(k=>[k,localStorage.getItem(k)])));
   const before=await slots();
   await bench.tap();const status=page.locator('#bench-status');
