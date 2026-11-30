@@ -134,3 +134,32 @@ test('a sensor directed at the arm stops its sequence while the drone keeps hove
  assert.equal(arm.running,false);assert(flight.enabled,flight.status);const energy=t.externalBatterySummary(base).storedJ;
  tick(t,2);assert(flight.enabled,flight.status);assert(t.flightSnapshot(flight).height>.6);assert(t.externalBatterySummary(base).storedJ<energy);
 });
+
+for(const hz of [60,120,240])test('inverted catalog arm collects and delivers at a drone route stop at '+hz+' Hz',()=>{
+ const {t,mechanism:arm,base,flight}=machine('arm',{graphics:false},{invertedArm:true});
+ t.applyPreferences({physicsHz:hz});
+ const until=(done,seconds)=>{for(let i=0;i<hz*seconds&&!done();i++)t.stepPhysics(1/hz);assert(done(),arm.status+' · '+flight.status);};
+ const points=[{x:.4,z:0,height:.65,action:'wait',wait:10},{x:.4,z:-.5,height:.65,action:'land',wait:0}];
+ t.configureFlight(flight,{speed:.45,route:{points,loop:false}});
+ const origin=base.body.position.clone();
+ assert(t.startFlight(flight),flight.status);until(()=>flight.trip?.phase==='wait',12);
+ tick(t,.8,hz);assert(base.body.position.x>origin.x+.32);
+ assert(t.jogRobotArm(arm,0,25));until(()=>!arm.jogging,4);assert(t.teachRobotArmPose(arm,'place'));
+ tick(t,.5,hz);const position=base.body.position.clone(),rotation=base.body.quaternion.clone();
+ t.configureRobotArm(arm,{repeat:false});assert(t.startRobotArm(arm));until(()=>arm.state==='wait',4);
+ const face=t.robotKinematics(arm),point=face.point.vadd(face.normal.scale(.075));
+ assert(face.normal.y>.95,'the inverted active face points up');
+ const payload=t.addQubit([point.x,point.y,point.z]);arm.scan=0;
+ let framesHeld=0,drift=0,angle=0;
+ for(let i=0;i<hz*5&&arm.running;i++){
+  t.stepPhysics(1/hz);assert.equal(flight.trip?.phase,'wait');assert.equal(base.body.type,1);
+  if(t.robotGrips.has(arm.gripperId)){assert.equal(t.robotGrips.get(arm.gripperId).g,payload);framesHeld++;}
+  drift=Math.max(drift,position.distanceTo(base.body.position));
+  const delta=rotation.inverse().mult(base.body.quaternion);
+  angle=Math.max(angle,2*Math.acos(Math.min(1,Math.abs(delta.w))));
+ }
+ assert.equal(arm.cycles,1,arm.status);assert(framesHeld>hz*.4);assert.equal(t.robotGrips.size,0);
+ assert(drift<.035,'chassis displacement '+drift+' m');assert(angle<Math.PI/180,'chassis rotation '+angle+' rad');
+ until(()=>!flight.enabled,24);assert.match(flight.status,/Aterrizado/);
+ assert(base.body.position.z<origin.z-.4,'flight continues to the second point');
+});

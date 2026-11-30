@@ -9,7 +9,7 @@ for(const hz of [60,120,240]){
   test('held cube stays in front of thin panel and releases calmly at '+hz+' Hz',()=>{
     const s=measure(hz,'grab');assert(s.nearest>.003);assert(s.releaseSpeed<.05);
   });
-  test('arm completes physical transfer at '+hz+' Hz', {todo:hz===60?'baseline arm stops during pickup':false},()=>{
+  test('arm completes physical transfer at '+hz+' Hz',()=>{
     const s=measure(hz,'arm');assert.equal(s.cycles,1,s.status);assert(s.transfer>.65);assert.equal(s.remainingGrips,0);
   });
   for(const obstacle of ['cube','panel','floor']){
