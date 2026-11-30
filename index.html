@@ -642,7 +642,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <div id="arm-gripper-controls" hidden>
           <details open><summary id="arm-gripper-id">Cubo de agarre</summary>
             <p>La cara inferior toma un sólido cercano. No atrae objetos a distancia.</p>
-            <label><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-mass"/></svg>Carga máxima de la pinza (u) <output id="arm-capacity-value" for="arm-capacity">8 u</output><input id="arm-capacity" type="range" min="1" max="2000" step="1" value="8" aria-describedby="arm-capacity-help"></label>
+            <label for="arm-capacity"><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-mass"/></svg>Carga máxima de la pinza (u) <output id="arm-capacity-value" for="arm-capacity">8 u</output><input id="arm-capacity" type="range" min="1" max="2000" step="1" value="8" aria-describedby="arm-capacity-help"></label>
             <p id="arm-capacity-help">Elige cuánto puede pesar el objeto que toma la pinza. Un Q-bit estándar pesa 1 u.</p>
             <label>Qué puede tomar<select id="arm-filter-mode"><option value="any">Cualquier sólido</option><option value="color">Un color</option><option value="piece">Una pieza específica</option><option value="shape">Un tipo de pieza</option><option value="form">Una forma aprendida</option></select></label>
             <label id="arm-color-row" hidden>Color objetivo<input id="arm-filter-color" type="color" value="#b36b4d"></label>
