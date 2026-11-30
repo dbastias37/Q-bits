@@ -865,7 +865,7 @@ const emptySensorContacts=Object.freeze([]);
 function invalidateMechanicalIndex(){
  if(idleMoodBatch)flushIdleMoods();
  mechanicalTopology=null;sensorContactsCache=null;
- if(mechanicalStepCache){mechanicalStepCache.parts=null;mechanicalStepCache.components.clear();mechanicalStepCache.groupWeights=null;}
+ if(mechanicalStepCache)mechanicalStepCache.groupWeights=null;
  invalidatePowerSupplyCache();
 }
 function mechanicalTopologyIndex(){
@@ -1662,7 +1662,10 @@ function collisionEntriesOverlap(a,b,epsilon=.0005){
  const tree=collisionIndex(b);return a.some(first=>collisionIndexSome(tree,first,second=>obbOverlap(first.pose,second.pose,epsilon)));
 }
 function rigidGroupsOverlap(a,b){
- if(!boundsOverlap(bounds(a),bounds(b)))return false;
+ const single=a.materialShapeCount===1&&b.materialShapeCount===1;
+ // For a single collider pair the local box below already rejects disjoint
+ // bodies. Compound chassis still benefit from culling in world space.
+ if(!single&&!boundsOverlap(bounds(a),bounds(b)))return false;
  // Every hinge correction translates the common chassis. Keep its spatial
  // index in local coordinates, and transform only the smaller moving body.
  // Rigid transforms preserve SAT distances, including open concave gaps.
@@ -1670,15 +1673,26 @@ function rigidGroupsOverlap(a,b){
  let cached=b.localCollisionCache;
  if(!cached||cached.parts!==b.parts){const entries=rigidQueryPoses(b,V(),Q()).map(collisionEntry);cached=b.localCollisionCache={parts:b.parts,entries};}
  const inverse=b.body.quaternion.inverse(),position=inverse.vmult(sub(a.body.position,b.body.position)),quaternion=inverse.mult(a.body.quaternion);
- return collisionEntriesOverlap(rigidQueryPoses(a,position,quaternion).map(collisionEntry),cached.entries);
+ const entries=rigidQueryPoses(a,position,quaternion).map(collisionEntry);
+ if(single){
+  const first=entries[0],second=cached.entries[0];
+  return boundsOverlap(first,second)&&obbOverlap(first.pose,second.pose);
+ }
+ return collisionEntriesOverlap(entries,cached.entries);
 }
 function convexUnitOverlap(a,b,epsilon=.0005){
  const aa=convexPoseGeometry(a),bb=convexPoseGeometry(b);
- for(const axis of [...aa.normals,...bb.normals,...aa.edges.flatMap(x=>bb.edges.map(y=>x.cross(y)))]){
-  if(axis.norm2()<1e-14)continue;axis.normalize();let amin=Infinity,amax=-Infinity,bmin=Infinity,bmax=-Infinity;
+ // Most tip-to-tip contacts separate on a face normal. Construct an edge
+ // cross product only when the same ordered SAT test actually reaches it.
+ function separates(axis){
+  if(axis.norm2()<1e-14)return false;axis.normalize();let amin=Infinity,amax=-Infinity,bmin=Infinity,bmax=-Infinity;
   for(const v of aa.vertices){const d=v.dot(axis);amin=Math.min(amin,d);amax=Math.max(amax,d);}for(const v of bb.vertices){const d=v.dot(axis);bmin=Math.min(bmin,d);bmax=Math.max(bmax,d);}
-  if(amax<=bmin+epsilon||bmax<=amin+epsilon)return false;
- }return true;
+  return amax<=bmin+epsilon||bmax<=amin+epsilon;
+ }
+ for(const axis of aa.normals)if(separates(axis))return false;
+ for(const axis of bb.normals)if(separates(axis))return false;
+ for(const x of aa.edges)for(const y of bb.edges)if(separates(x.cross(y)))return false;
+ return true;
 }
 // Completed skins are physical surfaces, not extra inventory pieces. Include
 // them in manual placement/sweep checks without changing saved material poses.
@@ -7011,13 +7025,21 @@ function externalBatterySummary(subject){
  return {cells,powerCells,storedJ,capacity,energy:capacity?storedJ/capacity:0,active:cells.length>0};
 }
 function externallyPoweredInternalIds(){
- const ids=new Set(),seen=new Set();
- for(const rotor of rotors){if(seen.has(rotor))continue;const component=externalBatteryComponent(rotor),members=rotors.filter(r=>rotorGroups(r).some(g=>component.includes(g)));members.forEach(r=>seen.add(r));
-  if(externalBatteryCells(component).length)for(const r of members){ids.add(r.aId);ids.add(r.bId);}
+ const ids=new Set(),powered=new Map();
+ // Membership is already indexed by rigid group. Sample live electrical
+ // supply once per mechanical component during this read-only query.
+ for(const rotor of rotors){
+  const pair=rotorGroups(rotor),component=mechanicalComponentGroups(pair[0]||pair[1]);
+  if(!component)continue;
+  if(!powered.has(component))powered.set(component,externalBatteryCells(component).length>0);
+  if(powered.get(component)){ids.add(rotor.aId);ids.add(rotor.bId);}
  }
  // An adapted cube has its own internal reserve even when there are no rotors.
  // An active external supply neither drains nor passively refills that reserve.
- for(const g of groups){const grippers=g.parts.filter(part=>part.mood.gripper||part.mood.cutter);if(grippers.length&&externalBatteryCells(g).length)for(const part of grippers)ids.add(part.id);}
+ for(const g of groups){
+  if(!g.parts.some(part=>part.mood.gripper||part.mood.cutter)||!externalBatteryCells(g).length)continue;
+  for(const part of g.parts)if(part.mood.gripper||part.mood.cutter)ids.add(part.id);
+ }
  return ids;
 }
 function gameBatteryCapacity(part){return isExternalBattery(part)?externalBatteryCapacity(part):QBitsWorkshop.batteryCapacity(part)*batterySceneScale()*(part?.mood?.cutEnergyScale??1);}
@@ -7192,7 +7214,7 @@ function settleSupportedGroups(dt,contacts,driven,articulated){
 
 function stepPhysics(dt){
  if(traceCall)traceCall('stepPhysics');
- mechanicalStepCache={parts:null,components:new Map()};
+ mechanicalStepCache={};
  try{
  simTime+=dt;refreshRotors();
  if(trajectorySystem){if(traceCall)traceCall('trajectorySystem.update');trajectorySystem.update(dt);}
