@@ -5,12 +5,12 @@
  const number=(n,suffix='')=>finite(n)?Math.round(Number(n)*10)/10+suffix:'—';
  function create(hooks){
   const get=id=>document.querySelector('#arm-'+id),el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
-  let last=null,gripperKey=null,dirty=false,busy=false,targetStamp='',jogStep=15,motorAxis=0,axisStamp='',wasAxisLimited=false;
+  let last=null,gripperKey=null,dirty=false,editingCapacity=false,busy=false,targetStamp='',jogStep=15,motorAxis=0,axisStamp='',wasAxisLimited=false;
   function showFeedback(result,nearGrip=false){for(const id of ['feedback','check-result'])get(id).textContent='';const node=get(nearGrip?'check-result':'feedback');node.textContent=result?.message||'';node.dataset.error=String(result?.ok===false);}
   function act(type,payload={}){
    if(busy)return;busy=true;let result;
    try{result=hooks.action(type,payload);}catch{result={ok:false,message:'No se pudo aplicar. Revisa la selección y vuelve a intentarlo.'};}
-   busy=false;if(result?.ok!==false&&['filter','convert','capturePiece','captureShape'].includes(type))dirty=false;refresh();showFeedback(result,type==='check'||type==='grab');return result;
+   busy=false;if(result?.ok!==false&&['filter','convert','capturePiece','captureShape'].includes(type))dirty=false;refresh();showFeedback(result,type==='check'||type==='grab'||type==='capacity');return result;
   }
   function fields(){const mode=get('filter-mode').value;get('color-row').hidden=mode!=='color';get('piece-row').hidden=mode!=='piece';get('shape-row').hidden=!['shape','form'].includes(mode);get('shape-type-row').hidden=mode!=='shape';get('form-row').hidden=mode!=='form';}
   function motorFields(arm){
@@ -30,13 +30,14 @@
    get('indicator-label').textContent={off:'Apagado',running:'Encendido',waiting:'Esperando objeto',blocked:'Trabado'}[signal];
    get('controls').hidden=!arm;get('gripper-controls').hidden=!gripper;get('gripper-id').textContent=gripper?'Cubo de agarre · '+(gripper.name||'#'+gripper.id):'';
    const key=gripper?.id??null;if(key!==gripperKey){
-    dirty=false;gripperKey=key;targetStamp='';axisStamp='';motorAxis=0;wasAxisLimited=false;showFeedback(null);
+    dirty=false;editingCapacity=false;gripperKey=key;targetStamp='';axisStamp='';motorAxis=0;wasAxisLimited=false;showFeedback(null);
     get('pick-height').value=Number((Math.min(gripper?.reachCm??5,5)*.6).toFixed(1));
     get('place-height').value=13;get('home-height').value=20;
    }
    const targets=s.targets||[],stamp=JSON.stringify(targets.map(t=>[t.id,t.label]));
    if(stamp!==targetStamp){const old=get('filter-piece').value;get('filter-piece').replaceChildren();const empty=el('option','Elige una pieza de la sala');empty.value='';get('filter-piece').append(empty);for(const target of targets){const opt=el('option',target.label||'Pieza #'+target.id);opt.value=String(target.id);get('filter-piece').append(opt);}get('filter-piece').value=old;targetStamp=stamp;}
-   if(gripper&&!dirty){get('filter-mode').value=gripper.mode||'any';get('filter-color').value=/^#[0-9a-f]{6}$/i.test(gripper.color)?gripper.color:'#b36b4d';get('filter-piece').value=gripper.targetId==null?'':String(gripper.targetId);get('filter-shape').value=gripper.shape||'cube';get('capacity').value=gripper.capacity??4;get('reach').value=gripper.reachCm??5;}
+   if(gripper&&!dirty){get('filter-mode').value=gripper.mode||'any';get('filter-color').value=/^#[0-9a-f]{6}$/i.test(gripper.color)?gripper.color:'#b36b4d';get('filter-piece').value=gripper.targetId==null?'':String(gripper.targetId);get('filter-shape').value=gripper.shape||'cube';get('reach').value=gripper.reachCm??5;}
+   if(gripper&&!editingCapacity)get('capacity').value=gripper.capacity;
    get('capacity-value').textContent=number(get('capacity').value,' u');get('reach-value').textContent=number(get('reach').value,' cm').replace('.',',');fields();
    get('shape-memory').textContent=gripper?.formSignature?'Forma aprendida · se comparan las piezas y su disposición.':'Sin forma aprendida · usa un tipo de pieza o aprende una estructura.';
    for(const id of ['filter-mode','filter-color','filter-piece','filter-shape','capacity','reach','apply-filter','capture-shape','capture-piece','grab'])get(id).disabled=!gripper||!!arm?.running;
@@ -74,7 +75,7 @@
     minus.addEventListener('click',()=>act('jog',{joint:i,degrees:-jogStep}));plus.addEventListener('click',()=>act('jog',{joint:i,degrees:jogStep}));row.append(label,minus,value,plus);joints.append(row);
    }
    const pieces=arm?.pieces??gripper?.pieces;
-   get('load').textContent=number(arm?.load??gripper?.load??0,' u')+' / '+number(arm?.capacity??gripper?.capacity,' u')+(pieces?' · '+pieces+(pieces===1?' pieza':' piezas'):'');
+   get('load').textContent=number(arm?.load??gripper?.load??0,' u')+' / '+number(gripper?.capacity,' u')+(pieces?' · '+pieces+(pieces===1?' pieza':' piezas'):'');
    get('energy').textContent=number(arm?.energy??gripper?.energy,' J');get('cycles').textContent=number(arm?.cycles??0);get('efficiency').textContent=arm?.efficiency==null?'—':number(arm.efficiency,' %');
    const phases={waiting:'detect',detect:'detect',grabbing:'grab',grab:'grab',moving:'move',move:'move',place:'move',releasing:'release',release:'release',returning:'return',return:'return',pick:'return'};
    for(const phase of PHASES){const node=get('phase-'+phase);node.dataset.active=String(!!arm?.running&&phases[arm.phase]===phase);node.setAttribute('aria-current',!!arm?.running&&phases[arm.phase]===phase?'step':'false');}
@@ -91,11 +92,17 @@
   get('repeat').addEventListener('change',()=>act('repeat',{value:get('repeat').checked}));
   get('jog-step').addEventListener('change',()=>{const requested=Number(get('jog-step').value);jogStep=[5,15,45,90].includes(requested)?requested:15;refresh();});
   get('capture-shape').addEventListener('click',()=>act('captureShape'));get('capture-piece').addEventListener('click',()=>act('capturePiece'));
-  get('apply-filter').addEventListener('click',()=>{
-   const target=get('filter-piece').value;act('filter',{mode:get('filter-mode').value,color:get('filter-color').value,shape:get('filter-shape').value,targetId:target===''?null:Number(target),capacity:Number(get('capacity').value),reachCm:Number(get('reach').value)});
+  get('capacity').addEventListener('input',()=>{
+   editingCapacity=true;get('capacity-value').textContent=number(get('capacity').value,' u');
   });
-  for(const id of ['filter-mode','filter-color','filter-piece','filter-shape','capacity','reach'])get(id).addEventListener('input',()=>{
-   dirty=true;fields();get('capacity-value').textContent=number(get('capacity').value,' u');
+  get('capacity').addEventListener('change',()=>{
+   editingCapacity=false;act('capacity',{capacity:Number(get('capacity').value)});
+  });
+  get('apply-filter').addEventListener('click',()=>{
+   const target=get('filter-piece').value;act('filter',{mode:get('filter-mode').value,color:get('filter-color').value,shape:get('filter-shape').value,targetId:target===''?null:Number(target),reachCm:Number(get('reach').value)});
+  });
+  for(const id of ['filter-mode','filter-color','filter-piece','filter-shape','reach'])get(id).addEventListener('input',()=>{
+   dirty=true;fields();
    get('reach-value').textContent=number(get('reach').value,' cm').replace('.',',');
   });
   get('filter-mode').addEventListener('change',()=>{dirty=true;fields();});

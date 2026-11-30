@@ -69,7 +69,14 @@ test('an arm mounted on 780 u starts unloaded, gates the actual payload and adju
   assert(members.every(rotor=>t.rotorPowerState(rotor).load===0));
   t.updateRobotArmPanel();
   const field = name => sandbox.document.querySelector('#arm-'+name);
-  assert.equal(field('load').textContent,'0 u / 4 u');
+  assert.equal(field('load').textContent,'0 u / 8 u');
+  const originalMotors=members.map(r=>[r.capacity,r.maxTorque,r.rpm]);
+  field('capacity').value='6';field('capacity').dispatchEvent({type:'input'});
+  t.updateRobotArmPanel();assert.equal(field('capacity-value').textContent,'6 u');
+  field('capacity').dispatchEvent({type:'change'});
+  assert.equal(t.rotorPart(arm.gripperId).part.mood.gripper.capacity,6);
+  assert.deepEqual(members.map(r=>[r.capacity,r.maxTorque,r.rpm]),originalMotors);
+  assert.equal(field('load').textContent,'0 u / 6 u');
   field('motor-axis').value='1';
   field('motor-axis').dispatchEvent({type:'change'});
   field('motor-rpm').value='8';
@@ -80,7 +87,7 @@ test('an arm mounted on 780 u starts unloaded, gates the actual payload and adju
   assert.equal(members[1].maxTorque,3.5);
   assert.equal(members[1].capacity,2);
   assert.equal(t.robotPanelSnapshot().arm.capacity,2);
-  assert.equal(field('load').textContent,'0 u / 2 u');
+  assert.equal(field('load').textContent,'0 u / 6 u');
   assert(t.robotPanelAction('start').ok);
   assert.equal(t.robotArmSignal(arm),'running');
   stepUntil(t,() => arm.state==='wait',3);
@@ -98,13 +105,13 @@ test('an arm mounted on 780 u starts unloaded, gates the actual payload and adju
   assert.equal(field('indicator-label').textContent,'Trabado');
 
   field('fit-load').dispatchEvent({type:'click'});
-  assert.equal(members[1].capacity,4);
+  assert.equal(members[1].capacity,6);
   assert.equal(members[0].capacity,512);
   assert.equal(t.robotArmSignal(arm),'off');
   assert(t.robotPanelAction('grab').ok);
   assert(members.every(rotor=>t.rotorPowerState(rotor).load===3));
   t.updateRobotArmPanel();
-  assert.equal(field('load').textContent,'3 u / 4 u · 1 pieza');
+  assert.equal(field('load').textContent,'3 u / 6 u · 1 pieza');
   assert(t.robotPanelAction('release').ok);
   assert(members.every(rotor=>t.rotorPowerState(rotor).load===0));
 });
@@ -292,4 +299,24 @@ test('a stopped robot arm restarts its taught sequence',()=>{
  assert(t.startRobotArm(arm));stepUntil(t,()=>arm.state==='wait',5);t.stopRobotArm(arm);
  assert(t.restartMechanism(base));assert(arm.running);assert(['home','return'].includes(arm.state));
  stepUntil(t,()=>arm.state==='wait',5);
+});
+
+for(const hz of [60,120,240])test('catalog arm lifts and delivers an eight-unit welded load at '+hz+' Hz',()=>{
+ const {t}=lab();t.applyPreferences({physicsHz:hz});
+ const recipe=t.robotArmBlueprintTemplate();
+ for(const p of recipe.groups[0].parts.filter(p=>p.shape==='cube').slice(0,4))p.battery={pack:p.key,enabled:true};
+ const arm=armAt(t,recipe),base=t.rotorPart(arm.baseId).g,hit=t.rotorPart(arm.gripperId);
+ for(const g of t.groups)for(const p of g.parts)p.mood.energy=1;
+ const load=t.makeGroup([[0,0],[-.09,0],[0,.09],[-.09,.09]].map(([x,z])=>({
+  id:t.allocateUnitId(),shape:'cube',weight:2,p:t.V(hit.p.x+x,.046,hit.p.z+z),q:t.Q()
+ })));
+ const ids=load.parts.map(p=>p.id),start=load.body.position.clone(),energy=t.externalBatterySummary(base).storedJ;
+ t.configureRobotArm(arm,{repeat:false});assert(t.startRobotArm(arm));let peak=0;
+ for(let i=0;i<hz*20&&arm.running;i++){
+  t.stepPhysics(1/hz);
+  if(t.robotGrips.has(arm.gripperId))peak=Math.max(peak,t.bounds(load).min.y);
+ }
+ assert.equal(arm.cycles,1,arm.status);assert(peak>.02,'lifts clear of floor');assert.equal(t.robotGrips.size,0);
+ assert(load.body.position.distanceTo(start)>.65);assert.deepEqual(load.parts.map(p=>p.id),ids);
+ assert(t.externalBatterySummary(base).storedJ<energy);
 });

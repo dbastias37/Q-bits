@@ -642,13 +642,14 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <div id="arm-gripper-controls" hidden>
           <details open><summary id="arm-gripper-id">Cubo de agarre</summary>
             <p>La cara inferior toma un sólido cercano. No atrae objetos a distancia.</p>
+            <label><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-mass"/></svg>Carga máxima de la pinza (u) <output id="arm-capacity-value" for="arm-capacity">8 u</output><input id="arm-capacity" type="range" min="1" max="2000" step="1" value="8" aria-describedby="arm-capacity-help"></label>
+            <p id="arm-capacity-help">Elige cuánto puede pesar el objeto que toma la pinza. Un Q-bit estándar pesa 1 u.</p>
             <label>Qué puede tomar<select id="arm-filter-mode"><option value="any">Cualquier sólido</option><option value="color">Un color</option><option value="piece">Una pieza específica</option><option value="shape">Un tipo de pieza</option><option value="form">Una forma aprendida</option></select></label>
             <label id="arm-color-row" hidden>Color objetivo<input id="arm-filter-color" type="color" value="#b36b4d"></label>
             <div id="arm-piece-row" hidden><label>Pieza objetivo<select id="arm-filter-piece"><option value="">Elige una pieza de la sala</option></select></label><button id="arm-capture-piece" type="button">Usar pieza seleccionada</button></div>
             <div id="arm-shape-row" hidden><label id="arm-shape-type-row">Tipo de pieza<select id="arm-filter-shape"><option value="cube">Cubo</option><option value="pyramid">Pirámide de base cuadrada</option><option value="tetra">Triangular</option><option value="coupler">Enganche</option></select></label><div id="arm-form-row" hidden><button id="arm-capture-shape" type="button">Aprender forma seleccionada</button><p id="arm-shape-memory"></p><p>Selecciona una estructura de la sala y vuelve a este panel para aprender su disposición.</p></div></div>
-            <label><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-mass"/></svg>Carga máxima <output id="arm-capacity-value">4 u</output><input id="arm-capacity" type="range" min="1" max="2000" step="1" value="4"></label>
             <label><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-range"/></svg>Alcance de toma <output id="arm-reach-value">5 cm</output><input id="arm-reach" type="range" min="1.8" max="5" step="0.1" value="5"></label>
-            <button id="arm-apply-filter" type="button">Aplicar filtro, carga y alcance</button>
+            <button id="arm-apply-filter" type="button">Aplicar filtro y alcance</button>
             <button id="arm-check" type="button">Comprobar toma · qué falta</button>
             <p id="arm-check-result" role="status" aria-live="polite"></p>
             <div class="arm-actions"><button id="arm-grab" type="button">Tomar ahora</button><button id="arm-release" type="button">Soltar</button></div>
@@ -686,7 +687,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <label><input id="arm-repeat" type="checkbox" checked> Repetir la secuencia</label><div class="arm-actions"><button id="arm-start" type="button">Iniciar secuencia</button><button id="arm-stop" type="button">Detener</button></div>
           <p>Sin Repetir, termina en B. Con Repetir, vuelve a A y espera otro objeto. Detener suelta la carga. Un brazo unido a una cinta sigue necesitando sus propias posturas A y B.</p>
         </div>
-        <dl class="arm-facts"><div><dt>Objeto sostenido / límite</dt><dd id="arm-load">0 u / —</dd></div><div><dt><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-charge"/></svg>Energía disponible</dt><dd id="arm-energy">—</dd></div><div><dt>Entregas completas</dt><dd id="arm-cycles">0</dd></div><div><dt>Margen de carga</dt><dd id="arm-efficiency">—</dd></div></dl>
+        <dl class="arm-facts"><div><dt>Objeto sostenido / límite de la pinza</dt><dd id="arm-load">0 u / —</dd></div><div><dt><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-charge"/></svg>Energía disponible</dt><dd id="arm-energy">—</dd></div><div><dt>Entregas completas</dt><dd id="arm-cycles">0</dd></div><div><dt>Margen de carga</dt><dd id="arm-efficiency">—</dd></div></dl>
         <p id="arm-feedback" role="status" aria-live="polite"></p>
       </section>
 
@@ -861,7 +862,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <li><strong>Crea el brazo.</strong> En la sala, abre Q → Máquinas, elige Brazo Q-bits y confirma con clic. Aparece completo y detenido, con A preparada para un cubo en el suelo y B a un cuarto de vuelta.</li>
           <li><strong>Déjalo en el suelo, con espacio alrededor.</strong> Para aprender, usa el brazo recién creado y separado de otras máquinas. Su base se fija durante el movimiento; no necesitas unirla a una cinta. Su energía interna permite la primera prueba.</li>
           <li><strong>Prepara un cubo normal.</strong> Elígelo desde Q → Piezas y confirma con clic. Acércalo debajo de la cara naranja del extremo del brazo. Apóyalo en el suelo y suéltalo sin Shift, para que quede separado. C permite agacharte.</li>
-          <li><strong>Abre el brazo.</strong> Clic derecho sobre una pieza del brazo → Configurar agarre y secuencia. En «Qué puede tomar», elige Cualquier sólido y pulsa Aplicar filtro, carga y alcance.</li>
+          <li><strong>Abre el brazo.</strong> Clic derecho sobre una pieza del brazo → Configurar agarre y secuencia. En «Qué puede tomar», elige Cualquier sólido y pulsa Aplicar filtro y alcance.</li>
           <li><strong>Comprueba el contacto.</strong> Pulsa Comprobar toma. Centra la cara naranja sobre el cubo. Puedes ajustar el alcance de toma entre 1,8 y 5 cm. Si indica distancia, alineación o filtro, corrige eso y vuelve a comprobar.</li>
           <li><strong>Haz una entrega.</strong> Desmarca Repetir la secuencia y pulsa Iniciar secuencia. El brazo toma el cubo, gira a B y lo suelta. Con un brazo nuevo no hace falta enseñar A y B otra vez.</li>
           <li><strong>Comprueba el resultado.</strong> Abre P → Mecanismos. Debe mostrar «Ciclo completado» y una entrega. Sin Repetir queda en B. Usa Ir a A · sin tomar para volver; para varias entregas, activa Repetir antes de iniciar.</li>
@@ -966,6 +967,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261128-toma-sala-1" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261128-toma-sala-1" defer></script>
-  <script src="assets/js/boot.js?v=20261130-construction-1" defer></script>
+  <script src="assets/js/boot.js?v=20261130-brazo-vuelo-1" defer></script>
 </body>
 </html>

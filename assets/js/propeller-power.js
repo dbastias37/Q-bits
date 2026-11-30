@@ -21,8 +21,10 @@
   const canLift=!reason&&maxForce>mass*gravity*1.03;
   if(!reason&&!canLift)reason='overload';
   const vy=finite(s.vy),target=s.landing?0:config({height:s.targetHeight}).height;
-  let fy=mass*Math.max(0,gravity+clamp((target-height)*5-vy*3.5,-4,3));
-  let fx=mass*clamp(finite(s.targetVx)-finite(s.vx),-1.5,1.5)*2,fz=mass*clamp(finite(s.targetVz)-finite(s.vz),-1.5,1.5)*2;
+  const assisted=s.carrierAssist&&!s.landing;
+  let fy=mass*Math.max(0,gravity+clamp((target-height)*(assisted?36:5)-vy*(assisted?12:3.5),-4,3));
+  const velocityGain=assisted?10:2;
+  let fx=mass*clamp((finite(s.targetVx)-finite(s.vx))*velocityGain,-3,3),fz=mass*clamp((finite(s.targetVz)-finite(s.vz))*velocityGain,-3,3);
   const asked=Math.hypot(fx,fy,fz),cap=asked?Math.min(1,maxForce/asked):0;fx*=cap;fy*=cap;fz*=cap;
   // A loaded drone may settle when a new payload exceeds capacity; it cannot
   // create extra lift. Static overload is a failed start, not negative energy.

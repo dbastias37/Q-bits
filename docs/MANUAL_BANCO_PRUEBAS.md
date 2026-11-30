@@ -111,7 +111,7 @@ El brazo repite dos posturas que tú guardas: A para tomar y B para soltar. Unir
 1. Crea el brazo. En la sala, abre Q → Máquinas, elige Brazo Q-bits y confirma con clic. Aparece completo y detenido, con A preparada para un cubo en el suelo y B a un cuarto de vuelta.
 2. Déjalo en el suelo, con espacio alrededor. Para aprender, usa el brazo recién creado y separado de otras máquinas. Su base se fija durante el movimiento; no necesitas unirla a una cinta. Su energía interna permite la primera prueba.
 3. Prepara un cubo normal. Elígelo desde Q → Piezas, confirma con clic. Acércalo debajo de la cara naranja del extremo del brazo. Apóyalo en el suelo y suéltalo sin Shift, para que quede separado. C permite agacharte.
-4. Abre el brazo. Clic derecho sobre una pieza del brazo → Configurar agarre y secuencia. En «Qué puede tomar», elige Cualquier sólido y pulsa Aplicar filtro, carga y alcance.
+4. Abre el brazo. Clic derecho sobre una pieza del brazo → Configurar agarre y secuencia. En «Qué puede tomar», elige Cualquier sólido y pulsa Aplicar filtro y alcance.
 5. Comprueba el contacto. Pulsa Comprobar toma. Centra la cara naranja sobre el cubo. Puedes ajustar el alcance de toma entre 1,8 y 5 cm. Si indica distancia, alineación o filtro, corrige eso y vuelve a comprobar.
 6. Haz una entrega. Desmarca Repetir la secuencia y pulsa Iniciar secuencia. El brazo toma el cubo, gira a B y lo suelta. Con un brazo nuevo no hace falta enseñar A y B otra vez.
 7. Comprueba el resultado. Abre P → Mecanismos. Debe mostrar «Ciclo completado» y una entrega. Sin Repetir queda en B. Usa Ir a A · sin tomar para volver; para varias entregas, activa Repetir antes de iniciar.
@@ -129,7 +129,7 @@ Si algo se atasca, abre el panel y pulsa Detener. Se libera el objeto y se frena
 
 Unión y programación son cosas distintas. Un brazo puede estar bien unido y tener el agarre fuera de la trayectoria. La cara naranja debe pasar por encima de la carga. Si la cinta va demasiado rápido para tomarla, baja sus rpm o detén la cinta durante la prueba.
 
-El brazo mide como carga el objeto que sostiene. El menor límite entre pinza y ejes determina el máximo configurado. Una unidad equivale al peso de un Q-bit estándar. El peso de los eslabones y del objeto exige torque durante el movimiento, y el brazo y la cinta pueden compartir batería.
+Ajusta **Carga máxima de la pinza (u)** y suelta la barra para guardar el valor. El brazo del catálogo empieza con 8 u. Solo cuenta el objeto que sostiene la pinza. El menor límite entre pinza y ejes determina el máximo configurado. Una unidad equivale al peso de un Q-bit estándar. El peso de los eslabones y del objeto exige torque durante el movimiento, y el brazo y la cinta pueden compartir batería.
 
 ## 3 · Cintas y baterías
 
@@ -185,7 +185,7 @@ Repisa: almacena el objeto real. Al recuperarlo, los controles quedan detenidos.
 
 - No se mueve: lee el estado del mecanismo y comprueba la energía, el límite de carga y el espacio para moverse.
 - Espera sin tomar: usa Comprobar toma; revisa que el cubo esté suelto, centrado bajo la cara naranja y dentro del alcance configurado. Detén sus rutas y suéltalo de tu mano.
-- Toma otro objeto: selecciona una pieza específica o un filtro de tipo/color y pulsa Aplicar filtro, carga y alcance.
+- Toma otro objeto: selecciona una pieza específica o un filtro de tipo/color y pulsa Aplicar filtro y alcance.
 - Choca durante el giro: Detener, despejar el recorrido, ajustar A/B y probar el movimiento vacío.
 - No vuelve a A: una sola entrega termina en B. Usa Ir a A o activa Repetir para el siguiente ciclo.
 - La unión dejó todo sin funcionar: comprueba si el montaje estorba el recorrido o si otro rotor alcanzó su límite de carga conectada.
