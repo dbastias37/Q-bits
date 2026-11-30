@@ -16,7 +16,7 @@ const hook=`
   applyPreferences({physicsHz:60,quality:'custom',style:'clean',shadows:style,fps:60,markers:true,markerMotion:true,music:false,guideVoice:false,footsteps:false,joinSounds:false});
   position.splice(0,3,0,1.68,2);camera.splice(0,3,...position);yaw=0;pitch=-.58;resize();
   for(let i=0;i<144;i++){
-   const q=Q();q.setFromEuler(i*.006,i*.01,i*.015);const g=makeGroup([{id:i+1,weight:1,shape:i%9===1?'coupler':i%9===2?'pyramid':'cube',
+   const q=Q();q.setFromEuler(i*.006,i*.01,i*.015);const g=makeGroup([{id:i+1,weight:1,shape:i>=64&&i<128?'cube':i%9===1?'coupler':i%9===2?'pyramid':'cube',
     q,p:V((i%12-6)*.123,.06+Math.floor(i/96)*.18,-.42-Math.floor(i/12)*.123)}],q);g.body.sleep();
   }
   resetSimulationClock(null,true);redraw=true;index=0;draws=0;
@@ -26,6 +26,9 @@ const hook=`
   const g=groups[56];
   if(stage==='selection'){selected={g,part:g.parts[0]};multiSelection=[g];}
   if(stage==='pan')yaw=.29;
+  if(stage==='edge')yaw=.83;
+  if(stage==='away')yaw=2;
+  if(stage==='return-edge')yaw=-.65;
   if(stage==='back'){yaw=0;selected=null;multiSelection=[];}
   if(stage==='teleport'){g.body.position.x+=.47;g.body.position.y+=.25;g.body.quaternion.setFromEuler(.4,.15,.75);}
   if(stage==='mood')Object.assign(g.parts[0].mood,{state:'excited',blend:[0,1,0]});
@@ -57,7 +60,7 @@ async function capture(browser,root,style){
   await page.addStyleTag({content:'body * {visibility:hidden!important;} #room {visibility:visible!important;z-index:2147483647!important;} body::before, body::after {display:none!important;}'});
   const renderer=await page.evaluate(s=>window.sceneForProbe(s),style),rows=[];
   const cdp=await context.newCDPSession(page);
-  for(const stage of ['settle','idle','selection','pulse','pan','back','teleport','mood','wake','remove']){
+  for(const stage of ['settle','idle','selection','pulse','pan','edge','away','return-edge','back','teleport','mood','wake','remove']){
    const result=await page.evaluate(s=>window.stepProbe(s),stage);
    assert.equal(result.error,0,stage);
    if(stage==='idle'){

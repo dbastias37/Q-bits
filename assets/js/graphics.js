@@ -21,6 +21,7 @@
   }catch(_){/* Vertex arrays are optional on WebGL 1. */}
   const buffers=new Map();
   function configure(layout,enable=false){
+   if(typeof layout==='function'){layout();return;}
    for(let i=0;i<attributes.length;i++){
     const [location,offset]=attributes[i];if(location<0)continue;
     if(enable)gl.enableVertexAttribArray(location);
@@ -31,11 +32,11 @@
    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
    if(!arrays){configure(layout);return;}
    let variants=buffers.get(buffer),array=variants?.get(layout);
-   if(array){arrays.bind(array);return;}
+   if(array){arrays.bind(array);return true;}
    array=arrays.create();
    if(!array){arrays.bind(null);configure(layout);return;}
    arrays.bind(array);configure(layout,true);
-   if(!variants){variants=new Map();buffers.set(buffer,variants);}variants.set(layout,array);
+   if(!variants){variants=new Map();buffers.set(buffer,variants);}variants.set(layout,array);return true;
   }
   // Screen effects use the default VAO. Their attributes must never overwrite
   // one of the immutable scene layouts, even when a program reuses a location.

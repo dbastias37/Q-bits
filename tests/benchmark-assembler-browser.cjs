@@ -53,6 +53,7 @@ frame = function(timestamp) {
   const s=sample, begin=performance.now();
   s.draws=0; s.renderMs=0;
   const transaction=!!__testGame.getFamilyGroupingJob?.();
+  if(s.pan)__testGame.setLook({yaw:Math.sin(window.panIndex++*.035)*.8});
   originalFrame(timestamp);
   const work=performance.now()-begin;
   s.work.push(work);
@@ -67,12 +68,13 @@ frame = function(timestamp) {
       timeline:s.timeline,tick:__testGame.getTickState(), activity:stress.activity()});
   }
 };
-window.measureFrames = count => {
+window.panIndex=0;
+window.measureFrames = (count,pan) => {
   if(sample) throw Error('Overlapping samples');
   running=true;
   resetSimulationClock(null);
   return new Promise(resolve=>{
-    sample={count,resolve,work:[],timeline:[],render:[],intervals:[],drawCount:0,last:null};
+    sample={count,pan,resolve,work:[],timeline:[],render:[],intervals:[],drawCount:0,last:null};
     requestAnimationFrame(frame);
   });
 };
@@ -124,34 +126,39 @@ async function run() {
     const idleWarmup=Number(options['idle-warmup']||4);
     if(!Number.isInteger(idleWarmup)||idleWarmup<3) throw Error('Invalid idle warm-up');
     const mode=options.mode||'instant';
-    if (!['instant','staged','rest','pile','families','pieces','mechanism'].includes(mode)) throw Error('Invalid release mode');
+    if (!['instant','staged','rest','pan','pile','families','pieces','mechanism'].includes(mode)) throw Error('Invalid release mode');
+    const dismantled=options.material==='dismantled';
+    if(dismantled&&mode!=='pan')throw Error('Dismantled camera fixture requires --mode=pan');
     const charged=options.charged==='true',emotions=options.emotions!=='off';
-    const data=await page.evaluate(({hz,mode,charged,emotions})=>{
+    const data=await page.evaluate(({hz,mode,charged,emotions,dismantled})=>{
       const t=__testGame;
       document.body.dataset.booting='false';
       for(const id of ['boot-screen','main-screen','wake-screen','panel','story-dialogue']) document.getElementById(id).hidden=true;
       t.applyPreferences({cubeEmotions:emotions,physicsHz:hz,disassemblyMode:mode==='staged'?'staged':'instant',shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
         music:false,guideVoice:false,footsteps:false,joinSounds:false});
-      const setup=mode==='rest'?prepareRestControl():stress.setup();
+      const setup=(mode==='rest'||mode==='pan'&&!dismantled)?prepareRestControl():stress.setup();
       if(charged)for(const g of t.groups)for(const part of g.parts)part.mood.energy=1;
       const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
       return {setup,emotions:t.getVisuals().cubeEmotions,contactWasmLoaded:Boolean(window.QBitsContactModule),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
         drawingBuffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
-    },{hz,mode,charged,emotions});
+    },{hz,mode,charged,emotions,dismantled});
     if(blockWasm && (!blockedWasmRequests || data.contactWasmLoaded)) throw Error('Wasm download failure was not reproduced');
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
+    if(dismantled)await page.evaluate(()=>{
+     __testGame.setRunning(true);stress.release();__testGame.setRunning(false);stress.placeAtRest();
+    });
     const monitors=options.monitors!=='off';
     if(monitors){await page.keyboard.press('F2'); await page.keyboard.press('F3');}
     await page.waitForFunction(open=>document.getElementById('matter-monitor').hidden!==open && document.getElementById('process-monitor').hidden!==open,monitors);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Performance.enable',{timeDomain:'threadTicks'});
     const ticks = async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
-    async function phase(name, count) {
+    async function phase(name, count, pan=false) {
       const before=await ticks();
       const start=await page.evaluate(()=>__testGame.getTickState());
-      const result=await page.evaluate(n=>Promise.race([measureFrames(n), new Promise((_,reject)=>setTimeout(()=>reject(Error('No complete RAF sample')),180000))]),count);
+      const result=await page.evaluate(([n,pan])=>Promise.race([measureFrames(n,pan), new Promise((_,reject)=>setTimeout(()=>reject(Error('No complete RAF sample')),180000))]),[count,pan]);
       const after=await ticks();
       // The previous loop scheduled one final RAF, which must drain before a new one starts.
       await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
@@ -189,7 +196,7 @@ async function run() {
       const stored=await page.evaluate(()=>__testGame.familyInventoryCount());
       if(before!==2000||stored!==1524)throw Error('Incomplete inventory transfer');
       stages.transfer.stored=stored;
-    }else if(mode==='rest'||mode==='pile'){
+    }else if(mode==='rest'||mode==='pan'||mode==='pile'){
       const settleSeconds=Number(options.settle||(mode==='pile'?14:0));
       if(!Number.isInteger(settleSeconds)||settleSeconds<0)throw Error('Invalid settling duration');
       if(mode==='pile'){
@@ -201,11 +208,20 @@ async function run() {
         await page.evaluate(count=>{for(let i=0;i<count;i++)__testGame.advanceSimulation(1/60);},Math.min(12,remaining));
       }
       stages.precondition={simulatedSeconds:settleSeconds,charged};
-      await phase('idle-warmup',idleWarmup);
-      stages.idle=await phase('idle',count);
+      if(mode==='pan'){
+       if(!dismantled)await page.evaluate(()=>{const g=__testGame.groups[1000];__testGame.setSelected({g,part:g.parts[0]});});
+       await phase('pan-warmup',idleWarmup,true);
+       stages.pan=await phase('pan',count,true);
+       if(!stages.pan.draws||stages.pan.activity.sleeping!==2000)throw Error('Incomplete camera sweep');
+      }else{
+       await phase('idle-warmup',idleWarmup);
+       stages.idle=await phase('idle',count);
+      }
       if(mode==='rest'&&(stages.idle.activity.sleeping!==2000||data.setup.selected)) throw Error('Rest control setup changed');
-      await page.evaluate(()=>__testGame.setLook({yaw:.12}));
-      stages.look=await phase('look',4);
+      if(mode!=='pan'){
+       await page.evaluate(()=>__testGame.setLook({yaw:.12}));
+       stages.look=await phase('look',4);
+      }
     }else {
       await phase('warmup',4);
       stages.armed=await phase('armed',count);
@@ -241,7 +257,7 @@ async function run() {
     if(errors.length) throw Error(errors.join('\n'));
     const report={browser:browser.version(),gameSha256:hash(game),
       runtimeSha256:Object.fromEntries(Object.entries(runtime).map(([file,bytes])=>[path.basename(file),hash(bytes)])),
-      viewport:[width,height],mode,monitors,blockedWasmRequests,idleWarmup,phaseFrames:count,...data,...stages};
+      viewport:[width,height],mode,dismantled,monitors,blockedWasmRequests,idleWarmup,phaseFrames:count,...data,...stages};
     const json=JSON.stringify(report,null,2)+'\n';
     if(options.output) fs.writeFileSync(options.output,json); else process.stdout.write(json);
   } finally {await browser.close();}

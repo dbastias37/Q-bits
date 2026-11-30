@@ -159,7 +159,7 @@
       if(frameCount){
         const ordered=frameIntervals.slice(0,frameCount).sort();
         const mean=ordered.reduce((sum,ms)=>sum+ms,0)/frameCount,p95=ordered[Math.ceil(.95*frameCount)-1];
-        setText($('process-cadence'),'Bucle '+(1000/mean).toFixed(1)+' Hz · p95 '+p95.toFixed(1)+' ms');
+        setText($('process-cadence'),'Bucle RAF '+(1000/mean).toFixed(1)+' Hz · p95 '+p95.toFixed(1)+' ms');
       }
       const elapsed=time-sampleStart;sampleStart=time;nextTrace=time+interval;
       latest??=Object.create(null);

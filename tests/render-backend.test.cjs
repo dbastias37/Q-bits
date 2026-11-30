@@ -45,3 +45,16 @@ test('failed vertex array allocation retains the regular rendering path',()=>{
  const bindings=api.geometryBindings(f.gl,attributes);bindings.bind({},true);
  assert.equal(f.current,null);assert.equal(f.states.get(null).pointers.size,4);assert.equal(f.states.get(null).pointers.get(3).offset,36);
 });
+
+for(const mode of ['core','extension','none'])test('stationary mesh bindings reuse the layout when supported · '+mode,()=>{
+ const f=fakeGL(mode),bindings=api.geometryBindings(f.gl,attributes),buffer={};
+ let calls=0;
+ const layout=()=>{calls++;f.gl.enableVertexAttribArray(6);f.gl.vertexAttribPointer(6,4,f.gl.FLOAT,false,80,52);};
+ for(let i=0;i<3;i++){
+  assert.equal(Boolean(bindings.bind(buffer,layout)),mode!=='none');
+  assert.equal(f.states.get(f.current).pointers.get(6).offset,52);
+  bindings.unbind();
+ }
+ assert.equal(calls,mode==='none'?3:1);
+ bindings.release(buffer);assert.equal(f.states.size,1);
+});
