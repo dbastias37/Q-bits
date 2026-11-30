@@ -363,24 +363,46 @@ for (const mode of ['campaign', 'lab']) {
   }
 }
 
-test('real RAF autosaves at fifteen seconds, then waits another interval before the next save', async () => {
-  const clock = { now: 0 }, mem = memory(), game = await prepared(mem, clock), { t } = game;
+test('a long timer checkpoints activity once and stays idle until another edit', async () => {
+  const mem = memory(), game = await prepared(mem), {t} = game;
   assert(t.newSavedGame('lab'));
-  const first = t.addQubit([1, .3, 0]).parts[0].id;
-  const writes = mem.slotWrites();
-  clock.now = 14999; game.frame(clock.now);
-  assert.equal(mem.slotWrites(), writes);
-  assert(!savedPieceIds(mem).includes(first));
-  clock.now = 15000; game.frame(clock.now);
-  assert.equal(mem.slotWrites(), writes + 1);
+  const first=t.addQubit([1,.3,0]).parts[0].id, writes=mem.slotWrites();
+  game.advanceTimers(599999);
+  assert.equal(mem.slotWrites(),writes);
+  game.advanceTimers(1);
   assert(savedPieceIds(mem).includes(first));
-  const second = t.addQubit([-1, .3, 0]).parts[0].id;
-  clock.now = 29999; game.frame(clock.now);
-  assert.equal(mem.slotWrites(), writes + 1);
-  assert(!savedPieceIds(mem).includes(second));
-  clock.now = 30000; game.frame(clock.now);
-  assert.equal(mem.slotWrites(), writes + 2);
+  assert.equal(mem.slotWrites(),writes+1);
+  game.advanceTimers(1200000);
+  assert.equal(mem.slotWrites(),writes+1);
+  const second=t.addQubit([-1,.3,0]).parts[0].id;
+  game.advanceTimers(600000);
   assert(savedPieceIds(mem).includes(second));
+  assert.equal(mem.slotWrites(),writes+2);
+});
+
+test('repeated pause, save and tab exit keep one durable snapshot until another edit', async () => {
+  const mem=memory(), game=await prepared(mem), {t,sandbox}=game;
+  assert(t.newSavedGame('lab'));
+  t.addQubit([1,.3,0]);
+  sandbox.document.hidden=true; sandbox.document.dispatchEvent({type:'visibilitychange'});
+  const raw=mem.raw('lab'), writes=mem.slotWrites();
+  click(game,'pause-save'); sandbox.dispatchEvent({type:'pagehide'});
+  assert.equal(mem.slotWrites(),writes); assert.equal(mem.raw('lab'),raw);
+  t.addQubit([-1,.3,0]); click(game,'pause-save');
+  assert.equal(mem.slotWrites(),writes+1);
+});
+
+test('a stale live session cannot overwrite a bank saved by a second tab', async () => {
+  const mem=memory(), first=await prepared(mem), a=first.t;
+  assert(a.newSavedGame('lab')); a.openPauseMenu();
+  const second=await prepared(mem), b=second.t;
+  assert(b.continueSavedGame('lab')); const id=b.addQubit([1,.3,0]).parts[0].id;
+  assert(b.saveCurrentGame().ok);
+  const bytes=mem.raw('lab');
+  assert.equal(a.saveCurrentGame({manual:true}).conflict,true);
+  assert.equal(mem.raw('lab'),bytes);
+  a.showSavedGames('lab'); assert(a.continueSavedGame('lab'));
+  assert(a.groups.some(g=>g.parts.some(p=>p.id===id)));
 });
 
 test('pause, the explicit Save button, pagehide and hiding the page persist the current bank', async () => {
@@ -414,19 +436,19 @@ test('saving defers held pieces and unfinished placement without cancelling them
   t.grabQubit({ g, part: g.parts[0], point: g.body.position.clone(), distance: .6 });
   const held = t.getHeld(), original = mem.raw('lab');
   assert(held);
-  clock.now = 15000; t.autosaveGame(clock.now);
+  clock.now = 600000; game.advanceTimers(600000);
   assert.equal(mem.raw('lab'), original);
   assert.equal(t.getHeld(), held);
   assert.equal(t.saveCurrentGame({ manual: true }).deferred, true);
   assert.match(element(game, 'pause-save-status').textContent, /suelta la pieza/);
   t.releaseQubit();
-  clock.now = 16000; t.autosaveGame(clock.now);
+  clock.now = 630000; game.advanceTimers(30000);
   assert(savedPieceIds(mem).includes(g.parts[0].id));
   t.setLook({ camera: [2, 2.5, 2], yaw: 0, pitch: Math.atan2(-2.5, 2) });
   assert(t.beginCreationPlacement('cube'));
   const draft = t.getCreationPreview(), saved = mem.raw('lab');
   assert(draft);
-  clock.now = 31000; t.autosaveGame(clock.now);
+  clock.now = 1230000; game.advanceTimers(600000);
   assert.equal(mem.raw('lab'), saved);
   assert.equal(t.getCreationPreview(), draft);
   assert.equal(t.saveCurrentGame({ manual: true }).deferred, true);
@@ -513,4 +535,20 @@ test('legacy campaign credits survive Nueva campaña and a reload before its fad
   assert.equal(reader.t.story.scene, 'intro');
   assert(reader.t.newSavedGame('campaign'));
   assert.equal(reader.t.getWorkshopProfile().credits, 12, 'another restart cannot claim the old reward again');
+});
+
+test('the public save result stays plain and independent of the hydrated return scene',async () => {
+  const mem=memory(),{t}=await prepared(mem);
+  assert(t.newSavedGame('lab'));
+  t.addQubit([1,.4,0]);
+  const result=t.saveCurrentGame(),raw=mem.raw('lab');
+  assert(result.ok);
+  const plainPart=result.save.data.snapshot.groups[0].parts[0];
+  const livePart=t.story.lab.groups[0].parts[0];
+  assert.equal(typeof plainPart.p.vadd,'undefined');
+  assert.equal(typeof livePart.p.vadd,'function');
+  plainPart.mood.name='edited returned data';plainPart.p.x=230;
+  assert.notEqual(livePart.mood.name,plainPart.mood.name);assert.notEqual(livePart.p.x,plainPart.p.x);
+  assert.equal(result.save,result.save);
+  assert.equal(mem.raw('lab'),raw);
 });

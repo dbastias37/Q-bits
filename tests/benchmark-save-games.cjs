@@ -78,7 +78,8 @@ function setup(version,pieces){
   const source=fs.readFileSync(path.join(directory,'assets/js/save-games.js'),'utf8');
   const needle='return Object.freeze({VERSION, FORMAT, KEYS, validate, createStore});';
   assert.equal(source.split(needle).length,2,'Diagnostic save-module insertion must be unique');
-  const storeNeedle='return Object.freeze({read, write});';
+  const storeNeedle=source.match(/return Object\.freeze\(\{read, write(?:, revision, verify)?\}\);/)?.[0];
+  assert(storeNeedle,'Store export missing');
   assert.equal(source.split(storeNeedle).length,2,'Diagnostic store insertion must be unique');
   options.saveGamesSource=source.replace(storeNeedle,wrapFunctions(['read','write','readFrom','remember'])+'\n'+storeNeedle)
    .replace(needle,wrapFunctions(['checkJson','checkParsedJson','checkParsedPrototypes','checkLab','checkCampaign','validate','inspect','inspectParsed'])+'\n'+needle);

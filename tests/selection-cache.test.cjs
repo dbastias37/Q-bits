@@ -51,3 +51,22 @@ test('cached projected bounds preserve every visible material corner and refresh
   assert.equal(bounds(g),actual,'stationary bounds are reused');g.body.position.z-=.01;const moved=bounds(g);if(moved)for(const key of Object.keys(moved))assert(Math.abs(moved[key]-reference()[key])<1e-6,key);
  }
 });
+
+test('callout placement keeps exhaustive scores while excluding distant projected bounds',()=>{
+ const instrumented=source.replace('window.__selectionScreenBounds=screenBounds;',
+  'window.placeHint=placeCallout;window.__selectionScreenBounds=screenBounds;');
+ const optimized=fixture(instrumented),reference=fixture(instrumented.replace('if(groups.length>=128&&scale>0&&Number.isFinite(scale))','if(false)'));
+ for(const {t} of [optimized,reference]){
+  for(let i=0;i<216;i++){
+   const g=t.addQubit([(i%12-6)*.32,.3+(i%5)*.29,-.02-Math.floor(i/12)*.13]);
+   g.body.quaternion.setFromEuler(i*.04,i*.07,0);
+  }
+ }
+ for(const [camera,yaw,pitch] of [[[0,1.1,1],.12,-.3],[[.4,.9,-1],-.4,.22],[[0,1.3,1.5],1.6,.1]]){
+  for(const game of [optimized,reference])game.t.setLook({camera,yaw,pitch});
+  for(const anchor of [{x:16,y:16},{x:400,y:270},{x:1080,y:580}]){
+   const outcome=g=>JSON.stringify(g.sandbox.placeHint(g.t.groups[0],anchor));
+   assert.equal(outcome(optimized),outcome(reference));
+  }
+ }
+});

@@ -11,7 +11,9 @@
   const KEYS = Object.freeze({lab:'qbits.save.lab.v1', campaign:'qbits.save.campaign.v1'});
   const SHAPES = new Set(['cube', 'pyramid', 'tetra', 'coupler']);
   const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-  const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+  const own = Object.hasOwn;
+  const ownKeys = Reflect.ownKeys, descriptorOf = Object.getOwnPropertyDescriptor, prototypeOf = Object.getPrototypeOf;
+  const isArray = Array.isArray;
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const modeValid = mode => typeof mode === 'string' && own(KEYS, mode);
   const finite = Number.isFinite;
@@ -43,13 +45,16 @@
     }
     check(typeof value === 'object', 'El guardado contiene un valor que no admite JSON.');
     check(!ancestors.has(value), 'El guardado contiene una referencia circular.');
-    const keys = Reflect.ownKeys(value), array = Array.isArray(value), proto = Object.getPrototypeOf(value);
-    const plain = proto === null || Object.getPrototypeOf(proto) === null;
-    const coordinates = !array && (keys.length === 3 || keys.length === 4) &&
-      keys.every(key => ['x', 'y', 'z', 'w'].includes(key)) && ['x', 'y', 'z'].every(key => own(value, key));
-    check(array || plain || coordinates, 'El guardado contiene un objeto que no admite JSON.');
-    for (let parent = value; parent !== null; parent = Object.getPrototypeOf(parent)) {
-      check(!Object.getOwnPropertyDescriptor(parent, 'toJSON'), 'El guardado no admite conversiones toJSON.');
+    const keys = ownKeys(value), array = isArray(value), proto = prototypeOf(value);
+    const plain = proto === null || prototypeOf(proto) === null;
+    if (!array && !plain) {
+      const coordinates = (keys.length === 3 || keys.length === 4) &&
+        keys.every(key => key === 'x' || key === 'y' || key === 'z' || key === 'w') &&
+        own(value, 'x') && own(value, 'y') && own(value, 'z');
+      check(coordinates, 'El guardado contiene un objeto que no admite JSON.');
+    }
+    for (let parent = value; parent !== null; parent = prototypeOf(parent)) {
+      check(!descriptorOf(parent, 'toJSON'), 'El guardado no admite conversiones toJSON.');
     }
     if (array) check(keys.length === value.length + 1, 'El guardado contiene una lista incompleta o con propiedades adicionales.');
     ancestors.add(value);
@@ -58,7 +63,7 @@
         if (array && key === 'length') continue;
         check(typeof key === 'string' && !UNSAFE_KEYS.has(key), 'El guardado contiene una clave no permitida.');
         if (array) check(/^(0|[1-9]\d*)$/.test(key) && Number(key) < value.length, 'El guardado contiene una propiedad de lista no permitida.');
-        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+        const descriptor = descriptorOf(value, key);
         check(descriptor && own(descriptor, 'value') && descriptor.enumerable, 'El guardado no admite propiedades calculadas u ocultas.');
         const entry = descriptor.value;
         if (!array && entry === undefined) continue;
@@ -100,10 +105,10 @@
     // Check again even on a cache hit: adding/removing a prototype JSON hook
     // must not turn an old validation result into permission to overwrite it.
     for (let parent = Object.prototype; parent !== null; parent = Object.getPrototypeOf(parent)) {
-      check(!Object.getOwnPropertyDescriptor(parent, 'toJSON'), 'El guardado no admite conversiones toJSON.');
+      check(!descriptorOf(parent, 'toJSON'), 'El guardado no admite conversiones toJSON.');
     }
     if (arrays) for (let parent = Array.prototype; parent !== null; parent = Object.getPrototypeOf(parent)) {
-      check(!Object.getOwnPropertyDescriptor(parent, 'toJSON'), 'El guardado no admite conversiones toJSON.');
+      check(!descriptorOf(parent, 'toJSON'), 'El guardado no admite conversiones toJSON.');
     }
   }
 
@@ -322,9 +327,10 @@
     // retain a decoded graph or a caller-visible object. Every access still
     // reads storage, so another tab, deletion and denied access remain visible.
     const checked = {lab:null, campaign:null};
+    let sequence = 0;
     function remember(mode, raw, result) {
       checked[mode] = result.status === 'ready' ? {
-        raw, arrays:result.arrays,
+        raw, revision:++sequence, arrays:result.arrays,
         createdAt:result.save.createdAt, savedAt:result.save.savedAt
       } : null;
     }
@@ -353,13 +359,34 @@
       try { return readFrom(access(), mode); }
       catch (error) { return {status:'unavailable', error:message(error, 'El almacenamiento local no está disponible.')}; }
     }
-    function write(mode, data, {replace = false} = {}) {
+    function revision(mode) { return checked[mode]?.revision ?? 0; }
+    function verify(mode, expected) {
+      try {
+        const previous = readFrom(access(), mode, true);
+        if (previous.status === 'unavailable') return {ok:false, error:previous.error};
+        if (previous.status !== 'ready' || revision(mode) !== expected) return conflict();
+        return {ok:true, unchanged:true};
+      } catch (error) { return {ok:false, error:message(error, 'No se pudo verificar el guardado.')}; }
+    }
+    function conflict() {
+      return {ok:false, conflict:true, error:'La ranura cambió en otra pestaña. Abre Partidas guardadas y continúa desde la copia actual.'};
+    }
+    // The bank consumes the decoded data to hydrate vectors before commit.
+    // Expose a separate ordinary JSON result only when a caller requests it.
+    function prepareResult(save, raw, prepareData) {
+      if (!prepareData) return {ok:true, save};
+      prepareData(save.data);
+      let plain;
+      return {ok:true, get save() { return plain ??= JSON.parse(raw); }};
+    }
+    function write(mode, data, {replace = false, expected, skipUnchanged = false, prepareData} = {}) {
       if (!modeValid(mode)) return {ok:false, error:'El modo de guardado no es válido.'};
       try {
         const target = access();
         check(typeof target.setItem === 'function', 'No se puede escribir en el almacenamiento local.');
         const previous = readFrom(target, mode, true);
         check(previous.status !== 'unavailable', previous.error || 'No se pudo leer el guardado anterior.');
+        if (!replace && expected !== undefined && revision(mode) !== expected) return conflict();
         check(replace === true || previous.status === 'empty' || previous.status === 'ready', 'El guardado anterior se conserva: '+previous.error);
         const result = validate(mode, data);
         check(result.ok, result.error);
@@ -369,6 +396,17 @@
         const createdAt = retained ? retained.createdAt : time;
         const savedAt = Math.max(time, retained ? retained.savedAt : createdAt);
         const serialized = JSON.stringify({format:FORMAT, version:VERSION, mode, savedAt, createdAt, data});
+        if (skipUnchanged && retained) {
+          // Compare the payload even if the wall clock advanced. Only reuse
+          // bytes with our own envelope layout; imported key ordering is valid.
+          const header = (savedAt,createdAt) => JSON.stringify({format:FORMAT,version:VERSION,mode,savedAt,createdAt}).slice(0,-1)+',';
+          const raw = checked[mode].raw, previousHeader = header(retained.savedAt,retained.createdAt);
+          if (raw.startsWith(previousHeader) && raw.slice(previousHeader.length) === serialized.slice(header(savedAt,createdAt).length)) {
+            const result = prepareResult(JSON.parse(raw), raw, prepareData);
+            result.unchanged = true;
+            return result;
+          }
+        }
         const save = JSON.parse(serialized);
         // Validate the final bytes before trusting them on a later cache hit.
         // The injected clock or JSON hooks must not promote an invalid record.
@@ -376,12 +414,14 @@
         check(inspected.status === 'ready', inspected.error);
         // Web Storage setItem is atomic on failure. Do not remove the old key,
         // create a second multi-megabyte backup slot, or expose live references.
+        const prepared = prepareResult(save, serialized, prepareData);
+        if (!replace && expected !== undefined && (target.getItem(KEYS[mode]) ?? null) !== (checked[mode]?.raw ?? null)) return conflict();
         target.setItem(KEYS[mode], serialized);
         remember(mode, serialized, inspected);
-        return {ok:true, save};
+        return prepared;
       } catch (error) { return {ok:false, error:message(error, 'No se pudo guardar la partida.')}; }
     }
-    return Object.freeze({read, write});
+    return Object.freeze({read, write, revision, verify});
   }
 
   return Object.freeze({VERSION, FORMAT, KEYS, validate, createStore});

@@ -11,6 +11,9 @@ const gameFile = path.join(root, 'assets/js/game.js');
 const game = fs.readFileSync(gameFile, 'utf8');
 const runtime = Object.fromEntries(['cannon.min.js','graphics.js'].map(name =>
   [path.join(root,'assets/js',name),fs.readFileSync(path.join(root,'assets/js',name))]));
+const wasmFile=path.join(root,'assets/physics/contact-sweep.wasm');
+const wasmAvailable=fs.existsSync(wasmFile);
+if(wasmAvailable) runtime[wasmFile]=fs.readFileSync(wasmFile);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const harness = fs.readFileSync(path.join(__dirname, 'game-harness.cjs'), 'utf8');
 const hook = harness.match(/const hook = `([\s\S]*?)`;\n  scripts/)[1];
@@ -59,12 +62,12 @@ window.measureFrames = count => {
 };
 `;
 const extensions = {'.html':'text/html', '.js':'text/javascript', '.json':'application/json',
-  '.css':'text/css', '.woff2':'font/woff2', '.mp3':'audio/mpeg', '.png':'image/png', '.svg':'image/svg+xml'};
+  '.css':'text/css', '.woff2':'font/woff2', '.wasm':'application/wasm', '.mp3':'audio/mpeg', '.png':'image/png', '.svg':'image/svg+xml'};
 function quantiles(samples) {
   const sorted = samples.slice().sort((a,b)=>a-b);
   const at = p => sorted[Math.max(0,Math.ceil(p*sorted.length)-1)];
   return {count:samples.length, mean:samples.reduce((a,b)=>a+b,0)/samples.length,
-    p50:at(.5),p95:at(.95),max:at(1)};
+    p50:at(.5),p95:at(.95),p99:at(.99),max:at(1)};
 }
 async function run() {
   const browser = await chromium.launch({executablePath:process.env.QBITS_CHROMIUM || '/usr/bin/chromium',
@@ -82,15 +85,18 @@ async function run() {
         const at=game.lastIndexOf('})();');
         return route.fulfill({contentType:'text/javascript',body:game.slice(0,at)+hooks+game.slice(at)});
       }
-      if (runtime[file]) return route.fulfill({body:runtime[file],contentType:'text/javascript'});
+      if (runtime[file]) return route.fulfill({body:runtime[file],contentType:extensions[path.extname(file)]});
       return route.fulfill({path:file,contentType:extensions[path.extname(file)]||'application/octet-stream'});
     });
     await page.addInitScript(()=>{let seed=731; Math.random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);});
     await page.goto('http://qbits.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.stressReady,null,{timeout:45000}).catch(e=>{throw Error(e.message+' '+errors.join('\n'));});
+    if(wasmAvailable) await page.waitForFunction(()=>Boolean(window.QBitsContactModule),null,{timeout:10000});
     // Drain the boot RAF before starting an isolated production loop.
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const hz=Number(options.hz||240);
+    const idleWarmup=Number(options['idle-warmup']||4);
+    if(!Number.isInteger(idleWarmup)||idleWarmup<3) throw Error('Invalid idle warm-up');
     const mode=options.mode||'instant';
     if (!['instant','staged'].includes(mode)) throw Error('Invalid release mode');
     const data=await page.evaluate(({hz,mode})=>{
@@ -102,8 +108,8 @@ async function run() {
       const setup=stress.setup();
       const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
-      return {setup,renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
-        webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
+      return {setup,contactWasmLoaded:Boolean(window.QBitsContactModule),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
+        drawingBuffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
     },{hz,mode});
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
@@ -125,7 +131,8 @@ async function run() {
         renderSubmitMs:quantiles(result.render),rafIntervalMs:intervals, rafHz:1000/intervals.mean,
         draws:result.draws, physicsSteps:result.tick.physics-start.physics,
         droppedSimulationSeconds:result.tick.droppedSeconds-start.droppedSeconds,
-        intervalsOver25Ms:result.intervals.filter(n=>n>25).length,activity:result.activity};
+        intervalsOver25Ms:result.intervals.filter(n=>n>25).length,workOverBudget:result.work.filter(ms=>ms>1000/60).length,
+        activity:result.activity};
       console.error(name, JSON.stringify(row)); return row;
     }
     const count=Number(options.frames||24);
@@ -145,13 +152,13 @@ async function run() {
     } else {
       stages.falling=await phase('falling',count);
       await page.evaluate(()=>stress.placeAtRest());
-      await phase('idle-warmup',4);
+      await phase('idle-warmup',idleWarmup);
       stages.idle=await phase('idle',count);
     }
     if(errors.length) throw Error(errors.join('\n'));
     const report={browser:browser.version(),gameSha256:hash(game),
       runtimeSha256:Object.fromEntries(Object.entries(runtime).map(([file,bytes])=>[path.basename(file),hash(bytes)])),
-      viewport:[width,height],mode,phaseFrames:count,...data,action,armed,...stages};
+      viewport:[width,height],mode,idleWarmup,phaseFrames:count,...data,action,armed,...stages};
     const json=JSON.stringify(report,null,2)+'\n';
     if(options.output) fs.writeFileSync(options.output,json); else process.stdout.write(json);
   } finally {await browser.close();}
