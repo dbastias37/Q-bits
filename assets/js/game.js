@@ -909,7 +909,7 @@ const groups=[],cargos=[],rotors=[];let rotorSerial=0;
 const routedGroups=new Set(),linkedSensorParts=new Set();
 let materialCensus=null;
 const awakeGroups=new Set(),mechanicalWakes=new Set(),floorSettleGroups=new Set();
-let idleMoodBatch=null;
+let idleMoodBatch=null, cubeEmotions=savedPreferences.cubeEmotions;
 function groupWoke(){
  const g=this.qubitGroup;
  wakeLooseIsland(this);
@@ -8875,7 +8875,7 @@ function beginRestPages(){
 function restPieceEligible(g){
  if(g.body.sleepState!==CANNON.Body.SLEEPING||g.parts.length!==1||g.virtualConveyor||g.family||restSelection.has(g))return false;
  const m=g.parts[0].mood;
- return !m.externalBattery&&!m.production&&!m.gripper&&(m.blend[1]+m.blend[2]<.001||restedPresentation(g));
+ return !m.externalBattery&&!m.production&&!m.gripper&&(!cubeEmotions||m.blend[1]+m.blend[2]<.001||restedPresentation(g));
 }
 function restPieceDrawMask(g){
  if(!renderGroupVisible(g))return 0;
@@ -11451,6 +11451,33 @@ document.querySelector('#start-puzzle').addEventListener('click',()=>{startPuzzl
 document.querySelector('#leave-puzzle').addEventListener('click',leavePuzzle);
 for(const key of ['frameSeconds','energySeconds'])document.querySelector('#'+key).addEventListener('input',e=>{puzzleConfig[key]=clamp(Number(e.target.value)||1,1,30);updatePuzzlePanel();});
 
+// The prologue and the authored care encounter use emotion to teach recovery.
+function syncCubeEmotions(){
+ const enabled=savedPreferences.cubeEmotions||story.scene==='intro'||!!story.encounter;
+ document.body.dataset.cubeEmotions=enabled?'on':'off';
+ if(enabled===cubeEmotions)return;
+ if(idleMoodBatch)flushIdleMoods();
+ cubeEmotions=enabled;
+ if(enabled){
+  for(const g of groups)registerSpeechGroup(g);
+ }else{
+  for(const g of groups)g.body.removeEventListener('collide',onSpeechCollision);
+  speech.people.clear();speech.impacts.clear();speech.queue.length=0;speech.shake=null;
+  for(const slot of speech.slots)clearSpeechSlot(slot);
+  document.querySelector('#tools').style.opacity='';
+ }
+ speech.nextHud=0;quietCanvas=null;redraw=true;updateMoodPanel();
+}
+function setCubeEmotionPreference(enabled){
+ savedPreferences.cubeEmotions=enabled;visuals.cubeEmotions=enabled;
+ syncCubeEmotions();
+ try{
+  const current=preferences.load(window.localStorage);
+  current.cubeEmotions=enabled;
+  window.localStorage.setItem(preferences.KEY,JSON.stringify(current));return true;
+ }catch{return false;}
+}
+
 // Each piece owns its state. Welding, splitting and lab snapshots retain it.
 function newMood(id,saved=null){
  const personality=Math.abs(Math.sin(id*127.1)*43758.5453)%1;
@@ -11459,19 +11486,19 @@ function newMood(id,saved=null){
 }
 function copyMood(m){return m?{...m,blend:[...m.blend],...(m.assemblyPasses?{assemblyPasses:m.assemblyPasses.map(r=>({...r}))}:{}),...(m.assemblyJoint?{assemblyJoint:{...m.assemblyJoint}}:{}),...(m.externalBattery?{externalBattery:{...m.externalBattery}}:{}),...(Array.isArray(m.sensorMachine?.members)?{sensorMachine:{...m.sensorMachine,members:m.sensorMachine.members.map(pair=>({...pair}))}}:{}),...(m.sensorConfig?{sensorConfig:{...m.sensorConfig}}:{}),...(m.sensorLink?{sensorLink:{...m.sensorLink}}:{}),...(m.gripper?{gripper:JSON.parse(JSON.stringify(m.gripper))}:{}),...(m.flight?{flight:QBitsPropellerPower.config(m.flight)}:{}),...(m.cutter?{cutter:{version:2,face:m.cutter.face}}:{}),...(m.cutPasses?{cutPasses:JSON.parse(JSON.stringify(m.cutPasses))}:{}),...(m.trajectory?{trajectory:{...m.trajectory}}:{})}:null;}
 function moodName(m){return m.state==='excited'?'Entusiasmado':m.state==='restless'?(m.severity>=3?'Alterado':'Inquieto'):'Neutro';}
-function moodColor(m){const colors=[[.53,.60,.61],[.38,.66,.56],[.76,.48,.38]],rgb=[0,0,0];for(let i=0;i<3;i++)for(let k=0;k<3;k++)rgb[k]+=colors[i][k]*m.blend[i];return rgb;}
+function moodColor(m){if(!cubeEmotions)return [.53,.60,.61];const colors=[[.53,.60,.61],[.38,.66,.56],[.76,.48,.38]],rgb=[0,0,0];for(let i=0;i<3;i++)for(let k=0;k<3;k++)rgb[k]+=colors[i][k]*m.blend[i];return rgb;}
 function moodCSS(m){return 'rgb('+moodColor(m).map(c=>Math.round(c*255)).join(',')+')';}
-function groupWilling(g){return g.parts.every(p=>p.mood.state!=='restless'&&p.mood.energy>.025);}
+function groupWilling(g){return g.parts.every(p=>(!cubeEmotions||p.mood.state!=='restless')&&p.mood.energy>.025);}
 function moodSpeed(g){
- const average=g.parts.reduce((n,p)=>n+(.5+.5*Math.min(1,p.mood.energy/.65)+p.mood.blend[1]*.16),0)/g.parts.length;
+ const average=g.parts.reduce((n,p)=>n+(.5+.5*Math.min(1,p.mood.energy/.65)+(cubeEmotions?p.mood.blend[1]*.16:0)),0)/g.parts.length;
  return clamp(average,.5,1.16)*Math.min(...g.parts.map(p=>QBitsWorkshop.movementFactors(p).speed));
 }
 function crewMoodSpeed(c){const slots=c.job?.slots.filter(s=>s.ready&&groupWilling(s.g))||[];const count=slots.reduce((n,s)=>n+groupWorkUnits(s.g),0);return count?slots.reduce((n,s)=>n+moodSpeed(s.g)*groupWorkUnits(s.g),0)/count:1;}
-function frustrate(g,reason){for(const p of g.parts)beginMoodEpisode(p.mood,reason);}
+function frustrate(g,reason){if(!cubeEmotions)return;for(const p of g.parts)beginMoodEpisode(p.mood,reason);}
 function moodObstacleStamp(g){return [g.body.position.x,g.body.position.y,g.body.position.z,...navigationObstacles(g).flatMap(b=>[b.min.x,b.min.y,b.min.z,b.max.x,b.max.y,b.max.z])].map(n=>Math.round(n*100)).join(',');}
 function queueMoodRoute(g,goal,reason='descanso'){
  stopRoute(g,false);g.pendingMoodOrder={goal:goal.clone(),reason,nextTry:simTime+1,obstacleStamp:reason==='bloqueo'?moodObstacleStamp(g):null};g.pin={point:goal.clone(),arrived:false};
- if(reason==='bloqueo'){for(const p of g.parts)p.mood.blocked=Math.max(p.mood.blocked,3);queueSpeech(g,g.parts.some(p=>p.mood.strikes>0)?'calm':'blocked',{kind:'retry-blocked',priority:68});}
+ if(cubeEmotions&&reason==='bloqueo'){for(const p of g.parts)p.mood.blocked=Math.max(p.mood.blocked,3);queueSpeech(g,g.parts.some(p=>p.mood.strikes>0)?'calm':'blocked',{kind:'retry-blocked',priority:68});}
 }
 function onPuzzleButton(g){
  if(!puzzle.active||g.route||g.haulJob)return false;
@@ -11490,20 +11517,28 @@ function beginIdleMoodBatch(seconds){
     navigationJobs.size||powerCables.length||powerReservoirs.length||cutterRuns.size||cutterPassParts.size||
     world._listeners?.preStep?.length||world._listeners?.postStep?.length)return;
  const bound=seconds+FIXED_STEP+.000001,idle=[],other=[];
+ let fullAndSleeping=false;
  for(const g of groups){
   if(g.route||g.pendingMoodOrder||g.haulJob||g.blueprintJob||g.robotHeld||g.robotGrip||g.cooler||g.storySocket||g.body.preStep||g.body.postStep)return;
   if(awakeGroups.has(g)||g.parts.length!==1||g.moodHadTask||rotors.length&&rotorForGroup(g)){other.push(g);continue;}
   const p=g.parts[0],m=p.mood;
-  if(m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory||
-     (m.state!=='neutral'&&m.state!=='excited')||m.state==='excited'&&m.energy<.82||m.energy<.025||m.calm!==0||m.agitation!==0||m.blocked!==0||!(m.personality>=0&&m.personality<=1)||
+  if(m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory){other.push(g);continue;}
+  if(!cubeEmotions){
+   if(m.energy!==1){other.push(g);continue;}
+   // Nothing to charge or animate until a wake or a topology change invalidates this batch.
+   if(g.moodLastPosition)g.moodLastPosition.copy(g.body.position);else g.moodLastPosition=g.body.position.clone();
+   fullAndSleeping=true;continue;
+  }
+  if((m.state!=='neutral'&&m.state!=='excited')||m.state==='excited'&&m.energy<.82||m.energy<.025||m.calm!==0||m.agitation!==0||m.blocked!==0||!(m.personality>=0&&m.personality<=1)||
      m.state==='neutral'&&m.fullTime+bound>=6||!m.boredOnce&&m.idle+bound>=moodSettings.idleSeconds*(.85+.3*m.personality)){other.push(g);continue;}
   idle.push(g);
  }
  if(idle.length)idleMoodBatch={idle,other,steps:[],capacity:gameBatteryCapacity(idle[0].parts[0])};
+ else if(fullAndSleeping)idleMoodBatch={other};
 }
 function flushIdleMoods(){
  const batch=idleMoodBatch;idleMoodBatch=null;
- if(!batch?.steps.length)return;
+ if(!batch?.steps?.length)return;
  for(const g of batch.idle){
   const m=g.parts[0].mood;
   const factor=.9+.2*m.personality,target=m.state==='excited'?1:0;
@@ -11520,15 +11555,37 @@ function flushIdleMoods(){
   g.moodCarried=false;g.moodDuty=false;g.moodHadTask=false;
  }
 }
+// Energy powers routes and mechanisms in both modes. Keep its units and order of operations.
+function advanceUnitCharge(part,dt,travel,effort,powered,defaultCapacity){
+ const m=part.mood;
+ if(!travel&&(powered||openingOwnsPart(part.id)||robotWorkingParts.has(part)))return;
+ const capacity=m.workshop||m.externalBattery||m.cutEnergyScale!==undefined?gameBatteryCapacity(part):defaultCapacity;
+ if(travel)m.energy=clamp(m.energy-travel*moodSettings.drain*effort*QBitsWorkshop.movementFactors(part).energy*20/capacity-dt*.0015*20/capacity,0,1);
+ else m.energy=clamp(m.energy+dt*moodSettings.recovery*(.9+.2*m.personality)*20/capacity,0,1);
+}
 function updateMoods(dt){
- if(traceCall)traceCall('updateMoods');
+ if(traceCall)traceCall(cubeEmotions?'updateMoods':'updateCubeEnergy');
  if(moodTeachingPaused())return;
  const batch=idleMoodBatch;
- if(batch){batch.steps.push(dt);if(!batch.other.length)return;}
+ if(batch){batch.steps?.push(dt);if(!batch.other.length)return;}
  let retried=false;const externalInternals=externallyPoweredInternalIds();
- const blend=1-Math.exp(-5*dt),defaultCapacity=QBitsWorkshop.SPEC.battery[1]*batterySceneScale();
+ const blend=cubeEmotions?1-Math.exp(-5*dt):0,defaultCapacity=QBitsWorkshop.SPEC.battery[1]*batterySceneScale();
  for(const g of batch?.other||groups){
-  const carried=!!held&&(held.items||[held]).some(i=>i.g===g),job=g.haulJob,slot=job?.slots.find(s=>s.g===g),task=!!(g.route||job||g.pendingMoodOrder||g.blueprintJob||g.robotHeld||g.robotGrip||robotWorkingParts.size&&g.parts.some(p=>robotWorkingParts.has(p))),duty=onPuzzleButton(g)||onCampaignPad(g)||!!g.storySocket||!!g.cooler;
+  // A loose cube can recharge without testing work, supports, agitation or gestures.
+  // Track position so the next real order starts from this tick's physical pose.
+  if(!cubeEmotions&&!g.route&&!g.haulJob&&!g.pendingMoodOrder){
+   if(g.moodLastPosition)g.moodLastPosition.copy(g.body.position);else g.moodLastPosition=g.body.position.clone();
+   for(const part of g.parts){
+    const m=part.mood;
+    if(m.energy===1&&moodSettings.recovery>=0&&!g.cooler)continue;
+    if(m.production||m.externalBattery&&isExternalBattery(part)||story.passage||story.firstCycle&&g.storyEmerging||externalInternals.has(part.id))continue;
+    const powered=rotors.length&&rotorForPart(part.id)?.powerActive;
+    advanceUnitCharge(part,dt,0,1,powered,defaultCapacity);
+    if(g.cooler?.entries.get(part.id)?.done)m.energy=Math.min(m.energy,alphaSettings.exitEnergy);
+   }
+   continue;
+  }
+  const carried=!!held&&(held.items||[held]).some(i=>i.g===g),job=g.haulJob,slot=job?.slots.find(s=>s.g===g),task=!!(g.route||job||g.pendingMoodOrder||g.blueprintJob||g.robotHeld||g.robotGrip||robotWorkingParts.size&&g.parts.some(p=>robotWorkingParts.has(p))),duty=cubeEmotions&&(onPuzzleButton(g)||onCampaignPad(g)||!!g.storySocket||!!g.cooler);
   const waiting=!!job&&(job.phase==='planning'||slot?.ready&&['reuniendo','descansando'].includes(job.phase)),resting=task&&!groupWilling(g);
   const working=!carried&&!resting&&(!!g.route||!!job&&!waiting&&job.phase!=='bloqueado');
   // Travel affects only a working route or haul. Record the current position
@@ -11536,16 +11593,16 @@ function updateMoods(dt){
   const position=g.body.position,previous=g.moodLastPosition||position;
   const travel=working?Math.min(Math.hypot(position.x-previous.x,position.z-previous.z),6*dt):0,moving=travel>dt*.006;
   if(g.moodLastPosition)g.moodLastPosition.copy(position);else g.moodLastPosition=position.clone();
-  const blocked=!carried&&!resting&&((g.pendingMoodOrder?.reason==='bloqueo')||!!job&&job.phase==='bloqueado'||working&&!moving&&!g.route?.align&&!slot?.ready);
+  const blocked=cubeEmotions&&!carried&&!resting&&((g.pendingMoodOrder?.reason==='bloqueo')||!!job&&job.phase==='bloqueado'||working&&!moving&&!g.route?.align&&!slot?.ready);
   const effort=job?1+Math.min(1,job.cargo.required/Math.max(1,job.slots.reduce((n,s)=>n+groupWorkUnits(s.g),0)))*.65:1;
   for(const part of g.parts){const m=part.mood;if(m.production||m.externalBattery&&isExternalBattery(part)||story.passage||story.firstCycle&&g.storyEmerging)continue;
-   if(g.moodHadTask&&!task){m.calm=2;m.idle=0;m.fullTime=0;if(m.state!=='restless')m.state='neutral';}
-   if(m.calm!==0)m.calm=Math.max(0,m.calm-dt);
+   if(cubeEmotions&&g.moodHadTask&&!task){m.calm=2;m.idle=0;m.fullTime=0;if(m.state!=='restless')m.state='neutral';}
+   if(cubeEmotions&&m.calm!==0)m.calm=Math.max(0,m.calm-dt);
    const powered=rotors.length&&rotorForPart(part.id)?.powerActive,external=externalInternals.has(part.id);
-   if(!external){
-    const capacity=m.workshop||m.externalBattery||m.cutEnergyScale!==undefined?gameBatteryCapacity(part):defaultCapacity;
-    if(working&&moving){m.energy=clamp(m.energy-travel*moodSettings.drain*effort*QBitsWorkshop.movementFactors(part).energy*20/capacity-dt*.0015*20/capacity,0,1);m.idle=0;m.boredOnce=false;}
-    else if(!powered&&!openingOwnsPart(part.id)&&!robotWorkingParts.has(part))m.energy=clamp(m.energy+dt*moodSettings.recovery*(.9+.2*m.personality)*20/capacity,0,1);
+   if(!external)advanceUnitCharge(part,dt,working&&moving?travel:0,effort,powered,defaultCapacity);
+   if(!cubeEmotions){
+    if(!external&&g.cooler?.entries.get(part.id)?.done)m.energy=Math.min(m.energy,alphaSettings.exitEnergy);
+    continue;
    }
    if(task||carried||duty||powered){m.idle=0;m.boredOnce=false;}else m.idle+=dt;
    if(blocked||m.blocked!==0)m.blocked=blocked?m.blocked+dt:Math.max(0,m.blocked-dt*2);
@@ -11584,7 +11641,7 @@ function restedPresentation(g){
   g!==selected?.g&&g!==held?.g;
 }
 function moodVisualPose(g,pose){
- if(g.storySocket||g.parts.length!==1||restedPresentation(g))return pose;
+ if(!cubeEmotions||g.storySocket||g.parts.length!==1||restedPresentation(g))return pose;
  const m=g.parts[0].mood,joy=m.blend[1],restless=m.blend[2];
  if(joy+restless<.001)return pose;
  if(g.route||g.haulJob&&groupWilling(g)||g.moodDuty||g.cooler||g.moodCarried||g.body.velocity.norm()>.03)return pose;
@@ -11635,15 +11692,16 @@ function updateHeldFocus(dt,enabled=true){
 function updateMoodCallout(hit){
  syncHeldFocusHUD();
  const el=document.querySelector('#mood-callout');el.hidden=!hit;if(!hit)return;
- const part=hit.part||hit.g.parts[0],m=part.mood,summary=moodSummary([hit.g]);
+ const part=hit.part||hit.g.parts[0],m=part.mood,summary=cubeEmotions?moodSummary([hit.g]):null;
  document.querySelector('#mood-unit-name').textContent=m.name;
- document.querySelector('#mood-state-description').textContent=moodName(m)+(m.reason?' · '+m.reason:'');
+ document.querySelector('#mood-state-description').textContent=cubeEmotions?moodName(m)+(m.reason?' · '+m.reason:''):'Sin emociones';
  const percent=Math.round(m.energy*100),bar=document.querySelector('#mood-energy-fill');bar.style.width=percent+'%';bar.style.background=moodCSS(m);document.querySelector('#mood-energy-track').setAttribute('aria-valuenow',String(percent));
- document.querySelector('#mood-energy-label').textContent='Energía '+percent+' %'+(m.state==='restless'?' · calma en ~'+Math.ceil(m.restLeft)+' s':'')+(hit.g.cooler?' · enfriando':'');
+ document.querySelector('#mood-energy-label').textContent='Energía '+percent+' %'+(cubeEmotions&&m.state==='restless'?' · calma en ~'+Math.ceil(m.restLeft)+' s':'')+(hit.g.cooler?' · enfriando':'');
  const rotor=rotorForPart(part.id)||rotorForGroup(hit.g);
- document.querySelector('#mood-group-count').textContent=rotor?rotorPowerDescription(rotor,true):summary.total>1?summary.counts.neutral+' neutros · '+summary.counts.excited+' entusiasmados · '+summary.counts.restless+' inquietos':'';
+ document.querySelector('#mood-group-count').textContent=rotor?rotorPowerDescription(rotor,true):summary?.total>1?summary.counts.neutral+' neutros · '+summary.counts.excited+' entusiasmados · '+summary.counts.restless+' inquietos':'';
 }
 function updateMoodSelection(){
+ if(!cubeEmotions)return;
  if(simTime<speech.nextHud)return;speech.nextHud=simTime+.10;
  const team=held?(held.items||[held]).map(i=>i.g):selectedTeam(),summary=moodSummary(team),el=document.querySelector('#mood-selection');el.hidden=summary.total===0;document.querySelector('#tools').style.opacity=summary.total?'.9':'';
  if(summary.total){document.querySelector('#mood-selection-label').textContent=summary.counts.neutral+' neutros · '+summary.counts.excited+' entusiasmados · '+summary.counts.restless+' inquietos';for(const state of ['neutral','excited','restless'])document.querySelector('#mood-segment-'+state).style.width=(summary.counts[state]/summary.total*100)+'%';}
@@ -11658,11 +11716,11 @@ function updateMoodSelection(){
 }
 function updateMoodPanel(){
  for(const key of ['drain','recovery','idleSeconds']){document.querySelector('#mood-'+key).value=moodSettings[key];document.querySelector('#mood-'+key+'Value').textContent=key==='idleSeconds'?moodSettings[key]+' s':Math.round(moodSettings[key]*1000)/10+' % / '+(key==='drain'?'m':'s');}
- for(const key of ['tired','rested'])document.querySelector('#mood-test-'+key).disabled=!selected||puzzle.active||openingProtected()||certifiedAutomation();
- for(const key of ['drain','recovery','idleSeconds'])document.querySelector('#mood-'+key).disabled=openingProtected();
+ for(const key of ['tired','rested'])document.querySelector('#mood-test-'+key).disabled=!cubeEmotions||!selected||puzzle.active||openingProtected()||certifiedAutomation();
+ for(const key of ['drain','recovery','idleSeconds'])document.querySelector('#mood-'+key).disabled=openingProtected()||key==='idleSeconds'&&!cubeEmotions;
 }
 function testMood(tired){
- if(openingProtected())return;
+ if(!cubeEmotions||openingProtected())return;
  if(certifiedAutomation()){announce('La energía del ensayo solo se recupera con descanso.');return;}
  if(puzzle.active||!selected)return;const m=selected.part.mood;m.energy=tired?.01:1;m.agitation=tired?.75:0;m.state=tired?'restless':'neutral';m.reason=tired?'agotado':'';m.restLeft=tired?3:0;m.fullTime=0;m.calm=tired?0:1;updateMoodPanel();
 }
@@ -11672,7 +11730,7 @@ document.querySelector('#mood-test-rested').addEventListener('click',()=>testMoo
 
 // Alpha tools: local shape library, visible construction and physical coolers.
 function beginMoodEpisode(m,reason){
- if(m.state==='restless')return;
+ if(!cubeEmotions||m.state==='restless')return;
  if(simTime-(m.lastAnger??-1000)>120)m.strikes=0;
  m.strikes=(m.strikes||0)+1;m.lastAnger=simTime;m.severity=Math.min(3,m.strikes);
  m.state='restless';m.reason=reason;m.restLeft=m.severity>=3?alphaSettings.maxRest:2.8+m.severity*1.5+m.personality;
@@ -11717,7 +11775,7 @@ function updateCooling(dt){
    if(!c.enabled||!alphaSettings.coolingOn)continue;g.cooler=c;
    for(const part of g.parts){if(isExternalBattery(part)||externalInternals.has(part.id))continue;seen.add(part.id);if(rotorForPart(part.id)?.powerActive||robotWorkingParts.has(part))continue;let e=c.entries.get(part.id);if(!e){e={elapsed:0,done:false};c.entries.set(part.id,e);}const coolingSeconds=(c.coolSeconds||alphaSettings.coolSeconds)*gameBatteryCapacity(part)/300;e.duration=coolingSeconds;e.elapsed=Math.min(coolingSeconds,e.elapsed+dt);
     const m=part.mood;m.coolProgress=e.elapsed/coolingSeconds;
-    if(e.elapsed>=coolingSeconds){if(!e.done){m.energy=alphaSettings.exitEnergy;m.state='neutral';m.reason='';m.restLeft=0;m.agitation=0;m.strikes=0;m.severity=0;m.fullTime=0;m.calm=4;e.done=true;}m.energy=Math.min(m.energy,alphaSettings.exitEnergy);}
+    if(e.elapsed>=coolingSeconds){if(!e.done){m.energy=alphaSettings.exitEnergy;if(cubeEmotions){m.state='neutral';m.reason='';m.restLeft=0;m.agitation=0;m.strikes=0;m.severity=0;m.fullTime=0;m.calm=4;}e.done=true;}m.energy=Math.min(m.energy,alphaSettings.exitEnergy);}
    }
   }
   for(const [id] of c.entries)if(!seen.has(id))c.entries.delete(id);c.occupants=count;
@@ -12406,10 +12464,12 @@ const buttonChargeMesh=buildLathe([[.276,.1686],[.292,.1686],[.309,.151]],128);
 // Q-bits dialogue director. Text is scheduled outside the 240 Hz physics loop.
 // Three reusable DOM nodes, bounded queues, one speaker per structure.
 function registerSpeechGroup(g){
+ if(!cubeEmotions)return;
  for(const p of g.parts){if(p.mood.production)continue;let s=speech.people.get(p.id);if(!s){s={id:p.id,next:simTime+26+Math.random()*24,last:-100,lastEvent:Object.create(null),recent:[],closeDwell:0,lastClose:-100,inspectArmed:true,inspectAway:8,state:p.mood.state,cooling:false,blocked:false,resting:false,lastTask:false,wasNearby:false,alone:0};speech.people.set(p.id,s);}s.g=g;s.part=p;}
  g.body.addEventListener('collide',onSpeechCollision);
 }
 function removeSpeechGroup(g){
+ if(!cubeEmotions)return;
  g.body.removeEventListener('collide',onSpeechCollision);
  for(const slot of speech.slots)if(slot.s?.g===g)clearSpeechSlot(slot);
  speech.queue=speech.queue.filter(e=>e.s.g!==g);
@@ -12423,7 +12483,7 @@ function speechRepresentative(g,part=null){
  for(const p of g.parts){const pos=partPose(g,p).p,d=(pos.x-camera[0])**2+(pos.y-camera[1])**2+(pos.z-camera[2])**2;if(d<distance){distance=d;best=p;}}
  return speech.people.get(best.id);
 }
-function speechAvailable(){return (!story.ready||story.scene==='lab'||campaignAmbientAllowed())&&speech.enabled&&speech.ready&&!document.hidden&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!marquee&&document.querySelector('#completion-panel').hidden;}
+function speechAvailable(){return cubeEmotions&&(!story.ready||story.scene==='lab'||campaignAmbientAllowed())&&speech.enabled&&speech.ready&&!document.hidden&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!marquee&&document.querySelector('#completion-panel').hidden;}
 function speechScreen(s){
  if(!s?.g)return null;const pos=partPose(s.g,s.part).p;
  if((pos.x-camera[0])**2+(pos.y-camera[1])**2+(pos.z-camera[2])**2>36)return null;
@@ -12547,6 +12607,7 @@ function onSpeechCollision(event){
  queueSpeech(target,'bump',{priority:89,ttl:3});
 }
 function noteSpeechLook(dx,dy){
+ if(!cubeEmotions)return;
  speech.lastInput=simTime;if(!held||held.family||held.age<.25||shiftDown()||!speech.enabled)return;
  const id=held.part.id,axis=Math.abs(dx)>Math.abs(dy)?'x':'y',amount=axis==='x'?dx:dy;
  if(Math.abs(amount)<2)return;
@@ -12596,6 +12657,7 @@ function scanSpeech(){
  for(const [id,s] of speech.people)if(!s.g)speech.people.delete(id);
 }
 function updateSpeechLogic(){
+ if(!cubeEmotions)return;
  if(traceCall)traceCall('updateSpeechLogic');
  if(!speech.ready)return;
  const max=1;
@@ -12621,6 +12683,7 @@ function updateSpeechLogic(){
  }
 }
 function updateSpeechLayout(){
+ if(!cubeEmotions)return;
  if(traceCall)traceCall('updateSpeechLayout');
  if(!speech.ready||!speechAvailable())return;
  if(simTime>=speech.nextLayout){speech.nextLayout=simTime+1/30;layoutSpeech();}
@@ -12656,7 +12719,7 @@ function gameMode(mode){
  }
  if(sceneAuthoringActive&&(mode==='levels'||mode==='saves')){sceneAuthoringActive=false;clearNarrativeScene();story.lab=null;saveSession.labActive=false;saveSession.campaignActive=false;gameScene('intro');story.started=false;}
  if(story.mode!==mode)resetSimulationClock();if(mode!=='playing'){window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);}if(mode!=='playing')closeUnitRadial(false);story.mode=mode;if(mode==='playing'&&saveActivity)armSaveTimer();if(mode!=='playing'){cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.lastFrame=null;}updateCullingHud(true);window.QBitsMusic?.setPaused(!['playing','menu','levels','codex','settings','saves'].includes(mode));document.body.dataset.gameMode=mode;for(const [key,el] of [['menu',ui.main],['pause',ui.pause],['levels',ui.levels],['complete',ui.complete],['codex',document.querySelector('#codex-screen')],['saves',document.querySelector('#saves-screen')]])el.hidden=mode!==key;document.querySelector('#pause-button').hidden=mode!=='playing';hint.hidden=true;redraw=true;}
-function gameScene(scene){if(scene!==story.scene){cancelSaveTimer();saveActivity=false;awaitingSaveGesture=false;frozenSaveMode=null;}story.scene=scene;document.body.dataset.gameScene=scene;const label=document.querySelector('#chapter-label');label.hidden=scene==='lab';document.querySelector('#chapter-number').textContent=scene==='intro'?'PRÓLOGO / 00':'NIVEL / '+String(story.level||1).padStart(2,'0');document.querySelector('#chapter-name').textContent=scene==='intro'?'El primer encuentro':chapters[story.level||1][1];}
+function gameScene(scene){if(scene!==story.scene){cancelSaveTimer();saveActivity=false;awaitingSaveGesture=false;frozenSaveMode=null;}story.scene=scene;syncCubeEmotions();document.body.dataset.gameScene=scene;const label=document.querySelector('#chapter-label');label.hidden=scene==='lab';document.querySelector('#chapter-number').textContent=scene==='intro'?'PRÓLOGO / 00':'NIVEL / '+String(story.level||1).padStart(2,'0');document.querySelector('#chapter-name').textContent=scene==='intro'?'El primer encuentro':chapters[story.level||1][1];}
 // Context menus release input capture, but their machines and the world stay live.
 function storySuspended(){return !!story.dialogue?.modal||!!trajectoryPanel?.isOpen||!!familyGroupingJob||!!familyUi?.isOpen()||radialOpen()||story.ready&&(story.mode!=='playing'||document.hidden);}
 function modalReadingActive(){return !!story.dialogue?.modal&&story.mode==='playing'&&!document.hidden&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!settingsScreen?.isOpen&&!radialOpen()&&!trajectoryPanel?.isOpen&&!familyUi?.isOpen();}
@@ -13529,7 +13592,7 @@ LEVELS.push(
 const encounterBubbles=[];
 function clearBlockTwo(){
  const c=story.campaign;if(c?.sources)for(const s of c.sources)for(const mesh of [s.pipe.shell,s.pipe.liquid,s.pipe.halo,s.hardware])deleteRenderBuffer(mesh.buffer);
- story.encounter=null;for(const b of encounterBubbles)b.node.remove();encounterBubbles.length=0;
+ story.encounter=null;syncCubeEmotions();for(const b of encounterBubbles)b.node.remove();encounterBubbles.length=0;
  document.querySelector('#encounter-bubbles').hidden=true;document.querySelector('#skip-encounter').hidden=true;
 }
 function generatedForGate(gate){return (story.campaign?.sources||[]).filter(s=>s.gate===gate).reduce((n,s)=>n+s.produced,0);}
@@ -13671,7 +13734,7 @@ function moodTeachingPaused(){return !!story.encounter&&story.encounter.phase!==
 function encounterPatient(){const id=story.encounter?.patient;return groups.find(g=>g.parts.some(p=>p.id===id));}
 function storySequence(lines,done){let i=0;const next=()=>{if(!story.encounter)return;if(i===lines.length){done?.();return;}say(lines[i++],{hold:true,after:next});};next();}
 function beginEncounter(){
- const c=story.campaign;story.encounter={phase:'calling',time:0,chorus:0,patient:c.crew[4],greeted:false};document.querySelector('#skip-encounter').hidden=false;
+ const c=story.campaign;story.encounter={phase:'calling',time:0,chorus:0,patient:c.crew[4],greeted:false};syncCubeEmotions();document.querySelector('#skip-encounter').hidden=false;
  for(let i=0;i<6;i++){const g=groups.find(g=>g.parts[0].id===c.crew[i]);g.body.position.set(i===0?-.5:-1.35+(i-1)*.42,HALF+.005,i===0?1.05:.35);g.body.velocity.set(0,0,0);g.parts[0].mood.idle=0;}
  storyObjective('Pssss… alguien te llama desde el suelo.\nAcércate y mira al Q-bit. C · agacharte');hideStoryDialogue();
 }
@@ -13716,7 +13779,7 @@ function encounterCoolerTarget(target){
 }
 function finishEncounter(){
  const e=story.encounter;if(!e)return;const g=encounterPatient();if(g){for(const p of g.parts){Object.assign(p.mood,{state:'neutral',reason:'',energy:.85,restLeft:0,agitation:0,severity:0,calm:3});}}
- story.encounter=null;document.querySelector('#skip-encounter').hidden=true;for(const b of encounterBubbles)b.node.remove();encounterBubbles.length=0;hideStoryDialogue();updateCampaignObjective();captureMouse();story.campaign.lessonAt=story.elapsed+30;
+ story.encounter=null;syncCubeEmotions();document.querySelector('#skip-encounter').hidden=true;for(const b of encounterBubbles)b.node.remove();encounterBubbles.length=0;hideStoryDialogue();updateCampaignObjective();captureMouse();story.campaign.lessonAt=story.elapsed+30;
 }
 function tickEncounter(dt){
  const e=story.encounter;if(!e)return;e.time+=dt;const c=story.campaign;
@@ -13732,6 +13795,7 @@ function tickEncounter(dt){
  }
 }
 function tickMoodHints(){
+ if(!cubeEmotions)return;
  const c=story.campaign;if(!c||c.number<9||story.dialogue||story.encounter||story.elapsed<c.lessonAt)return;
  const g=groups.find(g=>g.parts.some(p=>p.mood.state==='restless'));if(!g)return;
  const m=g.parts.find(p=>p.mood.state==='restless').mood,key=m.severity>=3?'alterado':m.reason;if(c.moodLessons.has(key))return;c.moodLessons.add(key);c.lessonAt=story.elapsed+40;
@@ -15468,7 +15532,7 @@ function applyPhysicsRate(hz){
 function applyPreferences(next){
  cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;
  resetGameInputs();
- savedPreferences=preferences.sanitize(next);tabletPreferences();visuals=preferences.effective(savedPreferences);applyPhysicsRate(savedPreferences.physicsHz);
+ savedPreferences=preferences.sanitize(next);tabletPreferences();visuals=preferences.effective(savedPreferences);syncCubeEmotions();applyPhysicsRate(savedPreferences.physicsHz);
  window.qbitsSelectionHud?.setHint?.('Mantén '+inputLabel('hud')+' para elegir · Ctrl + clic para quitar');
  window.QBitsSubtitles?.apply(savedPreferences);
  window.QBitsGuideAudio?.configure(savedPreferences);window.QBitsFootsteps?.configure(savedPreferences);window.QBitsJoinAudio?.configure(savedPreferences);
@@ -15801,7 +15865,7 @@ function quietLab(){
 function quietPiece(g){
  if(g.parts.length!==1||g.body.sleepState!==CANNON.Body.SLEEPING||g.virtualConveyor||g.family||g.route||g.pin)return false;
  const m=g.parts[0].mood;
- return (m.blend[1]+m.blend[2]<.001||restedPresentation(g)||groups.length>=256&&g===selected?.g)&&!m.externalBattery&&!m.gripper&&!m.production&&!m.cutter&&!m.workshop&&!m.trajectory;
+ return (!cubeEmotions||m.blend[1]+m.blend[2]<.001||restedPresentation(g)||groups.length>=256&&g===selected?.g)&&!m.externalBattery&&!m.gripper&&!m.production&&!m.cutter&&!m.workshop&&!m.trajectory;
 }
 function quietPoseMatches(g,s,i){
  const p=g.body.position,q=g.body.quaternion,part=g.parts[0],o=part.offset,l=part.q,b=g.block;
@@ -16082,7 +16146,7 @@ function frame(time=performance.now()) {
     const sameView=geometryValid&&quietViewMatches(previous),sameSelection=geometryValid&&quietSelectionMatches(previous);
     const movingMarker=visuals.markers&&visuals.markerMotion&&(selected||multiSelection.length);
     const mood=selected?.g.parts[0].mood;
-    const selectedGesture=geometryValid&&mood&&mood.blend[1]+mood.blend[2]>=.001;
+    const selectedGesture=cubeEmotions&&geometryValid&&mood&&mood.blend[1]+mood.blend[2]>=.001;
     if(redraw||!sameView||!sameSelection||movingMarker||selectedGesture){
      renderScene(time,geometryValid?{previous,sameView,sameSelection}:null);rememberQuietCanvas(previous,geometryValid);
     }
@@ -16280,6 +16344,8 @@ function createBenchmarkRoom(){
  let previous=null;
  function reset(){
   clearNarrativeScene();gameScene('lab');gameMode('playing');
+  // This room owns no save slot. Replay assigns the same identities and personalities.
+  serial=previous.serial;speech.people.clear();speech.impacts.clear();
   Object.assign(settings,freshLabDefaults.settings);Object.assign(moodSettings,freshLabDefaults.moodSettings);
   world.gravity.set(0,-settings.gravity,0);world.defaultContactMaterial.friction=settings.friction;world.defaultContactMaterial.restitution=settings.bounce;
   stations.length=0;story.started=true;panel.hidden=true;ui.veil.style.opacity='0';hint.hidden=true;
@@ -16326,10 +16392,10 @@ function createBenchmarkRoom(){
  return {
   enter(){
    if(!gamePrepared||story.transition||sceneAuthoringActive||!['boot','menu'].includes(story.mode)||!saveBeforeSwitch())return false;
-   previous={settings:{...settings},moods:{...moodSettings},gravity:world.gravity.clone(),friction:world.defaultContactMaterial.friction,bounce:world.defaultContactMaterial.restitution};
+   previous={serial,settings:{...settings},moods:{...moodSettings},gravity:world.gravity.clone(),friction:world.defaultContactMaterial.friction,bounce:world.defaultContactMaterial.restitution};
    return true;
   },
-  reset,spawn,ready(){clearSelection();resetSimulationClock();redraw=true;},
+  reset,spawn,emotions:()=>cubeEmotions,setEmotions:setCubeEmotionPreference,ready(){clearSelection();resetSimulationClock();redraw=true;},
   capacity:()=>Math.max(0,room.partLimit-scenePartCount()),stations:()=>stations.length,
   drop(i){
    const column=i%14,row=Math.floor(i/14)%9,layer=Math.floor(i/126)%16;
@@ -16351,6 +16417,7 @@ function createBenchmarkRoom(){
   leave(){
    resetGameInputs();clearNarrativeScene();stations.length=0;
    Object.assign(settings,previous.settings);Object.assign(moodSettings,previous.moods);
+   serial=previous.serial;speech.people.clear();speech.impacts.clear();
    world.gravity.copy(previous.gravity);world.defaultContactMaterial.friction=previous.friction;world.defaultContactMaterial.restitution=previous.bounce;previous=null;
    gameScene('intro');story.started=false;saveSession.labActive=false;saveSession.campaignActive=false;
    showMain();touchNavigation.sync();

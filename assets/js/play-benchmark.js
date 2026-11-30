@@ -7,6 +7,7 @@
   const el=name=>doc.getElementById('bench-'+name);
   const screen=el('screen'),options=el('options'),fields=el('controls'),play=el('play');
   let active=false,build=null,run=null,queue=0,cursor=0,phaseDraws=0,phaseStart=0,last=null;
+  let lastCompleted=null;
   let recentTime=0,recentFrames=0,recentDraws=0,readAt=0,result=null,lastActionMs=0;
   const now=()=>performance.now();
   const machines=n=>n===1?'1 acoplador desarmado':n+' acopladores desarmados';
@@ -25,6 +26,7 @@
   function drawer(open){fields.hidden=!open;options.setAttribute('aria-expanded',String(open));}
   function buttons(){
    const busy=!!(build||run);
+   el('emotions').disabled=busy;
    for(const name of Object.keys(limits))el(name).disabled=busy;
    el('build').disabled=busy;el('drop').disabled=busy||!!queue;
    el('break').disabled=busy||!engine.stations();el('clear').disabled=false;
@@ -38,7 +40,7 @@
   }
   function resetRoom(){
    stop();cursor=0;lastActionMs=0;recentTime=0;recentFrames=0;recentDraws=0;readAt=0;
-   engine.reset();text(el('rate'),'— FPS');clearResult();
+   engine.reset();el('emotions').checked=engine.emotions();text(el('rate'),'— FPS');clearResult();
   }
   function prepare(measure){
    resetRoom();const c=config(),jobs=[];
@@ -85,18 +87,28 @@
     draws:phaseDraws,droppedSeconds:Math.max(0,engine.dropped()-r.droppedAt)});
   }
   const format=(v,n=1)=>v.toLocaleString('es-CL',{minimumFractionDigits:n,maximumFractionDigits:n});
+  const emotionLabel=enabled=>enabled?'con emociones':'sin emociones';
   function showResult(){
    result=run;run=null;
-   for(const r of result.rows){
+   result.pieces=engine.census().pieces;
+   const previous=lastCompleted;
+   const compare=previous&&previous.emotions!==result.emotions&&!previous.moved&&!result.moved&&
+    previous.device===result.device&&previous.cubes===result.cubes&&previous.released===result.released&&
+    Object.keys(limits).every(key=>previous.config[key]===result.config[key]);
+   const header=el('previous');header.hidden=!compare;
+   if(compare){result.otherFPS=previous.rows.map(row=>row.fps);text(header,'FPS '+emotionLabel(previous.emotions));}
+   lastCompleted=result;
+   for(const [index,r] of result.rows.entries()){
     const tr=doc.createElement('tr');
     for(const value of [r.name,format(r.fps),format(r.hz),format(r.p95)]){
      const cell=doc.createElement('td');cell.textContent=value;tr.appendChild(cell);
     }
+    if(compare){const cell=doc.createElement('td');cell.textContent=format(result.otherFPS[index]);tr.appendChild(cell);}
     el('rows').appendChild(tr);
    }
    const lost=result.rows.reduce((sum,r)=>sum+r.droppedSeconds,0);
-   result.note='FPS de dibujo · Hz del navegador · p95 entre llamadas de animación. Objetivo a 60 FPS: 16,67 ms. '+cubes(result.cubes)+' · '+machines(result.released)+' en '+format(result.releaseMs)+' ms. '+result.device+' · simulación descartada: '+format(lost,2)+' s · cámara '+(result.moved?'recorrida':'fija')+'.';
-   text(el('notes'),result.note);el('results').hidden=false;status('Pasada completa');buttons();
+   result.note='Pasada '+emotionLabel(result.emotions)+'. FPS de dibujo · Hz del navegador · p95 entre llamadas de animación. Objetivo a 60 FPS: 16,67 ms. '+cubes(result.cubes)+' · '+machines(result.released)+' en '+format(result.releaseMs)+' ms. '+result.pieces+' piezas al final'+(compare?' (pasada anterior: '+previous.pieces+')':'')+'. '+result.device+' · simulación descartada: '+format(lost,2)+' s · cámara '+(result.moved?'recorrida':'fija')+'.';
+   text(el('notes'),result.note);el('results').hidden=false;status(compare?'Pasada completa · comparación con la anterior':'Pasada completa. Cambia las emociones y repite con la cámara fija para comparar.');buttons();
   }
   function read(time){
    if(time<readAt)return;
@@ -113,7 +125,7 @@
     try{
      if(build.index<build.jobs.length){const [key,i]=build.jobs[build.index++];engine.spawn(key,i);return;}
      const b=build;build=null;engine.ready();
-     if(b.measure)run={config:b.c,device:engine.device(),index:-1,rows:[],moved:false,cubes:0,released:0,releaseMs:0};
+     if(b.measure)run={config:b.c,emotions:engine.emotions(),device:engine.device(),index:-1,rows:[],moved:false,cubes:0,released:0,releaseMs:0};
      status(b.measure?'Midiendo…':'Escena lista para recorrer');last=null;buttons();
      if(!b.measure&&doc.activeElement===el('title'))play.focus({preventScroll:true});
      readAt=0;read(time);return;
@@ -135,7 +147,7 @@
   }
   function leave(){
    if(!active)return;
-   stop();clearResult();drawer(false);screen.hidden=true;engine.leave();active=false;
+   stop();lastCompleted=null;clearResult();drawer(false);screen.hidden=true;engine.leave();active=false;
    doc.body.dataset.benchmark='false';
   }
   function open(){
@@ -146,6 +158,11 @@
    el('title').focus({preventScroll:true});return true;
   }
   play.addEventListener('click',()=>{if(build||run){stop('Pasada detenida');return;}prepare(true);});
+  el('emotions').addEventListener('change',()=>{
+   if(build||run){el('emotions').checked=engine.emotions();return;}
+   const saved=engine.setEmotions(el('emotions').checked);
+   status('Escena '+emotionLabel(engine.emotions())+'. '+(saved?'Reproduce otra pasada para comparar.':'Ajuste válido durante esta sesión.'));
+  });
   options.addEventListener('click',()=>drawer(fields.hidden));
   el('build').addEventListener('click',()=>{if(!build&&!run)prepare(false);});
   el('drop').addEventListener('click',()=>{if(build||run||queue)return;const n=drop(config().cubes);status(n?'Caída de '+n+' cubos':'Sala llena');buttons();});
@@ -155,7 +172,7 @@
    if(!result)return;
    const copied=result,c=copied.config;
    const report=['Benchmark de Q-bits · '+c.stations+' acopladores, '+c.drones+' drones, '+c.belts+' cintas',
-    ...result.rows.map(r=>r.name+' · '+format(r.fps)+' FPS · '+format(r.hz)+' Hz · p95 RAF '+format(r.p95)+' ms · p95 dibujo '+(r.drawP95===null?'—':format(r.drawP95)+' ms')+' · '+r.draws+' dibujos'),result.note].join('\n');
+    ...result.rows.map((r,i)=>r.name+' · '+format(r.fps)+' FPS · '+format(r.hz)+' Hz · p95 RAF '+format(r.p95)+' ms · p95 dibujo '+(r.drawP95===null?'—':format(r.drawP95)+' ms')+' · '+r.draws+' dibujos'+(result.otherFPS?' · '+emotionLabel(!result.emotions)+' '+format(result.otherFPS[i])+' FPS':'')),result.note].join('\n');
    try{await root.navigator.clipboard.writeText(report);if(active&&result===copied)status('Resultado copiado');}
    catch{if(active&&result===copied){const field=el('report');field.hidden=false;field.value=report;field.focus();field.select();status('Selecciona y copia el resultado.');}}
   });

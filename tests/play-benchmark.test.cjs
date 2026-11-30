@@ -17,10 +17,11 @@ async function prepared(){
  return {...game,data,doc,node,advance};
 }
 
-test('benchmark loads the live rigs; independent batteries power flight and delivery over a conveyor',async()=>{
+for(const emotions of [true,false])test('batteries power flight and delivery on a real conveyor with emotions '+(emotions?'on':'off'),async()=>{
  const {t,node,advance}=await prepared();
  advance(10);
  assert.match(node('status').textContent,/lista/,node('status').textContent);
+ node('emotions').checked=emotions;node('emotions').dispatchEvent({type:'change'});
  assert.equal(t.assemblerStations().length,3);
  const belts=t.conveyors.filter(c=>!c.ports.assemblyLane);
  assert.equal(belts.length,2);assert(belts.every(c=>c.running));
@@ -28,8 +29,10 @@ test('benchmark loads the live rigs; independent batteries power flight and deli
  assert(Math.abs(feeder.x-port.p.x-.135)<.001);assert(Math.abs(feeder.z-port.p.z)<.001);
  const drones=t.groups.filter(g=>g.parts.some(p=>p.mood.flight));
  assert.equal(drones.length,2);const originalY=drones.map(g=>g.body.position.y);
+ const cells=drones.map(g=>g.parts.find(p=>t.isExternalBattery(p))),energy=cells.map(p=>p.mood.energy);
  for(let i=0;i<100;i++)t.stepSimulation(1/60);
  assert(drones.every((g,i)=>g.body.position.y>originalY[i]+.1));
+ assert(cells.every((p,i)=>p.mood.energy<energy[i]));
  assert(t.feederDrops.size>0);assert(belts.every(c=>c.running));
 });
 
@@ -119,4 +122,27 @@ test('a pending cube batch respects capacity when the room fills mid-release',as
  // An independent emitter can take a free slot after the batch is admitted.
  t.addQubit([4,.045,4]).body.sleep();advance(3);
  assert.equal(t.scenePartCount(),2000);node('drop').click();assert.match(node('status').textContent,/llena/);
+});
+
+test('opposite emotion settings label both runs and compare only the same load and fixed camera',async()=>{
+ const {node,advance,t,data}=await prepared();node('clear').click();
+ for(const key of ['stations','drones','belts','release'])node(key).value='0';
+ node('cubes').value='2';
+ const change=enabled=>{node('emotions').checked=enabled;node('emotions').dispatchEvent({type:'change'});};
+ const run=()=>{node('play').click();assert(node('emotions').disabled);advance(1350);};
+ run();assert.match(node('notes').textContent,/con emociones/);assert(node('previous').hidden);
+ const original=t.groups.map(g=>[g.parts[0].id,g.parts[0].mood.personality]);
+ change(false);assert.equal(JSON.parse(data.get('qbits.preferences.v1')).cubeEmotions,false);
+ run();assert.match(node('notes').textContent,/sin emociones/);assert.equal(node('previous').textContent,'FPS con emociones');
+ assert.deepEqual(t.groups.map(g=>[g.parts[0].id,g.parts[0].mood.personality]),original);
+ assert(node('rows').children.every(row=>row.children.length===5));
+ change(true);node('cubes').value='3';run();assert(node('previous').hidden);
+});
+
+test('opening the room from the guided menu shows the saved switch after applying the lab rules',async()=>{
+ const {api,t,node,doc,advance}=await prepared();advance(10);
+ node('emotions').checked=false;node('emotions').dispatchEvent({type:'change'});
+ node('exit').click();assert.equal(doc.body.dataset.cubeEmotions,'on');
+ assert(api.openBenchmark());advance(10);
+ assert.equal(doc.body.dataset.cubeEmotions,'off');assert.equal(node('emotions').checked,false);assert.equal(t.getVisuals().cubeEmotions,false);
 });

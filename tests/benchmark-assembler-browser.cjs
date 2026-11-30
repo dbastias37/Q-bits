@@ -117,20 +117,20 @@ async function run() {
     if(!Number.isInteger(idleWarmup)||idleWarmup<3) throw Error('Invalid idle warm-up');
     const mode=options.mode||'instant';
     if (!['instant','staged','rest','pile'].includes(mode)) throw Error('Invalid release mode');
-    const charged=options.charged==='true';
-    const data=await page.evaluate(({hz,mode,charged})=>{
+    const charged=options.charged==='true',emotions=options.emotions!=='off';
+    const data=await page.evaluate(({hz,mode,charged,emotions})=>{
       const t=__testGame;
       document.body.dataset.booting='false';
       for(const id of ['boot-screen','main-screen','wake-screen','panel','story-dialogue']) document.getElementById(id).hidden=true;
-      t.applyPreferences({physicsHz:hz,disassemblyMode:mode==='staged'?'staged':'instant',shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
+      t.applyPreferences({cubeEmotions:emotions,physicsHz:hz,disassemblyMode:mode==='staged'?'staged':'instant',shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
         music:false,guideVoice:false,footsteps:false,joinSounds:false});
       const setup=mode==='rest'?prepareRestControl():stress.setup();
       if(charged)for(const g of t.groups)for(const part of g.parts)part.mood.energy=1;
       const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
-      return {setup,contactWasmLoaded:Boolean(window.QBitsContactModule),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
+      return {setup,emotions:t.getVisuals().cubeEmotions,contactWasmLoaded:Boolean(window.QBitsContactModule),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
         drawingBuffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
-    },{hz,mode,charged});
+    },{hz,mode,charged,emotions});
     if(blockWasm && (!blockedWasmRequests || data.contactWasmLoaded)) throw Error('Wasm download failure was not reproduced');
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);

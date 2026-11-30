@@ -21,6 +21,9 @@
 .bench-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .bench-fields label,#touch-settings label{display:grid;gap:3px;font-size:12px;color:#344c40}
 .bench-fields input,#touch-settings select{min-width:0;width:100%;box-sizing:border-box;border:1px solid #b3c2ba;border-radius:3px;background:#fff;color:#20322c;padding:4px}
+.bench-emotions{display:flex;align-items:center;gap:6px;min-height:32px;cursor:pointer}
+#bench-screen .bench-emotions input{width:17px;height:17px;margin:0;accent-color:#294d40}
+body[data-cube-emotions="off"] :is(#mood-held-labels,#mood-selection){display:none!important}
 .bench-actions{flex-wrap:wrap;margin-top:9px}
 #bench-status,#bench-help,#bench-notes,#bench-summary{font:12px/1.45 system-ui,sans-serif;margin:6px 0 0}
 #bench-summary,#bench-help,#bench-notes{color:#4d6558}

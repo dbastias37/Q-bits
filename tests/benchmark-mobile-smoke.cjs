@@ -70,16 +70,34 @@ async function camera(page){
   for(const [id,n]of Object.entries({stations:1,drones:1,belts:1,cubes:12,release:1}))await page.fill('#bench-'+id,String(n));
   await page.tap('#bench-play');await page.locator('#bench-results').waitFor({state:'visible',timeout:180000});
   assert.equal(await page.locator('#bench-rows tr').count(),4);assert.match(await page.locator('#bench-notes').innerText(),/12 cubos soltados.*1 acoplador desarmado/);
+  assert.match(await page.locator('#bench-notes').innerText(),/Pasada con emociones/);
+  await page.tap('#bench-options');await page.uncheck('#bench-emotions');await page.tap('#bench-play');
+  assert(await page.locator('#bench-emotions').isDisabled());
+  await page.locator('#bench-results').waitFor({state:'visible',timeout:180000});
+  assert.match(await page.locator('#bench-notes').innerText(),/Pasada sin emociones/);
+  assert.equal(await page.locator('#bench-previous').innerText(),'FPS con emociones');
+  assert.equal(await page.locator('#bench-rows tr td:last-child').count(),4);
   const result=await page.locator('#bench-results').innerText();
   await page.tap('#bench-exit');assert(await page.locator('#main-screen').isVisible());assert.deepEqual(await slots(),before);
   // The same touch navigation must also work through the ordinary bank entry.
   await page.tap('#main-lab');await page.tap('#saves-lab-new');
   await page.waitForFunction(()=>document.body.dataset.gameMode==='playing'&&document.body.dataset.gameScene==='lab'&&document.body.dataset.transitioning!=='true'&&!document.getElementById('touch-navigation').hidden);
   await page.waitForTimeout(250);
+  assert.equal(await page.locator('body').getAttribute('data-cube-emotions'),'off');
   const bankStart=await camera(page),pad=await page.locator('#touch-stick').boundingBox();
   const single={id:3,x:pad.x+pad.width/2,y:pad.y+pad.height/2};
   await gesture('touchStart',[single]);await gesture('touchMove',[{...single,y:single.y-26}]);await page.waitForTimeout(480);await gesture('touchEnd',[]);
   const bankEnd=await camera(page),bankWalk=Math.hypot(bankEnd.at[0]-bankStart.at[0],bankEnd.at[2]-bankStart.at[2]);
-  assert(bankWalk>.04,'walking in the ordinary bank');assert.deepEqual(errors,[]);console.log(JSON.stringify({bankWalk,viewport:[393,852],walkMeters:Math.hypot(b.at[0]-a.at[0],b.at[2]-a.at[2]),yawChange:b.look[0]-a.look[0],pitchChange:b.look[1]-a.look[1],result,errors},null,2));
+  assert(bankWalk>.04,'walking in the ordinary bank');
+  await page.reload({waitUntil:'domcontentloaded'});await bench.waitFor({state:'visible',timeout:140000});await bench.tap();
+  await page.waitForFunction(()=>document.getElementById('bench-status').textContent.includes('lista'));
+  await page.tap('#bench-options');assert.equal(await page.locator('#bench-emotions').isChecked(),false);
+  assert.equal(await page.locator('body').getAttribute('data-cube-emotions'),'off');
+  await page.tap('#bench-exit');await page.tap('#main-settings');await page.tap('[data-settings-tab="performance"]');
+  assert.equal(await page.locator('#pref-cubeEmotions').isChecked(),false);
+  await page.check('#pref-cubeEmotions');await page.tap('#settings-save');await page.tap('#settings-back');
+  await page.tap('#main-benchmark');await page.waitForFunction(()=>document.getElementById('bench-status').textContent.includes('lista'));
+  await page.tap('#bench-options');assert(await page.locator('#bench-emotions').isChecked());
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({bankWalk,viewport:[393,852],walkMeters:Math.hypot(b.at[0]-a.at[0],b.at[2]-a.at[2]),yawChange:b.look[0]-a.look[0],pitchChange:b.look[1]-a.look[1],result,errors},null,2));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

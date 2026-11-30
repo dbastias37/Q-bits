@@ -1,0 +1,180 @@
+{
+  "gameSha256": "8d777a77d122bf58c7ee74e5c8ea073850233af5e9e0bd4b1336f6e31ead7962",
+  "cannonSha256": "7633532c35f0555573fc5ed8605341cac8777f48c49d38225a9ffcd2e3f72ba1",
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "browser": "143.0.7499.42",
+  "nodePhysicsHz": 60,
+  "browserPhysicsHz": 240,
+  "viewport": [
+    640,
+    360
+  ],
+  "browserThreadTimeDomain": "threadTicks",
+  "cpuUnit": "ms/frame",
+  "nodeMethod": "60 fixed frame inputs/s, native Cannon, DOM and GPU stubs. Impact is the first 30 frames and settling spans simulated seconds 12–16.",
+  "browserMethod": "Real RAF and WebGL2 in Chromium/SwiftShader. 2,000 fully charged sleeping cubes, unselected: 10 simulated seconds, 16 warm-up frames, 120 sampled. Falling: six stock couplers with 476 loose cubes, 24 sampled frames immediately after the six same-tick releases. F2/F3 open, soft shadows. CPU is renderer main thread time per callback, RAF frequency includes scheduling and software graphics. Shared host.",
+  "order": [
+    "on",
+    "off",
+    "off",
+    "on",
+    "on",
+    "off"
+  ],
+  "node": [
+    {
+      "emotions": true,
+      "commandWallMs": 124.134,
+      "impactCpuMs": 69.479,
+      "settlingCpuMs": 8.794,
+      "awakeAt14": 7
+    },
+    {
+      "emotions": false,
+      "commandWallMs": 208.118,
+      "impactCpuMs": 93.731,
+      "settlingCpuMs": 6.673,
+      "awakeAt14": 7
+    },
+    {
+      "emotions": false,
+      "commandWallMs": 105.262,
+      "impactCpuMs": 65.401,
+      "settlingCpuMs": 7.358,
+      "awakeAt14": 7
+    },
+    {
+      "emotions": true,
+      "commandWallMs": 108.59,
+      "impactCpuMs": 84.919,
+      "settlingCpuMs": 7.731,
+      "awakeAt14": 7
+    },
+    {
+      "emotions": true,
+      "commandWallMs": 120.267,
+      "impactCpuMs": 78.126,
+      "settlingCpuMs": 7.757,
+      "awakeAt14": 7
+    },
+    {
+      "emotions": false,
+      "commandWallMs": 148.867,
+      "impactCpuMs": 78.283,
+      "settlingCpuMs": 6.583,
+      "awakeAt14": 7
+    }
+  ],
+  "browserRuns": [
+    {
+      "emotions": true,
+      "sleepCpuMs": 7.475,
+      "sleepRafHz": 47.602,
+      "sleepDraws": 0,
+      "commandWallMs": 192.2,
+      "fallCpuMs": 524.975,
+      "fallRafHz": 0.686,
+      "fallP95RafMs": 2916.6,
+      "fallDroppedSimulationS": 32.399,
+      "fallContactsAtEnd": 3229
+    },
+    {
+      "emotions": false,
+      "sleepCpuMs": 9.374,
+      "sleepRafHz": 35.174,
+      "sleepDraws": 0,
+      "commandWallMs": 67.9,
+      "fallCpuMs": 375.436,
+      "fallRafHz": 1.312,
+      "fallP95RafMs": 1783.2,
+      "fallDroppedSimulationS": 16.383,
+      "fallContactsAtEnd": 3230
+    },
+    {
+      "emotions": false,
+      "sleepCpuMs": 7.098,
+      "sleepRafHz": 51.371,
+      "sleepDraws": 0,
+      "commandWallMs": 107.7,
+      "fallCpuMs": 481.69,
+      "fallRafHz": 0.95,
+      "fallP95RafMs": 2699.9,
+      "fallDroppedSimulationS": 23.049,
+      "fallContactsAtEnd": 3226
+    },
+    {
+      "emotions": true,
+      "sleepCpuMs": 7.455,
+      "sleepRafHz": 48.905,
+      "sleepDraws": 0,
+      "commandWallMs": 156.4,
+      "fallCpuMs": 340.628,
+      "fallRafHz": 1.386,
+      "fallP95RafMs": 1066.6,
+      "fallDroppedSimulationS": 15.449,
+      "fallContactsAtEnd": 3226
+    },
+    {
+      "emotions": true,
+      "sleepCpuMs": 9.436,
+      "sleepRafHz": 36.062,
+      "sleepDraws": 0,
+      "commandWallMs": 103.5,
+      "fallCpuMs": 479.287,
+      "fallRafHz": 1.071,
+      "fallP95RafMs": 1983.3,
+      "fallDroppedSimulationS": 20.333,
+      "fallContactsAtEnd": 3226
+    },
+    {
+      "emotions": false,
+      "sleepCpuMs": 8.283,
+      "sleepRafHz": 38.806,
+      "sleepDraws": 0,
+      "commandWallMs": 180.5,
+      "fallCpuMs": 370.629,
+      "fallRafHz": 1.216,
+      "fallP95RafMs": 1350,
+      "fallDroppedSimulationS": 17.766,
+      "fallContactsAtEnd": 3230
+    }
+  ],
+  "medianOnOff": {
+    "nodeCommandMs": [
+      120.267,
+      148.867
+    ],
+    "nodeImpactCpuMs": [
+      78.126,
+      78.283
+    ],
+    "nodeSettlingCpuMs": [
+      7.757,
+      6.673
+    ],
+    "browserSleepCpuMs": [
+      7.475,
+      8.283
+    ],
+    "browserSleepRafHz": [
+      47.602,
+      38.806
+    ],
+    "browserCommandMs": [
+      156.4,
+      107.7
+    ],
+    "browserFallCpuMs": [
+      479.287,
+      375.436
+    ],
+    "browserFallRafHz": [
+      1.071,
+      1.216
+    ],
+    "browserFallP95RafMs": [
+      1983.3,
+      1783.2
+    ]
+  }
+}

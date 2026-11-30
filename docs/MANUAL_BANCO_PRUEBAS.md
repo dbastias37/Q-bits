@@ -227,3 +227,9 @@ La tabla muestra los cuadros 3D dibujados por segundo, la cadencia de los callba
 ### Recorrer la escena desde un celular
 
 Mueve la palanca con un pulgar y arrastra el fondo 3D con el otro para girar. **Correr** alterna entre caminar y correr. **Ajustar** permite elegir la mano de movimiento, tres tamaños de palanca y la sensibilidad de giro. Las preferencias quedan en ese navegador. Al soltar la palanca, el personaje se detiene. Los mismos controles están disponibles en el banco y en las partes de la campaña que admiten movimiento. En escritorio, usa WASD y arrastra la escena con el botón principal para mirar en el benchmark.
+
+### Comparar las emociones de los cubos
+
+En **Escena y acciones**, deja marcada **Emociones de los cubos** y pulsa **Reproducir**. Al terminar, desmarca la casilla y vuelve a reproducir con las mismas cantidades y la cámara fija. El segundo resultado añade los FPS de la primera pasada junto a cada fase. **Copiar resultado** incluye ambos valores, el modo de la pasada, el tiempo de desarme y las piezas presentes al terminar. Puedes hacer las dos pasadas en el orden inverso. Mantén la misma orientación del teléfono.
+
+La casilla también está en **Configuración → Rendimiento**. El ajuste se recuerda en el navegador. Al apagarlo, los Q-bits usan su pose física y suspenden gestos, reacciones espontáneas y temporizadores emocionales. La carga, el agotamiento por trabajo, los motores, las colisiones y las órdenes siguen activos. Al encenderlo se retoma el estado emocional que tenía cada pieza. El prólogo y el encuentro guiado de cuidado de la campaña conservan las reacciones que necesita el guion.
