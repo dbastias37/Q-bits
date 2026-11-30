@@ -16265,12 +16265,15 @@ function frame(time=performance.now()) {
   const dt=Number.isFinite(rawDt)?Math.min(rawDt,MAX_FRAME_DT):0;
   let distance = 0;
   previousTime = time;
+  const preparingInventory=!!familyGroupingJob;
   advanceFamilyGrouping();
   window.QBitsGuideAudio?.setPaused(guideNarrationPaused());window.QBitsFootsteps?.setPaused(document.hidden||storySuspended()||!!story.transition);window.QBitsJoinAudio?.setPaused(document.hidden||storySuspended()||!!story.transition);
   pollGamepadInput(dt);
   // Preparation freezes physics and the camera. The last presented scene stays
   // visible beneath the DOM status; redraw the new ownership on commit/cancel.
-  if(familyGroupingJob){accumulator=0;requestAnimationFrame(frame);return;}
+  // The interval ending at commit also elapsed while the world was frozen.
+  // Resume stepping on the following RAF instead of catching it up on commit.
+  if(preparingInventory){accumulator=0;requestAnimationFrame(frame);return;}
   updateSelectionHud(dt);
   if(radialGlassFrame(time).stamp!==radialGlassStamp)redraw=true;
   if(settingsScreen?.isOpen){

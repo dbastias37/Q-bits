@@ -40,6 +40,11 @@ function sample(fullFrame) {
     else t.advanceFamilyGrouping();
     times.push(performance.now()-at);
   }
+  // Include the first three frames of the published result on both revisions.
+  // The ownership commit may finish on a retained / simulation-frozen frame.
+  if(fullFrame)for(let i=0;i<3;i++){
+    const at=performance.now();t.frame(times.length*1000/60);times.push(performance.now()-at);
+  }
   const cpu = process.cpuUsage(cpuStart);
   assert.equal(t.familyInventoryCount(),1524);
   assert.equal(t.scenePartCount(),2000);

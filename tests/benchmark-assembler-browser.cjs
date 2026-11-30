@@ -52,8 +52,11 @@ frame = function(timestamp) {
   if (!sample) return originalFrame(timestamp);
   const s=sample, begin=performance.now();
   s.draws=0; s.renderMs=0;
+  const transaction=!!__testGame.getFamilyGroupingJob?.();
   originalFrame(timestamp);
-  s.work.push(performance.now()-begin);
+  const work=performance.now()-begin;
+  s.work.push(work);
+  s.timeline.push({index:s.work.length,transaction,work,drawMs:s.renderMs,interval:s.last===null?null:timestamp-s.last});
   s.render.push(s.renderMs);
   s.drawCount+=s.draws;
   if (s.last !== null) s.intervals.push(timestamp-s.last);
@@ -61,7 +64,7 @@ frame = function(timestamp) {
   if (s.work.length===s.count) {
     running=false; sample=null;
     s.resolve({work:s.work, render:s.render, intervals:s.intervals, draws:s.drawCount,
-      tick:__testGame.getTickState(), activity:stress.activity()});
+      timeline:s.timeline,tick:__testGame.getTickState(), activity:stress.activity()});
   }
 };
 window.measureFrames = count => {
@@ -69,7 +72,7 @@ window.measureFrames = count => {
   running=true;
   resetSimulationClock(null);
   return new Promise(resolve=>{
-    sample={count,resolve,work:[],render:[],intervals:[],drawCount:0,last:null};
+    sample={count,resolve,work:[],timeline:[],render:[],intervals:[],drawCount:0,last:null};
     requestAnimationFrame(frame);
   });
 };
@@ -155,6 +158,12 @@ async function run() {
         droppedSimulationSeconds:result.tick.droppedSeconds-start.droppedSeconds,
         intervalsOver25Ms:result.intervals.filter(n=>n>25).length,workOverBudget:result.work.filter(ms=>ms>1000/60).length,
         activity:result.activity};
+      if(name==='transfer'){
+        const active=result.timeline.filter(f=>f.transaction);
+        row.preparationWorkMs=quantiles(active.map(f=>f.work));
+        row.slowestFrame=result.timeline.reduce((a,b)=>a.work>=b.work?a:b);
+        row.slowestInterval=result.timeline.reduce((a,b)=>a.interval>=b.interval?a:b);
+      }
       console.error(name, JSON.stringify(row)); return row;
     }
     const count=Number(options.frames||24);
