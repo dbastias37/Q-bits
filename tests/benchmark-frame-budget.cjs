@@ -21,12 +21,14 @@ const gameFile = path.join(root, 'assets/js/game.js');
 const blocks = ['stepPhysics','world.step','world.solver.solve','updateMoods','renderScene',
   'refreshRotors','updateRotorMotors','updateRotorPower','prepareRotorPower','prepareMechanicalRest',
   'settleSupportedGroups','stabilizeRotors','updateRoutes','updateFlights'];
+const optionalBlocks = ['beginIdleMoodBatch','flushIdleMoods'];
 function trial(scene, hz, profile) {
   let source = fs.readFileSync(gameFile, 'utf8');
   if (profile) {
     const at = source.lastIndexOf('})();');
     assert(at >= 0);
-    const hooks = blocks.map(name => name + '=measure(' + JSON.stringify(name) + ',' + name + ');').join('\n');
+    const hooks = [...blocks,...optionalBlocks].map(name =>
+      'if(typeof '+name+'==="function")'+name+'=measure('+JSON.stringify(name)+','+name+');').join('\n');
     source = source.slice(0,at) + `{
       const totals = window.frameBudgetTimes = {};
       function measure(name, fn) {
@@ -48,10 +50,17 @@ function trial(scene, hz, profile) {
   assert.equal(t.getPhysicsStep(),1/hz);
   const f=fixtures(t);
   const [kind, size] = scene.split('-'), pieces=Number(size);
-  assert(['independent','mechanisms','pile'].includes(kind) && Number.isInteger(pieces) && pieces>0 && pieces<=2000);
+  assert(['independent','mechanisms','mixed','pile'].includes(kind) && Number.isInteger(pieces) && pieces>0 && pieces<=2000);
   const dropPosition = i => [-.46+(i%10)*.101,.24+Math.floor(i/100)*.16,-1.46+(Math.floor(i/10)%10)*.101];
   if (kind==='pile') {
     for(let i=0;i<pieces;i++)t.addQubit(dropPosition(i));
+  } else if(kind==='mixed'){
+    assert(pieces>=256);
+    f.scene('many-mechanisms',256,true);
+    const ballast=t.groups.find(g=>g.parts.length>1);
+    assert(ballast);t.removeGroup(ballast);
+    const remaining=pieces-f.count();
+    for(let i=0;i<remaining;i++)t.addQubit([3.9+(i%40)*.2,.045,-8+Math.floor(i/40)*.2]);
   } else f.scene(kind==='mechanisms'?'many-mechanisms':kind,pieces,kind==='mechanisms');
   const frame = i => {
     t.advanceSimulation(1/60);
@@ -70,8 +79,9 @@ function trial(scene, hz, profile) {
   });
   const start=f.inventory(), clock=t.getTickState();
   if(kind==='independent')assert.equal(start.awakeBodies,0);
-  if(kind==='mechanisms'){assert.equal(start.activeMotors,64);assert.equal(start.constraints,64);}
-  if(profile)for(const name of blocks)sandbox.frameBudgetTimes[name]=0;
+  if(kind==='mixed')assert(start.dynamicBodies===pieces && start.awakeBodies<=128);
+  if(kind==='mechanisms'||kind==='mixed'){assert.equal(start.activeMotors,64);assert.equal(start.constraints,64);}
+  if(profile)for(const name of Object.keys(sandbox.frameBudgetTimes))sandbox.frameBudgetTimes[name]=0;
   const wallSamples=[];
   const cpu=process.cpuUsage();
   for(let i=0;i<samples;i++){
@@ -102,7 +112,8 @@ if(args.case){
   const report={method:'Cannon real, DOM/GPU simulados, sombras desactivadas. CPU de proceso y reloj de pared por fotograma de simulación 1/60 s. Sin espera de pantalla ni tiempo GPU.',
     mode,warmup,samples,repetitions,order:'forward / reverse / forward',node:process.version,
     cpu:os.cpus()[0].model,commit:execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),
-    gameSha256:sha(fs.readFileSync(gameFile)),fixtureSha256:sha(fs.readFileSync(require.resolve('./cpu-audit-fixtures.cjs'))),
+    gameSha256:sha(fs.readFileSync(gameFile)),
+    gameMatchesHead:fs.readFileSync(gameFile).equals(execFileSync('git',['-C',root,'show','HEAD:assets/js/game.js'],{maxBuffer:8000000})),fixtureSha256:sha(fs.readFileSync(require.resolve('./cpu-audit-fixtures.cjs'))),
     harnessSha256:sha(fs.readFileSync(path.join(root,'tests/game-harness.cjs'))),rows:[],runs:[]};
   const cases=scenes.flatMap(scene=>rates.map(hz=>({scene,hz})));
   for(let rep=0;rep<repetitions;rep++){
@@ -118,6 +129,15 @@ if(args.case){
     const row={scene,hz,cpuMs:median(runs.map(r=>r.processCpuMs)),wallMs:median(runs.map(r=>r.wallMeanMs)),stateSha256:runs[0].stateSha256};
     if(mode==='profile')row.profileMs=Object.fromEntries(Object.keys(runs[0].profileMs).map(k=>[k,median(runs.map(r=>r.profileMs[k]))]));
     report.rows.push(row);
+  }
+  if(args.compare){
+    const refs=args.compare.split(',').flatMap(file=>JSON.parse(fs.readFileSync(file,'utf8')).rows);
+    report.equivalence=report.rows.map(({scene,hz,stateSha256})=>{
+      const ref=refs.find(r=>r.scene===scene&&r.hz===hz);
+      assert(ref,'missing reference for '+scene+' '+hz);
+      return {scene,hz,reference:ref.stateSha256,candidate:stateSha256,identical:ref.stateSha256===stateSha256};
+    });
+    if(report.equivalence.some(row=>!row.identical))process.exitCode=1;
   }
   fs.mkdirSync(path.dirname(output),{recursive:true});
   fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n');

@@ -55,3 +55,30 @@ El cubo libre se lanza a distintas distancias del primer contacto. El ensayo del
 Las nuevas pruebas ejecutan los seis casos conocidos bajo TODO y conservan sus aserciones. El diagnóstico estricto para los cubos devuelve un error mientras haya cruces. El brazo y el agarre usan cuerpos y restricciones reales. Las pruebas existentes de cintas y Producción 19/20 recorren sus tres frecuencias, con entregas e identidades verificadas en la suite.
 
 `node tests/audit-fast-cube.cjs --strict` reproduce el defecto. `--proposal --strict` verifica el alcance del tope experimental. [Lanzamiento a 6 m/s](free-cube.json) · [tope experimental](free-cube-cap-proposal.json) · [servo, brazo y agarre](mechanism-rates.json).
+
+### Reposo
+
+El conjunto de grupos activos recibe los eventos de Cannon. También registra las llamadas directas a `Body.sleep()` y la materialización de rodillos. Los bucles de velocidad y amortiguación visitan los grupos activos. Los cubos libres dormidos siguen recuperando carga y cambiando de ánimo. En los estados neutrales se aplican en orden las sumas de cada paso dentro del mismo fotograma. Impactos, agarres, motores, inicio de un corte, cambios de topología, lógica lenta y salida al render sincronizan los datos que otros sistemas observan.
+
+CPU de Node (ms/fotograma), base → bloque de reposo. El lastre de la nueva escena mixta consta de 1.872 **cuerpos independientes**, además de los 128 cuerpos de los rotores.
+
+| Escena | 60 Hz | 120 Hz | 240 Hz |
+|---|---:|---:|---:|
+| 200 dormidas | 0,93 → 0,67 | 1,68 → 0,89 | 4,16 → 0,90 |
+| 1.000 dormidas | 4,69 → 3,55 | 6,84 → 4,51 | 9,98 → 5,54 |
+| 2.000 dormidas | 12,65 → 8,70 | 15,06 → 10,81 | 23,65 → 13,27 |
+| 64 rotores / 500 piezas | 12,90 → 13,50 | 21,53 → 25,37 | 47,58 → 43,77 |
+| 64 rotores / 2.000, 1.872 cubos sueltos | 24,44 → 22,11 | 47,47 → 28,87 | 70,61 → 59,45 |
+| 400 en caída y apilado | 17,47 → 20,09 | 31,22 → 39,91 | 55,58 → 65,75 |
+
+| Física fuera de world.step, 2.000 dormidas (ms de pared) | 60 Hz | 120 Hz | 240 Hz |
+|---|---:|---:|---:|
+| Base → reposo | 3,96 → 0,87 | 7,01 → 1,16 | 13,47 → 2,06 |
+
+El cierre de los relojes de ánimo puede ocurrir al devolver el fotograma. El JSON del perfil registra `beginIdleMoodBatch` y `flushIdleMoods` por separado. La medida de CPU incluye ambos.
+
+Las 18 combinaciones conservaron la huella completa de la base. `gameSha256` identifica los bytes de `assets/js/game.js` medidos, incluso al reapilar una rama. Se puede cotejar con `sha256sum assets/js/game.js`. Una prueba adicional reprodujo un corte automático en el tercer subpaso de 240 Hz. Sin sincronizar, la carga normalizada de cada pirámide era 0,8000921057 frente a 0,8001074566, y su reloj era la mitad del debido. La prueba exige igualdad exacta de las seis hijas con la ejecución paso a paso.
+
+El dibujo aún visita el inventario visible y Cannon conserva todos sus cuerpos. Quedan 12,37 ms de diferencia entre 200 y 2.000 dormidas a 240 Hz. Las escenas con tareas o estados en transición siguen evaluando los cambios de ánimo en su orden original. En esta tanda la caída de 400 cubos costó más a las tres frecuencias. La mayoría está en movimiento y el camino de reposo no cubre ese trabajo.
+
+[Base de la escena mixta suelta](base-mixta-suelta.json) · [Tiempos, inventarios y equivalencia](reposo.json) · [Perfil](reposo-profile.json).
