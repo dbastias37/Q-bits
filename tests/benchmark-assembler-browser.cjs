@@ -127,23 +127,28 @@ async function run() {
     if(!Number.isInteger(idleWarmup)||idleWarmup<3) throw Error('Invalid idle warm-up');
     const mode=options.mode||'instant';
     if (!['instant','staged','rest','pan','pile','families','pieces','mechanism'].includes(mode)) throw Error('Invalid release mode');
+    const dismantled=options.material==='dismantled';
+    if(dismantled&&mode!=='pan')throw Error('Dismantled camera fixture requires --mode=pan');
     const charged=options.charged==='true',emotions=options.emotions!=='off';
-    const data=await page.evaluate(({hz,mode,charged,emotions})=>{
+    const data=await page.evaluate(({hz,mode,charged,emotions,dismantled})=>{
       const t=__testGame;
       document.body.dataset.booting='false';
       for(const id of ['boot-screen','main-screen','wake-screen','panel','story-dialogue']) document.getElementById(id).hidden=true;
       t.applyPreferences({cubeEmotions:emotions,physicsHz:hz,disassemblyMode:mode==='staged'?'staged':'instant',shadows:'soft',style:'clean',quality:'custom',resolution:100,sampling:1,fps:60,
         music:false,guideVoice:false,footsteps:false,joinSounds:false});
-      const setup=(mode==='rest'||mode==='pan')?prepareRestControl():stress.setup();
+      const setup=(mode==='rest'||mode==='pan'&&!dismantled)?prepareRestControl():stress.setup();
       if(charged)for(const g of t.groups)for(const part of g.parts)part.mood.energy=1;
       const gl=t.canvas.getContext('webgl2')||t.canvas.getContext('webgl');
       const debug=gl.getExtension('WEBGL_debug_renderer_info');
       return {setup,emotions:t.getVisuals().cubeEmotions,contactWasmLoaded:Boolean(window.QBitsContactModule),renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
         drawingBuffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],webgl:gl.getParameter(gl.VERSION),physicsHz:1/t.getPhysicsStep(),shadows:t.getVisuals().shadows};
-    },{hz,mode,charged,emotions});
+    },{hz,mode,charged,emotions,dismantled});
     if(blockWasm && (!blockedWasmRequests || data.contactWasmLoaded)) throw Error('Wasm download failure was not reproduced');
     await page.evaluate(async()=>{await __testGame.canvas.requestPointerLock();});
     await page.waitForFunction(()=>document.pointerLockElement===__testGame.canvas);
+    if(dismantled)await page.evaluate(()=>{
+     __testGame.setRunning(true);stress.release();__testGame.setRunning(false);stress.placeAtRest();
+    });
     const monitors=options.monitors!=='off';
     if(monitors){await page.keyboard.press('F2'); await page.keyboard.press('F3');}
     await page.waitForFunction(open=>document.getElementById('matter-monitor').hidden!==open && document.getElementById('process-monitor').hidden!==open,monitors);
@@ -204,7 +209,7 @@ async function run() {
       }
       stages.precondition={simulatedSeconds:settleSeconds,charged};
       if(mode==='pan'){
-       await page.evaluate(()=>{const g=__testGame.groups[1000];__testGame.setSelected({g,part:g.parts[0]});});
+       if(!dismantled)await page.evaluate(()=>{const g=__testGame.groups[1000];__testGame.setSelected({g,part:g.parts[0]});});
        await phase('pan-warmup',idleWarmup,true);
        stages.pan=await phase('pan',count,true);
        if(!stages.pan.draws||stages.pan.activity.sleeping!==2000)throw Error('Incomplete camera sweep');
@@ -252,7 +257,7 @@ async function run() {
     if(errors.length) throw Error(errors.join('\n'));
     const report={browser:browser.version(),gameSha256:hash(game),
       runtimeSha256:Object.fromEntries(Object.entries(runtime).map(([file,bytes])=>[path.basename(file),hash(bytes)])),
-      viewport:[width,height],mode,monitors,blockedWasmRequests,idleWarmup,phaseFrames:count,...data,...stages};
+      viewport:[width,height],mode,dismantled,monitors,blockedWasmRequests,idleWarmup,phaseFrames:count,...data,...stages};
     const json=JSON.stringify(report,null,2)+'\n';
     if(options.output) fs.writeFileSync(options.output,json); else process.stdout.write(json);
   } finally {await browser.close();}
