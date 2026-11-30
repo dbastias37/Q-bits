@@ -76,7 +76,7 @@
   function loadScript(path) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = path + '?v=20261130-cpu-2';
+      script.src = path + '?v=20261130-cpu-3';
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);
@@ -146,7 +146,7 @@
   // Optional numerical kernel. Opening a local file or a browser without Wasm
   // keeps the JS solver; compilation never blocks the menu or loading screen.
   if(typeof location!=='undefined'&&(location.protocol==='https:'||location.protocol==='http:')&&typeof WebAssembly==='object'&&typeof fetch==='function'){
-    fetch('assets/physics/contact-sweep.wasm?v=20261130-desarme-1')
+    fetch('assets/physics/contact-sweep.wasm?v=20261130-cpu-3')
       .then(response=>response.ok?response.arrayBuffer():null)
       .then(bytes=>bytes?WebAssembly.compile(bytes):null)
       .then(module=>{if(module)window.QBitsContactModule=module;}).catch(()=>{});

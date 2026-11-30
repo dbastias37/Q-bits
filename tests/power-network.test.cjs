@@ -107,3 +107,18 @@ test('one reservoir feeds independent rotor, conveyor and gripper with one exact
  r.cell.mood.energy=1/180000;assert.equal(t.spendGripperEnergy(t.rotorPart(part.id),2),false);assert.equal(t.conveyorSpendTraction(conveyor,2),false);close(r.cell.mood.energy*180000,1);
  t.updateRotorPower(100);assert.equal(r.cell.mood.energy,0);assert(t.rotors.every(rotor=>!rotor.enabled));assert.equal(t.spendGripperEnergy(t.rotorPart(part.id),.1),false);assert.equal(t.conveyorSpendTraction(conveyor,.1),false);
 });
+
+test('a cached cable uses exact length for small edits and a rejected reroute keeps the old path',()=>{
+ const {t}=lab(),r=t.createPowerReservoir(t.V(0,0,0)),m=motor(t);
+ const c=link(t,r,m,spool(t,4),[t.V(.3,.04,1)]);
+ const before=c.length;
+ c.points[0].x+=.00001;
+ t.updatePowerNetwork(1/240);
+ assert.notEqual(c.length,before);
+ assert.equal(c.length,t.powerCableLength(t.powerCablePath(c)));
+ const live=c.length;
+ assert.equal(t.reroutePowerCable(c,c.to,[t.V(10,.1,0)]).ok,false);
+ t.updatePowerNetwork(1/240);
+ assert.equal(c.active,true);
+ assert.equal(c.length,live);
+});
