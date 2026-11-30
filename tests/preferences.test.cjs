@@ -146,3 +146,21 @@ test('object distance and piece rotation inversion save independently, discard, 
  settings.open('pause');toggle('invertPieceRotation');click('settings-save');assert.equal(t.getVisuals().invertPieceRotation,true);
  click('settings-reset');click('settings-save');assert.equal(P.load(store).invertPieceRotation,false);assert.equal(P.load(store).invertObjectDistance,false);
 });
+
+test('emotion preference defaults on for older saves, accepts booleans and survives quality presets',()=>{
+ const old=storage({[P.KEY]:JSON.stringify({quality:'low',volume:48})});
+ assert.equal(P.load(old).cubeEmotions,true);
+ assert.equal(P.sanitize({cubeEmotions:'false'}).cubeEmotions,true);
+ const tx=P.transaction(old);tx.begin();tx.draft.cubeEmotions=false;P.setQuality(tx.draft,'high');tx.save();
+ assert.equal(P.load(old).cubeEmotions,false);assert.equal(P.load(old).volume,48);
+});
+
+test('the performance checkbox applies on save, discards drafts and resets to emotions enabled',()=>{
+ const store=storage(),{t,doc,settings,tabs,click}=uiSetup(store);
+ settings.open('pause');tabs.find(tab=>tab.dataset.settingsTab==='performance').dispatchEvent({type:'click'});
+ function turnOff(){const box=doc.querySelector('#pref-cubeEmotions');box.checked=false;box.dispatchEvent({type:'change'});}
+ turnOff();assert(t.getVisuals().cubeEmotions);assert.equal(P.load(store).quality,'balanced');
+ settings.requestClose();click('settings-discard');assert(t.getVisuals().cubeEmotions);
+ settings.open('pause');turnOff();click('settings-save');assert.equal(P.load(store).cubeEmotions,false);assert.equal(t.getVisuals().cubeEmotions,false);
+ click('settings-reset');click('settings-save');assert(P.load(store).cubeEmotions);
+});

@@ -39,6 +39,35 @@ El control cargado partió con energía completa y avanzó 10 s hasta que aparec
 
 El trabajo de la caída inicial a 60 Hz físicos aún tendría que bajar aproximadamente 4,9 veces para caber por sí solo en 16,67 ms en este banco de CPU. La siguiente medición debe separar generación de contactos, solución de impulsos y envío de la geometría en el mismo cuadro. En el caso gráfico de las pilas, conviene cronometrar una pasada de geometría estática en caché y una segunda pasada para las piezas móviles y la selección en una GPU física. El dato de aceptación será el intervalo p95 y p99 en una partida, incluyendo el gesto y el impacto.
 
+## Cuánto cuestan las emociones
+
+**Configuración → Rendimiento → Emociones de los cubos** suspende los temporizadores de ánimo, la interpolación de gestos y el director de diálogo espontáneo. El interruptor sigue la misma preferencia en el benchmark. La batería de cada pieza conserva su recuperación y el coste de su trabajo. Al despertar una pieza o cambiar su montaje se invalida el lote de piezas dormidas y cargadas.
+
+Se repitió el ensayo tres veces por modo en el orden con, sin, sin, con, con, sin. En Node se midió CPU de proceso por cuadro de entrada, con física a 60 Hz. En Chromium se midió CPU del hilo principal por llamada de animación, con WebGL por software a 640 × 360 y física a 240 Hz. Para el reposo se cargaron al 100 % 2.000 cubos dormidos, sin selección, y se midieron 120 cuadros tras diez segundos simulados. Para la caída se desarmaron seis acopladores junto a 476 cubos, con 24 cuadros medidos. El tiempo de desarme abarca la ejecución de los seis gestos. El calendario de cuadros del navegador y los pasos de física que caben en ellos varían entre pasadas.
+
+| Ensayo · mediana de tres pasadas por modo | Con emociones | Sin emociones |
+| --- | ---: | ---: |
+| Node · CPU por cuadro durante los primeros 0,5 s de caída (ms) | 78,13 | 78,28 |
+| Node · CPU por cuadro entre los segundos simulados 12 y 16 (ms) | 7,76 | 6,67 |
+| Chromium · CPU por cuadro con 2.000 piezas dormidas (ms) | 7,47 | 8,28 |
+| Chromium · tiempo de los seis gestos (ms) | 156,4 | 107,7 |
+| Chromium · CPU por cuadro durante la caída (ms) | 479,29 | 375,44 |
+| Chromium · cuadros dibujados por segundo durante la caída | 1,07 | 1,22 |
+| Chromium · p95 del intervalo durante la caída (ms) | 1983,3 | 1783,2 |
+
+Con las piezas dormidas, ambas variantes reutilizaron la imagen durante los 120 cuadros de cada pasada. Apagar los ánimos no dio una mejora consistente en ese control. Durante la caída en Chromium la mediana de CPU del hilo principal bajó un 21,7 %, aunque las distribuciones variaron entre pasadas y la cadencia siguió lejos de 60 FPS. En Node el coste inicial de la caída apenas cambió y superó en ambos modos los 16,67 ms disponibles por cuadro. Estos resultados distinguen el coste emocional del trabajo que continúa durante el contacto de las piezas.
+
+Los valores y condiciones de cada pasada están en [las mediciones del interruptor](mediciones/comparacion-emociones.json). Los comandos siguientes reproducen una pasada con emociones activadas. Para la otra, cambia `--emotions=on` por `--emotions=off`.
+
+```sh
+node tests/benchmark-assembler-settling.cjs --hz=60 --seconds=16 --emotions=on
+export QBITS_CHROMIUM=/ruta/a/chromium QBITS_SOFTWARE_GL=1
+node tests/benchmark-assembler-browser.cjs --mode=rest --charged=true --settle=10 --hz=240 --width=640 --height=360 --frames=120 --idle-warmup=16 --emotions=on
+node tests/benchmark-assembler-browser.cjs --mode=instant --charged=true --hz=240 --width=640 --height=360 --frames=24 --idle-warmup=16 --emotions=on
+```
+
+En el móvil se puede repetir la comparación desde [Benchmark → Escena y acciones](MANUAL_BANCO_PRUEBAS.md#comparar-las-emociones-de-los-cubos).
+
 ## Reproducción
 
 ```sh

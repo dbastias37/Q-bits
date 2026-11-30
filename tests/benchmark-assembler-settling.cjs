@@ -14,7 +14,7 @@ const {t,sandbox} = require(path.join(root,'tests/game-harness.cjs'))({graphics:
 const doc=sandbox.document;
 doc.body.dataset.booting='false';
 doc.pointerLockElement=t.canvas;
-t.applyPreferences({physicsHz:hz,disassemblyMode:'instant',shadows:'off',style:'clean',fps:60,
+t.applyPreferences({cubeEmotions:args.emotions!=='off',physicsHz:hz,disassemblyMode:'instant',shadows:'off',style:'clean',fps:60,
   music:false,guideVoice:false,footsteps:false,joinSounds:false});
 const scene=fixture(t,doc,(type,fields)=>doc.dispatchEvent({type,...fields}));
 const setup=scene.setup();
@@ -51,6 +51,6 @@ assert.equal(end.physics-clock.physics,seconds*hz);
 assert.equal(end.droppedSeconds,clock.droppedSeconds);
 const sha=p=>createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 assert.equal(JSON.stringify(identity()),material);
-console.log(JSON.stringify({setup,release,hz,steps:end.physics-clock.physics,droppedSeconds:end.droppedSeconds-clock.droppedSeconds,method:'Node/Cannon, 60 fixed frame inputs/s, DOM/GL stubs, VSync not measured',
+console.log(JSON.stringify({setup,release,hz,emotions:t.getVisuals().cubeEmotions,steps:end.physics-clock.physics,droppedSeconds:end.droppedSeconds-clock.droppedSeconds,method:'Node/Cannon, 60 fixed frame inputs/s, DOM/GL stubs, VSync not measured',
   gameSha256:sha(path.join(root,'assets/js/game.js')),cannonSha256:sha(path.join(root,'assets/js/cannon.min.js')),
   first30WithinBudget,allSleepingAtSample,intervals},null,2));

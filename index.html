@@ -327,7 +327,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <link rel="stylesheet" href="assets/css/culling-lab.css?v=20261117-culling-1">
   <link rel="stylesheet" href="assets/css/tablet.css?v=20261124-opening-walk-1">
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
-  <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-banco-movil-1">
+  <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-emociones-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -445,11 +445,12 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <label>Cubos por caída<input id="bench-cubes" type="number" inputmode="numeric" min="1" max="2000" value="120"></label>
         <label>Máquinas por desarme<input id="bench-release" type="number" inputmode="numeric" min="0" max="6" value="3"></label>
       </div>
+      <label class="bench-emotions"><input id="bench-emotions" type="checkbox" checked> Emociones de los cubos</label>
       <div class="bench-actions"><button id="bench-build" type="button">Preparar escena</button><button id="bench-drop" type="button">Soltar cubos</button><button id="bench-break" type="button">Desarmar en el aire</button><button id="bench-clear" type="button">Limpiar sala</button></div>
       <p id="bench-help">WASD para moverte. Arrastra la escena para mirar. Reproducir reconstruye la escena con estas cantidades.</p>
     </div>
     <p id="bench-status" role="status"></p><div id="bench-summary" aria-live="off"></div>
-    <div id="bench-results" hidden><h3>Resultado de la pasada</h3><table><thead><tr><th>Fase</th><th>FPS</th><th>Hz</th><th>p95 (ms)</th></tr></thead><tbody id="bench-rows"></tbody></table><p id="bench-notes"></p><button id="bench-copy" type="button">Copiar resultado</button><textarea id="bench-report" aria-label="Resultado para copiar" readonly hidden></textarea></div>
+    <div id="bench-results" hidden><h3>Resultado de la pasada</h3><table><thead><tr><th>Fase</th><th>FPS</th><th>Hz</th><th>p95 (ms)</th><th id="bench-previous" hidden></th></tr></thead><tbody id="bench-rows"></tbody></table><p id="bench-notes"></p><button id="bench-copy" type="button">Copiar resultado</button><textarea id="bench-report" aria-label="Resultado para copiar" readonly hidden></textarea></div>
   </section>
   <div id="touch-navigation" hidden>
     <div id="touch-stick" role="group" aria-label="Palanca de movimiento"><i></i></div>
@@ -964,6 +965,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261128-toma-sala-1" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261128-toma-sala-1" defer></script>
-  <script src="assets/js/boot.js?v=20261130-banco-movil-1" defer></script>
+  <script src="assets/js/boot.js?v=20261130-emociones-1" defer></script>
 </body>
 </html>
