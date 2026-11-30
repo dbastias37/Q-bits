@@ -97,3 +97,14 @@ for(const hz of [60,120,240])test('opening both monitors leaves trajectories and
   }
   assert.deepEqual(run(true),run(false));
 });
+
+test('F3 reports actual frame intervals independently of physics ticks and resets after visibility changes',()=>{
+  const {t,sandbox}=bench(),doc=sandbox.document,base=performance.now(),label=doc.getElementById('process-cadence');
+  press(t,'F3');
+  for(let n=0;n<40;n++)t.frame(base+n*1000/60);
+  assert.match(label.textContent,/60\.0 Hz · p95 16\.7 ms/);
+  doc.dispatchEvent({type:'visibilitychange'});
+  for(let n=0;n<40;n++)t.frame(base+5000+n*1000/30);
+  assert.match(label.textContent,/30\.0 Hz · p95 33\.3 ms/);
+  press(t,'F3');press(t,'F3');assert.match(label.textContent,/Midiendo/);
+});

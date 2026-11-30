@@ -67,3 +67,17 @@ test('stationary pointer-lock events from HUD layout preserve the canvas, while 
  doc.dispatchEvent({type:'mousemove',movementX:4,movementY:0});advance();
  assert.equal(stats.draw,before+1);
 });
+
+test('a crowded charged lab keeps unattended sleepers still and resumes the selected gesture with markers disabled',()=>{
+ const {t,stats,advance}=fixture();
+ for(let i=0;i<128;i++)t.addQubit([2+(i%12)*.12,.045,2+Math.floor(i/12)*.12]).body.sleep();
+ for(const g of t.groups){const m=g.parts[0].mood;m.energy=1;m.fullTime=7;m.state='excited';m.blend=[0,1,0];}
+ t.applyPreferences({quality:'custom',physicsHz:60,markers:false,style:'clean',shadows:'soft',fps:60});
+ advance(6);const draws=stats.draw,g=t.groups[44],idle=g.parts[0].mood.idle;
+ advance(14);assert.equal(stats.draw,draws);
+ assert.equal(g.parts[0].mood.state,'excited');assert(g.parts[0].mood.idle>idle+.2);
+ t.setSelected({g,part:g.parts[0]});t.setMultiSelection([g]);advance(6);
+ assert.equal(stats.draw,draws+6);assert.equal(g.body.sleepState,2);
+ t.setSelected(null);t.setMultiSelection([]);advance(2);const quiet=stats.draw;
+ advance(5);assert.equal(stats.draw,quiet);
+});

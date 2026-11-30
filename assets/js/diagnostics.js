@@ -140,9 +140,27 @@
       $('process-calls').hidden=mode==='events';$('process-period').hidden=mode==='events';
       setText($('process-events'),events.slice(mode==='events'?-historyLimit:-3).join('\n'));
     }
+    // RAF intervals include time spent waiting to present. Keep them separate
+    // from physics ticks, render submissions and CPU time.
+    let frameIntervals=null,frameIndex=0,frameCount=0,lastFrame=null;
+    function resetCadence(){frameIndex=0;frameCount=0;lastFrame=null;}
+    doc.addEventListener('visibilitychange',resetCadence);
     function refresh(time){
+      if(frameIntervals){
+        if(lastFrame!==null&&time>lastFrame){
+          frameIntervals[frameIndex]=time-lastFrame;
+          frameIndex=(frameIndex+1)%frameIntervals.length;
+          frameCount=Math.min(frameCount+1,frameIntervals.length);
+        }
+        lastFrame=time;
+      }
       if(matterCache&&time>=nextMatter){nextMatter=time+interval;showMatter();}
       if(!calls||time<nextTrace)return;
+      if(frameCount){
+        const ordered=frameIntervals.slice(0,frameCount).sort();
+        const mean=ordered.reduce((sum,ms)=>sum+ms,0)/frameCount,p95=ordered[Math.ceil(.95*frameCount)-1];
+        setText($('process-cadence'),'Bucle '+(1000/mean).toFixed(1)+' Hz · p95 '+p95.toFixed(1)+' ms');
+      }
       const elapsed=time-sampleStart;sampleStart=time;nextTrace=time+interval;
       latest??=Object.create(null);
       for(const name of names){latest[name]=calls[name];calls[name]=0;}
@@ -157,7 +175,9 @@
     }
     function hit(name){if(calls[name]++===0)order.push(name);}
     function toggleTrace(time){
-      if(calls){calls=null;latest=null;events.length=0;order.length=0;latestOrder=[];tracePanel.hidden=true;return null;}
+      resetCadence();
+      if(calls){frameIntervals=null;calls=null;latest=null;events.length=0;order.length=0;latestOrder=[];tracePanel.hidden=true;return null;}
+      frameIntervals=new Float32Array(120);setText($('process-cadence'),'Midiendo cadencia…');
       calls=Object.fromEntries(names.map(name=>[name,0]));page=0;span=0;traceStart=sampleStart=time;nextTrace=time+interval;
       lastStatus=status();tracePanel.hidden=false;event(time,lastStatus);showTrace();return hit;
     }

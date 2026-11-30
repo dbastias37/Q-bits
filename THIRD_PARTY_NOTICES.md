@@ -2,7 +2,7 @@
 
 ## Cannon.js 0.6.2
 
-Motor de físicas incorporado en `assets/js/cannon.min.js`.
+Motor de físicas incorporado en `assets/js/cannon.min.js`. El parche local permite que una pieza en reposo comprobado evalúe el contacto que solicita su despertar. La decisión usa el punto y la normal que genera Cannon.
 
 Proyecto: <https://github.com/schteppe/cannon.js>
 

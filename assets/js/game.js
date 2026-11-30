@@ -900,6 +900,7 @@ const awakeGroups=new Set(),mechanicalWakes=new Set(),floorSettleGroups=new Set(
 let idleMoodBatch=null;
 function groupWoke(){
  const g=this.qubitGroup;
+ wakeLooseIsland(this);
  forgetSleepingSupports(this);
  if(!g.virtualConveyor)awakeGroups.add(g);
  mechanicalWakes.add(g);
@@ -1628,7 +1629,7 @@ function installSapPassivePairFilter(physicsWorld){
  const coordinates=['x','y','z'],nativeBounds=CANNON.SAPBroadphase.checkBounds;
  const nativeFilter=broadphase.needBroadphaseCollision,nativeIntersection=broadphase.intersectionTest;
  const nativeBoxes=broadphase.doBoundingBoxBroadphase;
- const denseBoxPairs=(bodies,axis,pairsA,pairsB)=>{
+ const denseBoxPairs=(bodies,axis,pairsA,pairsB,activeCount)=>{
   const n=bodies.length;
   const sweep=coordinates[axis],across=coordinates[(axis+1)%3],depth=coordinates[(axis+2)%3];
   if(!sweep)return false;
@@ -1645,14 +1646,21 @@ function installSapPassivePairFilter(physicsWorld){
    filters[f]=b.collisionFilterGroup;filters[f+1]=b.collisionFilterMask;
    filters[f+2]=!(b.type&passiveTypes)&&b.sleepState!==sleeping;
   }
-  for(let i=0;i<n;i++){
+  let nextActive=0;
+  const lastActive=activeIndices[activeCount-1];
+  for(let i=0;i<=lastActive;i++){
    const at=i*8,f=i*3,hi=limits[at+1],loAcross=limits[at+2],hiAcross=limits[at+3];
    const loDepth=limits[at+4],hiDepth=limits[at+5],sphereEnd=limits[at+7];
    const group=filters[f],mask=filters[f+1],active=filters[f+2];
-   for(let j=i+1;j<n;j++){
+   if(active)nextActive++;
+   // A passive row can pair only with active indices. Both ranges remain in
+   // the original SAP order, including its strict sphere termination.
+   const end=active?n:activeCount;
+   for(let k=active?i+1:nextActive;k<end;k++){
+    const j=active?k:activeIndices[k];
     const next=j*8,filter=j*3;
     if(limits[next]>hi)break;
-    if(!(group&filters[filter+1])||!(mask&filters[filter])||(!active&&!filters[filter+2]))continue;
+    if(!(group&filters[filter+1])||!(mask&filters[filter]))continue;
     if(!(sphereEnd>limits[next+6]))break;
     if(limits[next+3]<loAcross||limits[next+2]>hiAcross||limits[next+5]<loDepth||limits[next+4]>hiDepth)continue;
     pairsA.push(bodies[i]);pairsB.push(bodies[j]);
@@ -1677,12 +1685,10 @@ function installSapPassivePairFilter(physicsWorld){
   }
   if(!activeCount)return;
   // Use packed bounds only when all three native filter/overlap methods apply.
-  if(activeCount*2>count){
-   if(count>=128&&this.useBoundingBoxes&&this.needBroadphaseCollision===nativeFilter&&
+  if(activeCount>=16&&count>=128&&this.useBoundingBoxes&&this.needBroadphaseCollision===nativeFilter&&
       this.intersectionTest===nativeIntersection&&this.doBoundingBoxBroadphase===nativeBoxes&&
-      CANNON.SAPBroadphase.checkBounds===nativeBounds&&denseBoxPairs(bodies,this.axisIndex,pairsA,pairsB))return;
-   return nativePairs.call(this,world,pairsA,pairsB);
-  }
+      CANNON.SAPBroadphase.checkBounds===nativeBounds&&denseBoxPairs(bodies,this.axisIndex,pairsA,pairsB,activeCount))return;
+  if(activeCount*2>count)return nativePairs.call(this,world,pairsA,pairsB);
   const axis=this.axisIndex,checkBounds=CANNON.SAPBroadphase.checkBounds,lastActive=activeIndices[activeCount-1];
   let nextActive=0;
   for(let i=0;i<=lastActive;i++){
@@ -2024,7 +2030,7 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null)
  const local=parts.map(p=>{const shape=unitShape(p),mood=newMood(p.id,p.mood);if(!p.mood&&shape!=='cube')mood.name=(shape==='coupler'?'Enganche ':'T-bit ')+p.id;return {id:p.id,weight:p.weight,shape,offset:inv.vmult(sub(p.p,center)),q:inv.mult(p.q),mood};});
  const partShapes=addRigidCollisionShapes(body,local,retiredShapes),materialShapeCount=body.shapes.length;
  body.updateMassProperties();world.addBody(body);
- const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
+ const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
 function removeGroup(g,controllersStopped=false){
@@ -3078,7 +3084,8 @@ function updateFlights(dt){
   f.phase=(f.phase+s.rpm*Math.PI/30*dt)%(Math.PI*2);f.status=s.reason==='overload'?flightProblem(s):f.landing?'Aterrizando':f.trip?({lift:'Despegue o ajuste de altura',travel:'En ruta',wait:'Parada en vuelo',descend:'Descenso',ground:'Parada en tierra'}[f.trip.phase]+' · punto '+(f.trip.index+1)+'/'+f.trip.points.length):s.height<s.config.height-.06?'Subiendo':'En vuelo';
   if(s.exhausted)stopFlight(f,'Batería agotada · sin sustentación');
  }
- const liveIds=new Set(groups.flatMap(propellerLayout).map(m=>m.id));for(const [id,f]of flightStates)if(!liveIds.has(id)){stopFlight(f);flightStates.delete(id);}
+ if(!flightStates.size)return;
+ const liveIds=new Set(roots.flatMap(propellerLayout).map(m=>m.id));for(const [id,f]of flightStates)if(!liveIds.has(id)){stopFlight(f);flightStates.delete(id);}
 }
 function tickFlightSensors(dt){
  if(traceCall)traceCall('tickFlightSensors');
@@ -6230,7 +6237,10 @@ function rotorProjectedPose(rotor,moving,base,quaternion=moving.body.quaternion)
 const mechanicalRestRecords=new Map(),mechanicalFloorSupports=new Map();
 let mechanicalRestStep=[],mechanicalRestRefine=false;
 function restBodyPose(body){return [body.position.x,body.position.y,body.position.z,body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w];}
-function restPoseUnchanged(body,pose){const p=restBodyPose(body);return p.every((v,i)=>v===pose[i]);}
+function restPoseUnchanged(body,pose){
+ const p=body.position,q=body.quaternion;
+ return p.x===pose[0]&&p.y===pose[1]&&p.z===pose[2]&&q.x===pose[3]&&q.y===pose[4]&&q.z===pose[5]&&q.w===pose[6];
+}
 function restPoseDistanceSquared(body,old){
  const p=body.position,q=body.quaternion,radius=Math.max(.045,body.boundingRadius);
  const dot=Math.min(1,Math.abs(q.x*old[3]+q.y*old[4]+q.z*old[5]+q.w*old[6]));
@@ -6280,7 +6290,7 @@ function rememberSleepingSupports(body){
  for(const contact of contacts){
   const lower=contact.bi===body&&contact.ni.y<-.35?contact.bj:
    contact.bj===body&&contact.ni.y>.35?contact.bi:null;
-  if(!lower||lower.world!==world||contact.enabled===false||!lower.collisionResponse)continue;
+  if(!lower||lower.world!==world||contact.enabled===false||!lower.collisionResponse||body.qbitsRestRecord&&!body.qbitsRestRecord.supports.has(lower))continue;
   let record=sleepingLoads.get(lower);
   if(!record)sleepingLoads.set(lower,record={loads:new Set(),pose:restBodyPose(lower),
    mask:lower.collisionFilterMask,group:lower.collisionFilterGroup,shapeCount:lower.shapes.length,shapes:new Map()});
@@ -6310,7 +6320,7 @@ function wakeSleepingLoads(support){
  }
 }
 world.addEventListener('removeBody',event=>{
- wakeSleepingLoads(event.body);forgetSleepingSupports(event.body);
+ wakeLooseIsland(event.body);wakeSleepingLoads(event.body);forgetSleepingSupports(event.body);
 });
 function changedSupportShape(body,shapes){
  for(const entry of shapes.values())if(body.shapes[entry.index]!==entry.shape||entry.shape.collisionResponse===false)return true;
@@ -6328,6 +6338,7 @@ function checkMovedSupports(){
 function wakeMechanicalRest(){
  if(traceCall)traceCall('wakeMechanicalRest');
  if(sleepingLoads.size)checkMovedSupports();
+ checkLooseSleep();
  if(!mechanicalRestRecords.size)return;
  const floorStamp=restFloorStamp();
  for(const [key,record] of mechanicalRestRecords){
@@ -6347,7 +6358,171 @@ function restHullContains(points,x,z){
  const hull=restSupportHull(points);if(hull.length<3)return false;
  return hull.every((a,i)=>{const b=hull[(i+1)%hull.length];return (b.x-a.x)*(z-a.z)-(b.z-a.z)*(x-a.x)>.001*Math.hypot(b.x-a.x,b.z-a.z);});
 }
+// A 9 cm part can rotate by a fraction of a degree without travelling. Cannon
+// tests radians/s and metres/s against one limit. Sample actual surface travel
+// and load-bearing contacts before putting a whole supported island to sleep.
+const looseRestIslands=new Map();
+let looseRestSamples=new WeakMap(),nextLooseRestSample=0,looseFloorStamp=null;
+function wakeLooseIsland(body){
+ const record=body.qbitsRestRecord;if(!record)return;
+ const members=record.members;
+ // Remove the whole record before dispatching any wake event.
+ for(const b of members){
+  looseRestIslands.delete(b);b.qbitsContactWake=null;b.qbitsRestRecord=null;
+ }
+ for(const b of members)if(b!==body&&b.world===world&&b.sleepState===CANNON.Body.SLEEPING)b.wakeUp();
+}
+function acceptLooseContactWake(other,contact){
+ const g=other.qubitGroup,observed=looseRestSamples.get(other);
+ if(!g||!observed||other.type!==CANNON.Body.DYNAMIC||simTime-observed.last>.16||
+    g.route||g.robotHeld||g.robotGrip||g.haulJob||g.blueprintJob||g.virtualConveyor||g.parts.length!==1||
+    g.parts[0].mood.flight?.enabled||rotors.length&&rotorForGroup(g)||held?.items?.some(i=>i.g===g))return true;
+ // A known slow neighbour which stayed in its measured footprint is already
+ // supported. A body moving into this pile from elsewhere has no such history.
+ const known=this.qbitsRestRecord.neighbors.get(other);
+ const quiet=observed.supported&&restPoseDistanceSquared(other,observed.pose)<=.0045**2;
+ if(!quiet&&(!known||restPoseDistanceSquared(other,known)>.0045**2))return true;
+ // Use speed at this manifold point, in the closing direction. Tangential
+ // spin elsewhere on the shape cannot deliver this normal impact.
+ return contact.getImpactVelocityAlongNormal()>.25;
+}
+function sleepLooseNodes(nodes){
+ const inside=new Set(nodes.map(n=>n.b)),dependent=[];
+ for(const n of nodes){
+  n.independent=n.feet.length>=3&&restHullContains(n.feet,n.b.position.x,n.b.position.z);
+  if(!n.independent)dependent.push(n.b);
+ }
+ if(!looseRestIslands.size)looseFloorStamp=restFloorStamp();
+ for(const n of nodes){
+  const b=n.b,neighbors=new WeakMap(),supports=new Set(n.feet.map(p=>p.support));
+  for(const other of n.neighbors){
+   neighbors.set(other.b,restBodyPose(other.b));
+   if(inside.has(other.b))supports.add(other.b);
+  }
+  b.qbitsContactWake=acceptLooseContactWake;
+  const record={body:b,members:n.independent?[b]:dependent,neighbors,supports,pose:restBodyPose(b),shape:b.shapes[0],mask:b.collisionFilterMask,group:b.collisionFilterGroup,mass:b.mass};
+  b.qbitsRestRecord=record;looseRestIslands.set(b,record);b.sleep();
+ }
+}
+function checkLooseSleep(){
+ if(!looseRestIslands.size)return;
+ const stamp=restFloorStamp();
+ const sameFloor=looseFloorStamp&&stamp.length===looseFloorStamp.length&&stamp.every((v,i)=>v===looseFloorStamp[i]);
+ for(const r of looseRestIslands.values()){
+  const b=r.body;
+  if(!sameFloor||!world.allowSleep||!b.allowSleep||b.type!==CANNON.Body.DYNAMIC||!b.collisionResponse||
+     b.force.x||b.force.y||b.force.z||b.torque.x||b.torque.y||b.torque.z||
+     b.velocity.x||b.velocity.y||b.velocity.z||b.angularVelocity.x||b.angularVelocity.y||b.angularVelocity.z||
+     b.mass!==r.mass||b.collisionFilterMask!==r.mask||b.collisionFilterGroup!==r.group||b.shapes.length!==1||
+     b.shapes[0]!==r.shape||r.shape.collisionResponse===false||!restPoseUnchanged(b,r.pose))b.wakeUp();
+ }
+ if(!sameFloor)looseFloorStamp=null;
+}
+// Follow a retained support only through loose material down to this floor.
+function anchoredLooseBody(body,cache){
+ if(body===floor||looseRestIslands.has(body))return true;
+ if(cache.has(body))return cache.get(body);
+ const queue=[body],seen=new Set(queue);
+ for(const current of queue){
+  if(current===floor||looseRestIslands.has(current)||cache.get(current)===true){cache.set(body,true);return true;}
+  const g=current.qubitGroup;
+  if(!g||g.parts.length!==1||g.virtualConveyor||g.route||g.robotHeld||g.robotGrip||cache.get(current)===false||
+     current.type!==CANNON.Body.DYNAMIC||current.sleepState!==CANNON.Body.SLEEPING)continue;
+  for(const lower of sleepingOn.get(current)||[])if(!seen.has(lower)){seen.add(lower);queue.push(lower);}
+ }
+ for(const current of queue)cache.set(current,false);
+ return false;
+}
+function settleLoosePiles(){
+ if(!awakeGroups.size||groups.length<128||story.scene!=='lab'||puzzle.active||!world.allowSleep||
+    !world.contacts.length||simTime+1e-9<nextLooseRestSample)return;
+ nextLooseRestSample=simTime+.1;
+ if(world.gravity.y>=0||world.gravity.x||world.gravity.z||!floor.world||!floor.collisionResponse||
+    floor.type!==CANNON.Body.STATIC||floor.shapes.length!==1||!(floor.shapes[0] instanceof CANNON.Plane)||
+    floor.shapes[0].collisionResponse===false||floor.material?.friction===0||floor.shapes[0].material?.friction===0||world.defaultContactMaterial.friction<=0)return;
+ const normal=floor.quaternion.mult(floor.shapeOrientations[0]).vmult(V(0,0,1));
+ if(normal.y<.999999)return;
+ const foreign=new Set();
+ for(const joint of world.constraints){foreign.add(joint.bodyA);foreign.add(joint.bodyB);}
+ for(const item of held?.items||[])foreign.add(item.g.body);
+ const candidates=[],stableSpeed=.28,travel=.0045;
+ let hasStableBody=false;
+ for(const g of groups){
+  const b=g.body,m=g.parts[0].mood;
+  if(g.parts.length!==1||foreign.has(b)||g.virtualConveyor||g.route||g.pendingMoodOrder||g.haulJob||g.robotHeld||g.robotGrip||
+     g.blueprintJob||g.storySocket||g.storyFloat||g.storyEmerging||g.cooler||m.flight?.enabled||m.production||m.cutter||m.gripper||m.externalBattery||m.trajectory||
+     b.type!==CANNON.Body.DYNAMIC||!b.allowSleep||!b.collisionResponse||b.preStep||b.postStep||b.shapes.length!==1||
+     b.shapes[0].collisionResponse===false||(b.material||b.shapes[0].material)&&restSupportFriction(b)<=0){
+   looseRestSamples.delete(b);continue;
+  }
+  let sample=looseRestSamples.get(b);
+  if(!sample||simTime-sample.last>.16){sample={poses:[],last:simTime,slot:0,supported:false};looseRestSamples.set(b,sample);}
+  sample.last=simTime;
+  const sleeping=b.sleepState===CANNON.Body.SLEEPING,previous=sample.poses[(sample.slot+5)%6];
+  const pose=previous&&restPoseUnchanged(b,previous)?previous:restBodyPose(b);
+  const stable=!sleeping&&sample.poses.length===6&&sample.poses.every(p=>restPoseDistanceSquared(b,p)<travel*travel);
+  sample.pose=sample.poses[sample.slot]||pose;
+  sample.poses[sample.slot]=pose;sample.slot=(sample.slot+1)%6;
+  if(sleeping)continue;
+  if(b.velocity.norm2()+b.angularVelocity.norm2()*b.boundingRadius**2>stableSpeed**2){sample.supported=false;continue;}
+  sample.supported=false;
+  sample.stable=stable;
+  hasStableBody||=stable;
+  candidates.push(b);
+ }
+ // During free fall no part has completed the observation window. Avoid
+ // building a contact graph that cannot possibly put a body to sleep.
+ if(!hasStableBody)return;
+ const nodes=new Map(),anchors=new Map();
+ for(const b of candidates){
+  const sample=looseRestSamples.get(b);
+  nodes.set(b,{b,sample,stable:sample.stable,neighbors:new Set(),above:new Set(),feet:[],blocked:false,grounded:false});
+ }
+ for(const c of world.contacts){
+  if(c.enabled===false||!c.bi.collisionResponse||!c.bj.collisionResponse)continue;
+  const a=nodes.get(c.bi),b=nodes.get(c.bj);
+  if(!a&&!b)continue;
+  if(a&&b){
+   a.neighbors.add(b);b.neighbors.add(a);
+   if(c.ni.y>.35)a.above.add(b);
+   else if(c.ni.y<-.35)b.above.add(a);
+   continue;
+  }
+  const n=a||b,other=a?c.bj:c.bi,up=a?-c.ni.y:c.ni.y;
+  // A resting material support has already recorded its own lower contacts.
+  // Foreign moving bodies, sloped surfaces and guided mechanisms stay native.
+  if(!anchoredLooseBody(other,anchors)){
+   n.blocked=true;continue;
+  }
+  if(up<=.35)continue;
+  const offset=a?c.ri:c.rj,p=n.b.position;
+  n.feet.push({x:p.x+offset.x,z:p.z+offset.z,support:other});n.grounded=true;
+ }
+ // Qualify only material with a continuous chain of load-bearing contacts
+ // to the floor. A loose part still bouncing at the edge of a pile does not
+ // invalidate the separately supported pieces underneath it.
+ const supported=new Set(),queue=[];
+ for(const n of nodes.values())if(n.stable&&!n.blocked&&n.grounded){supported.add(n);queue.push(n);}
+ for(const n of queue)for(const upper of n.above){
+  if(upper.stable&&!upper.blocked&&!supported.has(upper)){supported.add(upper);queue.push(upper);}
+ }
+ for(const n of queue)n.sample.supported=true;
+ while(supported.size){
+  const island=[supported.values().next().value],feet=[];
+  supported.delete(island[0]);
+  let mass=0,x=0,z=0;
+  for(const n of island){
+   mass+=n.b.mass;x+=n.b.mass*n.b.position.x;z+=n.b.mass*n.b.position.z;
+   feet.push(...n.feet);
+   for(const other of n.neighbors)if(supported.delete(other))island.push(other);
+  }
+  if(restHullContains(feet,x/mass,z/mass))sleepLooseNodes(island);
+ }
+}
+
 function clearMechanicalRest(){
+ for(const b of looseRestIslands.keys()){b.qbitsContactWake=null;b.qbitsRestRecord=null;}
+ looseRestIslands.clear();looseRestSamples=new WeakMap();nextLooseRestSample=0;looseFloorStamp=null;
  sleepingOn.clear();sleepingLoads.clear();
  mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
 }
@@ -6464,23 +6639,32 @@ function installSleepingWorldStep(){
  const internalStep=world.internalStep,solver=world.solver,solve=solver.solve,sleeping=CANNON.Body.SLEEPING;
  const broadphase=world.broadphase,pairs=broadphase.collisionPairs;
  const narrowphase=world.narrowphase,getContacts=narrowphase.getContacts;
+ let sortedAxis=-1;
+ const invalidateSort=()=>{sortedAxis=-1;};
+ world.addEventListener('addBody',invalidateSort);world.addEventListener('removeBody',invalidateSort);
+ function fullStep(dt){sortedAxis=-1;return internalStep.call(world,dt);}
  world.internalStep=function(dt){
   if(awakeGroups.size||world.bodies.length<128||rotors.length||held||feederDrops.size||
      world.contacts.length||world.frictionEquations.length||world.constraints.length||
      world.subsystems.length||world.doProfiling||world._listeners?.preStep?.length||world._listeners?.postStep?.length||
      world.solver!==solver||solver.solve!==solve||solver.equations.length||
      world.broadphase!==broadphase||broadphase.collisionPairs!==pairs||
-     world.narrowphase!==narrowphase||narrowphase.getContacts!==getContacts)return internalStep.call(this,dt);
+     world.narrowphase!==narrowphase||narrowphase.getContacts!==getContacts)return fullStep(dt);
   for(const b of world.bodies){
    if(b.sleepState!==sleeping||b.aabbNeedsUpdate||b._wakeUpAfterNarrowphase||
       b.preStep||b.postStep||b.force.x||b.force.y||b.force.z||b.torque.x||b.torque.y||b.torque.z||
       b.velocity.x||b.velocity.y||b.velocity.z||b.angularVelocity.x||b.angularVelocity.y||b.angularVelocity.z)
-    return internalStep.call(this,dt);
+    return fullStep(dt);
   }
   this.dt=dt;
-  if(broadphase.dirty)broadphase.sortList();
+  // The SAP order survives passive substeps. A changed axis, a topology
+  // edit or the next active step sorts before the next collision query.
+  if(sortedAxis!==broadphase.axisIndex){
+   broadphase.sortList();sortedAxis=broadphase.axisIndex;
+  }
   this.collisionMatrixTick();
-  solve.call(solver,dt,this);
+  if(mechanicalWakes.size||mechanicalRestRecords.size||floorSettleGroups.size||conveyors.length||robotGrips.size)
+   solve.call(solver,dt,this);
   this.broadphase.dirty=true;
   this.time+=dt;
   this.stepnumber++;
@@ -7735,6 +7919,10 @@ function updateRotorPower(dt){
 // group therefore releases every cached member without an unbounded registry.
 const emptyBatteryGeometry={cells:[],components:[],visual:[]};
 function externalBatteryGeometry(g){
+ if(g.parts.length===1&&!g.parts[0].mood.externalBattery){
+  if(g.batteryGeometryCache)delete g.batteryGeometryCache;
+  return emptyBatteryGeometry;
+ }
  let cache=g.batteryGeometryCache,valid=cache?.source===g.parts,index=0;
  if(valid)for(const part of g.parts){
   const state=part.mood.externalBattery&&externalBatteryState(part);if(!state)continue;
@@ -7768,7 +7956,7 @@ function externalBatteryPackComponents(g){
  return geometry.components||(geometry.components=buildExternalBatteryComponents(geometry.cells));
 }
 function rechargeExternalBatteries(dt){
- if(!Number.isFinite(dt)||dt<=0)return;
+ if(!Number.isFinite(dt)||dt<=0||idleMoodBatch&&!idleMoodBatch.other.length)return;
  const heldGroups=new Set((held?.items||(held?[held]:[])).map(item=>item.g));
  for(const g of groups){
   const geometry=externalBatteryGeometry(g);if(!geometry.cells.some(part=>part.mood.energy<1)||powerGroupCabled(g)||heldGroups.has(g)||g.route||g.haulJob||g.pendingMoodOrder||g.blueprintJob||g.body.velocity.norm()>.025||g.body.angularVelocity.norm()>.05)continue;
@@ -7840,7 +8028,7 @@ function stepPhysics(dt){
  if(held?.family){const b=held.family.body,speed=b.velocity.norm(),spin=b.angularVelocity.norm();if(speed>6)b.velocity.scale(6/speed,b.velocity);if(spin>30)b.angularVelocity.scale(30/spin,b.angularVelocity);}
  updateCampaignPressure(dt);updateButtonPhysics();prepareRotorPower();updateRotorMotors(dt);driveRobotArms(dt);driveConveyors(dt);driveServos(dt);productionForces(dt);updateFlights(dt);wakeMechanicalRest();
  if(traceCall)traceCall('world.step');
- world.step(dt);if(feederDrops.size)settleFeederFloorPenetration();invalidateConveyorContacts();stabilizeRotors();finishMechanicalRest(dt);updateRotorPower(dt);validateServoMarches();tickContactSensors(dt);tickFlightSensors(dt);tickCutters(dt);if(conveyors.length)tickAssemblers(dt);
+ world.step(dt);if(feederDrops.size)settleFeederFloorPenetration();invalidateConveyorContacts();settleLoosePiles();stabilizeRotors();finishMechanicalRest(dt);updateRotorPower(dt);validateServoMarches();tickContactSensors(dt);tickFlightSensors(dt);tickCutters(dt);if(conveyors.length)tickAssemblers(dt);
  // The floor correction must translate a hinged assembly as a whole. Moving
  // a single link stretches its constraints and stores an impulse on release.
  if(held){
@@ -8663,7 +8851,7 @@ function beginRestPages(){
 function restPieceEligible(g){
  if(g.body.sleepState!==CANNON.Body.SLEEPING||g.parts.length!==1||g.virtualConveyor||g.family||restSelection.has(g))return false;
  const m=g.parts[0].mood;
- return !m.externalBattery&&!m.production&&!m.gripper&&m.blend[1]+m.blend[2]<.001;
+ return !m.externalBattery&&!m.production&&!m.gripper&&(m.blend[1]+m.blend[2]<.001||restedPresentation(g));
 }
 function restPieceDrawMask(g){
  if(!renderGroupVisible(g))return 0;
@@ -11283,8 +11471,8 @@ function beginIdleMoodBatch(seconds){
   if(awakeGroups.has(g)||g.parts.length!==1||g.moodHadTask||rotors.length&&rotorForGroup(g)){other.push(g);continue;}
   const p=g.parts[0],m=p.mood;
   if(m.production||m.externalBattery||m.workshop||m.cutEnergyScale!==undefined||m.gripper||m.flight||m.cutter||m.trajectory||
-     m.state!=='neutral'||m.energy<.025||m.calm!==0||m.agitation!==0||m.blocked!==0||!(m.personality>=0&&m.personality<=1)||m.blend[0]!==1||m.blend[1]||m.blend[2]||
-     m.fullTime+bound>=6||m.idle+bound>=moodSettings.idleSeconds*(.85+.3*m.personality)){other.push(g);continue;}
+     (m.state!=='neutral'&&m.state!=='excited')||m.state==='excited'&&m.energy<.82||m.energy<.025||m.calm!==0||m.agitation!==0||m.blocked!==0||!(m.personality>=0&&m.personality<=1)||
+     m.state==='neutral'&&m.fullTime+bound>=6||!m.boredOnce&&m.idle+bound>=moodSettings.idleSeconds*(.85+.3*m.personality)){other.push(g);continue;}
   idle.push(g);
  }
  if(idle.length)idleMoodBatch={idle,other,steps:[],capacity:gameBatteryCapacity(idle[0].parts[0])};
@@ -11294,11 +11482,15 @@ function flushIdleMoods(){
  if(!batch?.steps.length)return;
  for(const g of batch.idle){
   const m=g.parts[0].mood;
-  const factor=.9+.2*m.personality;
+  const factor=.9+.2*m.personality,target=m.state==='excited'?1:0;
   for(const dt of batch.steps){
    const recovered=m.energy+dt*moodSettings.recovery*factor*20/batch.capacity;
    m.energy=recovered>=1?1:recovered<=0?0:recovered;
    m.idle+=dt;m.fullTime=m.energy>.995?m.fullTime+dt:0;
+   if(m.blend[target]!==1||m.blend[1-target]||m.blend[2]){
+    const blend=1-Math.exp(-5*dt);
+    for(let i=0;i<3;i++)m.blend[i]+=((i===target?1:0)-m.blend[i])*blend;
+   }
   }
   if(g.moodLastPosition)g.moodLastPosition.copy(g.body.position);else g.moodLastPosition=g.body.position.clone();
   g.moodCarried=false;g.moodDuty=false;g.moodHadTask=false;
@@ -11360,8 +11552,15 @@ function updateMoods(dt){
   }
  }
 }
+// In a crowded lab an unattended, physically sleeping piece uses its true
+// pose. Selection restores the expressive pose. Its personal timers, charge,
+// speech and sensor state always advance on the simulation clock.
+function restedPresentation(g){
+ return groups.length>=256&&story.scene==='lab'&&!puzzle.active&&g.body.sleepState===CANNON.Body.SLEEPING&&
+  g!==selected?.g&&g!==held?.g;
+}
 function moodVisualPose(g,pose){
- if(g.storySocket||g.parts.length!==1)return pose;
+ if(g.storySocket||g.parts.length!==1||restedPresentation(g))return pose;
  const m=g.parts[0].mood,joy=m.blend[1],restless=m.blend[2];
  if(joy+restless<.001)return pose;
  if(g.route||g.haulJob&&groupWilling(g)||g.moodDuty||g.cooler||g.moodCarried||g.body.velocity.norm()>.03)return pose;
@@ -15577,7 +15776,7 @@ function quietLab(){
 function quietPiece(g){
  if(g.parts.length!==1||g.body.sleepState!==CANNON.Body.SLEEPING||g.virtualConveyor||g.family||g.route||g.pin)return false;
  const m=g.parts[0].mood;
- return m.blend[1]+m.blend[2]<.001&&!m.externalBattery&&!m.gripper&&!m.production&&!m.cutter&&!m.workshop&&!m.trajectory;
+ return (m.blend[1]+m.blend[2]<.001||restedPresentation(g)||groups.length>=256&&g===selected?.g)&&!m.externalBattery&&!m.gripper&&!m.production&&!m.cutter&&!m.workshop&&!m.trajectory;
 }
 function quietPoseMatches(g,s,i){
  const p=g.body.position,q=g.body.quaternion,part=g.parts[0],o=part.offset,l=part.q,b=g.block;
@@ -15853,7 +16052,9 @@ function frame(time=performance.now()) {
     const previous=quietCanvas,geometryValid=!!previous&&quietGeometryMatches();
     const sameView=geometryValid&&quietViewMatches(previous),sameSelection=geometryValid&&quietSelectionMatches(previous);
     const movingMarker=visuals.markers&&visuals.markerMotion&&(selected||multiSelection.length);
-    if(redraw||!sameView||!sameSelection||movingMarker){
+    const mood=selected?.g.parts[0].mood;
+    const selectedGesture=geometryValid&&mood&&mood.blend[1]+mood.blend[2]>=.001;
+    if(redraw||!sameView||!sameSelection||movingMarker||selectedGesture){
      renderScene(time,geometryValid?{previous,sameView,sameSelection}:null);rememberQuietCanvas(previous,geometryValid);
     }
   }
