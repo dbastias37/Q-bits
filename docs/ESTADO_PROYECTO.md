@@ -4,7 +4,7 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco usa Cannon.js 0.6.2 y el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
-**Siguiente paso de rendimiento.** Repetir el desarme inmediato de seis acopladores en una GPU física con F2, F3 y Num8. En el banco de 2.000 piezas el pico ocurre al soltar 1.524 cuerpos en un paso. Investigar el coste de los contactos entre piezas apiladas y el despertar de las cargas cuando se retira un soporte antes de cambiar los criterios de sueño. El modo por etapas ya atiende las seis solicitudes con un presupuesto común. [Medición y reproducción](mediciones/desarme-acopladores/README.md) · [Escenarios con 64 rotores](mediciones/frame-budget/README.md).
+**Rendimiento del banco.** Seis acopladores sueltan 1.524 cuerpos en una sala de 2.000 piezas. El guardado dejó de sondearse cada fotograma, el dibujo reutiliza la escena en reposo y Cannon acelera los contactos con un módulo WebAssembly opcional. Las cargas despiertan al retirar un soporte. En caída inmediata siguen pendientes el presupuesto de 16,67 ms y la medición de presentación en una GPU física. [Mediciones del bloque actual](mediciones/presupuesto-simulacion/README.md) · [Desarme anterior](mediciones/desarme-acopladores/README.md) · [Banco de rotores](mediciones/frame-budget/README.md).
 
 ## Estado vigente
 

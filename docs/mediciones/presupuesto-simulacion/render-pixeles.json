@@ -1,0 +1,318 @@
+{
+  "browser": "143.0.7499.42",
+  "viewport": [
+    512,
+    320
+  ],
+  "method": "Estado idle: captura PNG de la superficie presentada por Chromium dos RAF después de avanzar la simulación. Para las demás vistas se contrasta SHA-256 del buffer RGBA8 al cerrar el fotograma. Dos estilos de sombra.",
+  "cases": {
+    "soft": {
+      "base": {
+        "gameSha256": "51bf34afda49db032e159fa6bfb8790e8098b854be02a95e0e7b76dce188ae75",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "rows": [
+          {
+            "stage": "settle",
+            "draws": 37,
+            "error": 0,
+            "sha256": "b0c6bb92809708257751aef2ce923fab82ba96ab582f7e9bfa2a5e8df5fb205b",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "idle",
+            "draws": 4,
+            "error": 0,
+            "sha256": "e87a30fc15fad8f93a39aea74767cf4b9135f08768ee056376f0866eac1fe25a",
+            "format": "presented PNG"
+          },
+          {
+            "stage": "selection",
+            "draws": 1,
+            "error": 0,
+            "sha256": "69b03864f96868d11bd28f3f8a5be3cb970f199b99eb285090b1b560d00ee107",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pulse",
+            "draws": 9,
+            "error": 0,
+            "sha256": "b4add75a5d65371dd3e77b814c030a01b5e80dc69892040ecc6a221022874b2a",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pan",
+            "draws": 1,
+            "error": 0,
+            "sha256": "8a5124d9660a41f24ac1bc5c209d7241fcb277b6192536f7140a9f1e4afa0d66",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "back",
+            "draws": 1,
+            "error": 0,
+            "sha256": "b0c6bb92809708257751aef2ce923fab82ba96ab582f7e9bfa2a5e8df5fb205b",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "teleport",
+            "draws": 1,
+            "error": 0,
+            "sha256": "dd696ecd3f256ba16550919e983b5e8d9c0de944d5c13f9ff53c71c738eec3a1",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "mood",
+            "draws": 1,
+            "error": 0,
+            "sha256": "9a29961cc966bae4832226d7889a92b060224344b592a0d14b9906a424cf82ad",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "wake",
+            "draws": 1,
+            "error": 0,
+            "sha256": "d274fcc326d603933ce99134a9d2738247dce096b460b2e6d492a22bffc402de",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "remove",
+            "draws": 1,
+            "error": 0,
+            "sha256": "55ae9ee0da9d17ae7b79521cf3e68270991d1c0d185827cc3fec73a37fa81ddc",
+            "format": "RGBA8"
+          }
+        ]
+      },
+      "candidate": {
+        "gameSha256": "68836956c2eca777b9c1f7d82c5e17518575a845e23484ddc18dfc87c9aef431",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "rows": [
+          {
+            "stage": "settle",
+            "draws": 1,
+            "error": 0,
+            "sha256": "b0c6bb92809708257751aef2ce923fab82ba96ab582f7e9bfa2a5e8df5fb205b",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "idle",
+            "draws": 0,
+            "error": 0,
+            "sha256": "e87a30fc15fad8f93a39aea74767cf4b9135f08768ee056376f0866eac1fe25a",
+            "format": "presented PNG"
+          },
+          {
+            "stage": "selection",
+            "draws": 1,
+            "error": 0,
+            "sha256": "69b03864f96868d11bd28f3f8a5be3cb970f199b99eb285090b1b560d00ee107",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pulse",
+            "draws": 9,
+            "error": 0,
+            "sha256": "b4add75a5d65371dd3e77b814c030a01b5e80dc69892040ecc6a221022874b2a",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pan",
+            "draws": 1,
+            "error": 0,
+            "sha256": "8a5124d9660a41f24ac1bc5c209d7241fcb277b6192536f7140a9f1e4afa0d66",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "back",
+            "draws": 1,
+            "error": 0,
+            "sha256": "b0c6bb92809708257751aef2ce923fab82ba96ab582f7e9bfa2a5e8df5fb205b",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "teleport",
+            "draws": 1,
+            "error": 0,
+            "sha256": "dd696ecd3f256ba16550919e983b5e8d9c0de944d5c13f9ff53c71c738eec3a1",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "mood",
+            "draws": 1,
+            "error": 0,
+            "sha256": "9a29961cc966bae4832226d7889a92b060224344b592a0d14b9906a424cf82ad",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "wake",
+            "draws": 1,
+            "error": 0,
+            "sha256": "d274fcc326d603933ce99134a9d2738247dce096b460b2e6d492a22bffc402de",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "remove",
+            "draws": 1,
+            "error": 0,
+            "sha256": "55ae9ee0da9d17ae7b79521cf3e68270991d1c0d185827cc3fec73a37fa81ddc",
+            "format": "RGBA8"
+          }
+        ]
+      }
+    },
+    "sharp": {
+      "base": {
+        "gameSha256": "51bf34afda49db032e159fa6bfb8790e8098b854be02a95e0e7b76dce188ae75",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "rows": [
+          {
+            "stage": "settle",
+            "draws": 37,
+            "error": 0,
+            "sha256": "57c09a578b49a33b9166c57eb2da38892e8ce3d70209899093cacb8d198aa087",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "idle",
+            "draws": 4,
+            "error": 0,
+            "sha256": "ffb85970e6541d5774fb43ca101ca27045bacda875af1effd3d34df7f0aeca36",
+            "format": "presented PNG"
+          },
+          {
+            "stage": "selection",
+            "draws": 1,
+            "error": 0,
+            "sha256": "e7bf79e2441ae56f3da8856466787f56118b9980a26d982512249af4938deb61",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pulse",
+            "draws": 9,
+            "error": 0,
+            "sha256": "862b46555a29f18471ec75215818546d5c5a493776b128a1e58fbeff8cb6ce5c",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pan",
+            "draws": 1,
+            "error": 0,
+            "sha256": "071ed82cdbf7fb38230776859b8859450879fe0d91b896dfa61deb240172128a",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "back",
+            "draws": 1,
+            "error": 0,
+            "sha256": "57c09a578b49a33b9166c57eb2da38892e8ce3d70209899093cacb8d198aa087",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "teleport",
+            "draws": 1,
+            "error": 0,
+            "sha256": "faf332c165ba2c69c89a7a6a2a9c1d001754d3093ba26e78a2532727c22034d4",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "mood",
+            "draws": 1,
+            "error": 0,
+            "sha256": "8378a69d4cf0d45cbfc29fea701ed6ee5f3f606cac2d6f8fc4d73ae782e55f2e",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "wake",
+            "draws": 1,
+            "error": 0,
+            "sha256": "40d93995471e18e9132e252679c1493a37617193d7e57d0112c62792bca31804",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "remove",
+            "draws": 1,
+            "error": 0,
+            "sha256": "4f0b34a788f81f6c3cbeebb8007acb05f6a25fec3b16cb88abdd2d8765a7a7b1",
+            "format": "RGBA8"
+          }
+        ]
+      },
+      "candidate": {
+        "gameSha256": "68836956c2eca777b9c1f7d82c5e17518575a845e23484ddc18dfc87c9aef431",
+        "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "rows": [
+          {
+            "stage": "settle",
+            "draws": 1,
+            "error": 0,
+            "sha256": "57c09a578b49a33b9166c57eb2da38892e8ce3d70209899093cacb8d198aa087",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "idle",
+            "draws": 0,
+            "error": 0,
+            "sha256": "ffb85970e6541d5774fb43ca101ca27045bacda875af1effd3d34df7f0aeca36",
+            "format": "presented PNG"
+          },
+          {
+            "stage": "selection",
+            "draws": 1,
+            "error": 0,
+            "sha256": "e7bf79e2441ae56f3da8856466787f56118b9980a26d982512249af4938deb61",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pulse",
+            "draws": 9,
+            "error": 0,
+            "sha256": "862b46555a29f18471ec75215818546d5c5a493776b128a1e58fbeff8cb6ce5c",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "pan",
+            "draws": 1,
+            "error": 0,
+            "sha256": "071ed82cdbf7fb38230776859b8859450879fe0d91b896dfa61deb240172128a",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "back",
+            "draws": 1,
+            "error": 0,
+            "sha256": "57c09a578b49a33b9166c57eb2da38892e8ce3d70209899093cacb8d198aa087",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "teleport",
+            "draws": 1,
+            "error": 0,
+            "sha256": "faf332c165ba2c69c89a7a6a2a9c1d001754d3093ba26e78a2532727c22034d4",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "mood",
+            "draws": 1,
+            "error": 0,
+            "sha256": "8378a69d4cf0d45cbfc29fea701ed6ee5f3f606cac2d6f8fc4d73ae782e55f2e",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "wake",
+            "draws": 1,
+            "error": 0,
+            "sha256": "40d93995471e18e9132e252679c1493a37617193d7e57d0112c62792bca31804",
+            "format": "RGBA8"
+          },
+          {
+            "stage": "remove",
+            "draws": 1,
+            "error": 0,
+            "sha256": "4f0b34a788f81f6c3cbeebb8007acb05f6a25fec3b16cb88abdd2d8765a7a7b1",
+            "format": "RGBA8"
+          }
+        ]
+      }
+    }
+  }
+}

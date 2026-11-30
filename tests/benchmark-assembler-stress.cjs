@@ -99,6 +99,10 @@ for(let i=0;i<12;i++) frame();
 const assembled=measure(samples);
 const release=f.release();
 release.inputCpuMs=inputCpuUs/1000;
+if (args.releaseOnly === 'true') {
+  console.log(JSON.stringify({meta,setup,assembledEnd:assembled.end,release,after:f.activity(),materialHash:hash(JSON.stringify(f.material()))}));
+  process.exit(0);
+}
 const drop=measure(samples);
 const phases={};
 function dynamicsHash(phase){
