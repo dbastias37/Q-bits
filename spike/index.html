@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q-bits · Prueba de motores</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#273430;background:#f3f5f2}
+body{max-width:980px;margin:5vh auto;padding:0 1.25rem}
+h1{font-size:clamp(1.7rem,4vw,2.6rem);font-weight:600}
+section{display:flex;flex-wrap:wrap;gap:1rem;align-items:end;margin:1rem 0}
+label{display:grid;gap:.3rem}select,button{font:inherit;border:1px solid #75847c;border-radius:.3rem;padding:.45rem .7rem;background:white;color:inherit}
+button{cursor:pointer;background:#274d42;color:white}canvas{width:100%;height:auto;display:block;border:1px solid #cad2cc}
+output{display:block;min-height:1.6em;margin:.7rem 0;font-variant-numeric:tabular-nums}
+</style>
+<h1>Q-bits · Prueba de motores</h1>
+<section aria-label="Escena y simulación">
+<label>Escena <select id="scene"><option value="sleep">2.000 cubos en reposo</option><option value="rotors">64 rotores activos</option><option value="pile">Pila de 400 cubos</option><option value="chassis">Chasis de cuatro ruedas</option></select></label>
+<label>Física <select id="hz"><option value="60">60 Hz</option><option value="240">240 Hz</option></select></label>
+<button id="restart">Reiniciar escena</button><button id="measure">Medir 60 cuadros</button>
+</section>
+<canvas width="960" height="540" aria-label="Simulación tridimensional de Q-bits"></canvas>
+<output id="status" role="status">Cargando la física…</output>
+<script type="module" src="./app.mjs"></script>
+</html>
