@@ -51,6 +51,9 @@ test('A delivers all four physical batches; reload between the first two preserv
  assert.equal(t.missionSave().ok,true);
  const saved=JSON.parse(stored.get('qbits.automation.v1')).slots.A;
  assert.equal(saved.state.completed,true);assert.equal(saved.state.production.length,0);assert.equal(saved.state.delivered,4);
+ const progress=JSON.parse(stored.get('qbits.automation.v1'));assert.equal(progress.unlockedC,true);assert(progress.completedAMentor.facts.soloDelivery);
+ assert(t.enterAutomationMission('A',{fresh:true}));assert.equal(t.getMission().completed,false);
+ assert(t.enterAutomationMission('C',{fresh:true}),'completed A permanently unlocks C even after starting A again');assert.equal(t.getMission().id,'C');assert.notEqual(t.getMentor().view().stepId,'welcome');assert.equal(t.getMentor().view().solo,false);assert.equal(t.getMission().firstDelivery,null);assert.equal(t.getWorkshopProfile().credits,finished.credits);
 });
 
 test('inspection and help preserve autonomy; blocked manual controls change nothing, and replaying the first physical delivery cannot pay twice',()=>{
@@ -80,13 +83,19 @@ test('inspection and help preserve autonomy; blocked manual controls change noth
  t.grabQubit({...hit,point:hit.p.clone(),distance:1});assert.equal(t.getHeld(),null);
  assert.equal(cargo.mood.automation.touched,false);assert.equal(t.getMission().invalidated,false);
  runUntil(t,()=>t.hubTrays[0].done===1,90);
- assert.equal(t.getWorkshopProfile().credits,initialCredits+5);const ledger=plain(t.getWorkshopProfile().deliveries);
+ assert.equal(t.getWorkshopProfile().credits,initialCredits+5);const ledger=plain(t.getWorkshopProfile().deliveries);const historic={firstDelivery:t.getMission().firstDelivery,materialUsed:t.getMission().materialUsed,ids:plain(t.getMission().materialIds),firstActive:t.getMission().ledger.telemetry.firstDeliverySeconds};
  assert(t.missionRestoreCheckpoint('Prueba independiente'));
  assert.equal(t.getMission().phase,'building');assert.equal(t.getMission().delivered,0);assert.equal(t.hubTrays[0].done,0);
  assert.equal(t.getMission().production.length,20);assert.deepEqual(census(t),initialIds);
+ assert.equal(t.getMission().firstDelivery,historic.firstDelivery);assert.equal(t.getMission().materialUsed,historic.materialUsed);assert.deepEqual(plain(t.getMission().materialIds),historic.ids);assert.equal(t.getMission().ledger.telemetry.firstDeliverySeconds,historic.firstActive);
+ assert.equal(game.sandbox.document.body.dataset.missionCurrency,'true','restoring a checkpoint immediately keeps previously earned currency visible');
+ assert(node(game,'mission-telemetry').textContent.includes(historic.firstDelivery.toFixed(1)+' s'),'historical timing is visible before another simulation step');
+ assert.equal(t.getMentor().snapshot().facts.soloDelivery,null,'the restored mentor still requires a new observed delivery even though its historical timestamp is retained');
  assert.equal(t.getWorkshopProfile().credits,initialCredits+5);assert.deepEqual(plain(t.getWorkshopProfile().deliveries),ledger);
  acknowledge(game);assert(t.missionStartAttempt());runUntil(t,()=>t.hubTrays[0].done===1,90);
  assert.equal(t.getMission().production.length,15);assert.equal(t.getMission().delivered,1);
+ assert(t.getMentor().snapshot().facts.soloDelivery,'the repeated physical dispatch provides new teaching evidence without creating a new currency receipt');
+ assert.equal(t.getMission().firstDelivery,historic.firstDelivery,'new teaching evidence does not replace the original first-delivery metric');
  assert.equal(t.getWorkshopProfile().credits,initialCredits+5);assert.deepEqual(plain(t.getWorkshopProfile().deliveries),ledger);
  assert.equal(t.missionSave().ok,true);
 });
