@@ -87,6 +87,11 @@
     .room-quotas {grid-template-columns:repeat(2,minmax(0,1fr));}
     #room-settings input {box-sizing:border-box;min-width:0;padding:4px;}
     #room-status {display:block;margin-top:5px;}
+    #hub-form {background:#f8f9f8f5;padding:10px 14px;color:#293338;text-shadow:none;font:12px/1.5 Arial,sans-serif}
+    #hub-form [hidden] {display:none!important}
+    #hub-form label {display:flex;align-items:center;justify-content:space-between;gap:6px;margin:5px 0}
+    #hub-form fieldset {margin:8px 0;padding:6px;border:1px solid #d9ddda;min-width:0}
+    #hub-form select {max-width:100%} #hub-form input {width:56px} #hub-status {display:block;margin:8px 0}
     #feeder-form {background:#f7f9f7f2;padding:10px 14px;color:#293338;text-shadow:none;}
     #feeder-form label {display:flex;align-items:center;gap:6px;justify-content:space-between;margin:5px 0;font:12px/1.5 Arial,sans-serif;}
     #feeder-form label:has(input[type=checkbox]) {justify-content:flex-start;}
@@ -473,6 +478,18 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <div id="tools" aria-label="Tableta y catálogo"><span id="tablet-hud-hint">M3 · Tableta</span><div id="selection"></div><div id="mood-selection" hidden><div id="mood-selection-label"></div><div class="mood-segments"><i id="mood-segment-neutral"></i><i id="mood-segment-excited"></i><i id="mood-segment-restless"></i></div></div></div><div id="mood-held-labels" aria-live="off"></div>
   <svg id="menu-link" aria-hidden="true"><path id="menu-link-path" d=""/></svg>
   <div id="command-menu" hidden role="dialog" aria-label="Órdenes"><div id="command-title"></div><div id="command-actions"></div>
+    <form id="hub-form" hidden>
+      <label>Aplicar a<select id="hub-scope"><option value="one">Esta bandeja</option><option value="all">Todas las bandejas</option></select></label>
+      <div id="hub-rows"></div>
+      <button type="button" id="hub-add">Añadir otra tanda</button>
+      <output id="hub-status" aria-live="polite"></output>
+      <button type="submit" id="hub-apply">Guardar pedido</button>
+      <button type="button" id="hub-start">Iniciar puzle de la escena</button>
+      <button type="button" id="hub-toggle">Abrir / cerrar bandeja</button>
+      <button type="button" id="hub-reset">Terminar intento y editar pedidos</button>
+      <button type="button" id="hub-remove">Retirar esta bandeja</button>
+      <button type="button" id="hub-close">Cerrar menú</button>
+    </form>
     <form id="feeder-form" hidden>
       <label>Pieza<select id="feeder-shape"><option value="cube">Q-bit · cubo</option><option value="pyramid">Pirámide cuadrada</option><option value="tetra">T-bit triangular</option><option value="coupler">Enganche</option></select></label>
       <label>Piezas por minuto<input id="feeder-rate" type="number" min="1" max="60" step="1" required></label>
@@ -829,6 +846,11 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <p>Para prolongar una cinta, apunta cerca de su flecha de salida y mantén Shift. La vista previa se alinea con la conexión: confirma con clic sin soltar Shift. Se unen las bases y se conservan los rodillos. Las repisas se colocan en paredes; depósito, enfriador y cuerpo sólido van en el suelo. La tarjeta Mesa de trabajo permite colocarla o reubicarla. Haz clic derecho en una zona libre de la mesa para retirarla. El clic derecho sobre una pieza abre sus propiedades y E abre el taller.</p>
         <p>Con una pieza en la mano: rueda abajo acerca y rueda arriba aleja. Configuración → Juego permite invertir la distancia y el giro por separado. N, B y los botones Crear también preparan una vista previa.</p>
       </details>
+      <details><summary>HUB de entregas autónomas</summary>
+        <p>Elige HUB en Q → Equipo o en el editor. Apunta a la pared y haz clic. Puedes instalar seis bandejas. Acerca la vista previa a un lado libre para alinear otra arriba, abajo, a la izquierda o a la derecha.</p>
+        <p>Con clic derecho configura unidades, repeticiones y producto por tanda. Puedes copiar el pedido a todas las bandejas. Inicia el puzle con las bandejas vacías y aliméntalas mediante tomas, cintas, pinzas o mecanismos. El botón pequeño junto a la boca abre o cierra esa bandeja.</p>
+        <p>Las cuatro luces verifican la carga y parpadean antes del envío. Una luz roja devuelve el pedido a revisión. Retira el sobrante o entrega un producto nuevo si tocaste el anterior. El puzle termina cuando se envía la última tanda de todas las bandejas.</p>
+      </details>
       <details><summary>Toma de Q-bits</summary>
         <p>Abre Q → Equipo → Toma de Q-bits. Apunta a una pared a la altura deseada para lanzar las piezas hacia la sala. El arco azul estima la caída hasta el piso. Apunta al techo, al piso o a una cinta para una entrega vertical. Ajusta la altura con la rueda y coloca con clic.</p>
         <p>Desde el piso, haz clic en la boca negra para elegir la pieza, ajustar las piezas por minuto y el tiempo que puede quedar en el piso. Pulsa Aplicar. La cuenta empieza de nuevo si la mano, una pinza o una cinta dejan la pieza suelta en el piso. Las piezas que incorpores a un montaje se conservan.</p>
@@ -965,8 +987,8 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/opening.js?v=20261116-block-joins-1" defer></script>
   <script src="assets/js/servo-panel.js?v=20261119-marcha-2" defer></script>
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
-  <script src="assets/js/scene-files.js?v=20261128-toma-sala-1" defer></script>
-  <script src="assets/js/scene-editor-ui.js?v=20261128-toma-sala-1" defer></script>
-  <script src="assets/js/boot.js?v=20261130-brazo-vuelo-1" defer></script>
+  <script src="assets/js/scene-files.js?v=20261201-hub-1" defer></script>
+  <script src="assets/js/scene-editor-ui.js?v=20261201-hub-1" defer></script>
+  <script src="assets/js/boot.js?v=20261201-hub-1" defer></script>
 </body>
 </html>
