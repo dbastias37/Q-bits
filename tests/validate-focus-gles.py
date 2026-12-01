@@ -16,6 +16,7 @@ not bleed into the room. This is not a browser or full-game visual test.
 """
 import ctypes as C
 import json
+import math
 import os
 import re
 import sys
@@ -52,15 +53,18 @@ getLog=gl('glGetShaderInfoLog',None,C.c_uint,C.c_int,C.POINTER(C.c_int),C.c_char
 compiled={}
 game_path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'assets/js/game.js'
 source=game_path.read_text()+'\n'+game_path.with_name('graphics.js').read_text()
-for name,body in re.findall(r'(?:const|let)\s+(\w+)\s*=\s*`([\s\S]*?)`',source):
- kind=0x8B31 if 'gl_Position' in body else 0x8B30 if 'gl_FragColor' in body else None
- if kind is None:continue
- if '${' in body:raise RuntimeError('Interpolated shader requires explicit extraction: '+name)
+def compile_stage(kind,body,name):
  shader=create(kind);text=C.c_char_p(body.encode());shaderSource(shader,1,C.byref(text),None);compileShader(shader)
  status=C.c_int();getShader(shader,0x8B81,C.byref(status));log=C.create_string_buffer(8192);getLog(shader,len(log),None,log)
  print(json.dumps({'shader':name,'compiled':bool(status.value),'log':log.value.decode()}))
  if not status.value:sys.exit(1)
- compiled[name]=shader
+ return shader
+for name,body in re.findall(r'(?:const|let)\s+(\w+)\s*=\s*`([\s\S]*?)`',source):
+ kind=0x8B31 if 'gl_Position' in body else 0x8B30 if 'gl_FragColor' in body else None
+ if kind is None:continue
+ if '${' in body:raise RuntimeError('Interpolated shader requires explicit extraction: '+name)
+ compiled[name]=compile_stage(kind,body,name)
+ if name=='vertexSource':scene_vertex=body
 if not compiled:raise RuntimeError('No shader strings found')
 createProgram=gl('glCreateProgram',C.c_uint)
 attach=gl('glAttachShader',None,C.c_uint,C.c_uint)
@@ -210,6 +214,37 @@ if capture:
  save_png('neon-edge-comparison.png',sheet,W*3,H)
  save_png('neon-connected-halo.png',with_bloom,W,H)
 print(json.dumps({'graphics_pixel_fixture' :'PASS','quantized_levels':len(set(quantized[::4])),'dither_levels':len(set(dithered[::4])),'color_bloom':True,'neutral_room_preserved':True,'connected_halo_tail':tail,'antialias_levels':len(set(smooth[1::4]))}))
+
+# Follow one material point through the actual scene vertex shader. Override
+# only its screen projection so the same pixel always records its world XYZ.
+probe_vertex=scene_vertex.rstrip().removesuffix('}')+'gl_Position=vec4(0.,0.,0.,1.); gl_PointSize=4.; }'
+probe_fragment='precision highp float; varying vec3 vPosition; void main(){ gl_FragColor=vec4(vPosition+vec3(.25,.5,.5),1.); }'
+probe=createProgram()
+attach(probe,compile_stage(0x8B31,probe_vertex,'torusProbeVertex'))
+attach(probe,compile_stage(0x8B30,probe_fragment,'torusProbeFragment'))
+link(probe);status=C.c_int();getProgram(probe,0x8B82,C.byref(status));assert status.value,'torus probe must link'
+use(probe)
+uniform3f=gl('glUniform3f',None,C.c_int,C.c_float,C.c_float,C.c_float)
+set_attr=gl('glVertexAttrib3f',None,C.c_uint,C.c_float,C.c_float,C.c_float)
+disable_attr=gl('glDisableVertexAttribArray',None,C.c_uint)
+for name in (b'aPosition',b'aNormal'):
+ loc=getAttrib(probe,name);assert loc>=0
+ disable_attr(loc);set_attr(loc,1,0,0)
+R,r,h=.293,.228,.265
+uniform1f(getUniform(probe,b'uKind'),27)
+uniform3f(getUniform(probe,b'uDimensions'),R,h,r)
+samples=[]
+for phase,(radius,height) in enumerate(((R-r,0),(R,h),(R+r,0),(R,-h),(R-r,0))):
+ angle=phase*math.pi/2
+ uniform2f(getUniform(probe,b'uTorusPhase'),math.cos(angle),math.sin(angle))
+ draw(0x0000,0,1)
+ pixel=(C.c_ubyte*4)();read(W//2,H//2,1,1,0x1908,0x1401,pixel);assert error()==0
+ x,y,z=pixel[0]/255-.25,pixel[1]/255-.5,pixel[2]/255-.5
+ measured=math.hypot(x,z)
+ assert abs(measured-radius)<.008 and abs(y-height)<.008,(phase,measured,y)
+ assert x>0 and abs(math.atan2(z,x))<.29,'the material must stay on the same meridian'
+ samples.append([round(measured,3),round(y,3)])
+print(json.dumps({'torus_material_path':'PASS','radius_height':samples}))
 
 egl('eglMakeCurrent',C.c_uint,C.c_void_p,C.c_void_p,C.c_void_p,C.c_void_p)(d,None,None,None)
 egl('eglDestroyContext',C.c_uint,C.c_void_p,C.c_void_p)(d,ctx)

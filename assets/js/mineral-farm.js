@@ -1,5 +1,5 @@
-/* Geometry is built once in local coordinates. The engine reveals triangle
- * ranges and advances the poloidal wave in its shader, without particle bodies. */
+/* Geometry is built once in local coordinates. The shader traces the symbols
+ * and carries the torus surface around its tube without particle bodies. */
 (function(root, factory) {
   'use strict';
   const farm = factory();
@@ -15,7 +15,10 @@
     emerald: {name:'Esmeralda', color:'#15bc79', reward:35, glass:true},
     diamond: {name:'Diamante', color:'#99e9fa', reward:50, glass:true}
   });
-  const kinds = Object.keys(ores), radius = .52, duration = 8, batch = 4, tau = Math.PI * 2;
+  const kinds = Object.keys(ores), radius = .52, duration = 60, batch = 4, tau = Math.PI * 2;
+  const version = 2, legacyDuration = 8;
+  const fieldStart = 43;
+  const torus = Object.freeze({majorRadius:.293, tubeRadius:.228, halfHeight:.265});
   const directions = [[0,-1],[1,0],[0,1],[-1,0],[0,0]];
   const limit = x => Math.max(0, Math.min(1, x));
   const empty = () => Object.fromEntries(kinds.map(k => [k,0]));
@@ -24,10 +27,31 @@
     const vein = pick();
     return [vein, ...Array.from({length:4}, (_,i) => tutorial && i<3 ? vein : pick())];
   }
+  function reveal(time, start, end) {
+    const t=limit((time-start)/(end-start));
+    return t*t*(3-2*t);
+  }
   function phases(time) {
     const p=limit(time/duration);
-    return {circle:limit(p/.20), pentagon:limit((p-.20)/.14), star:limit((p-.34)/.16),
-      inner:limit((p-.50)/.13), field:limit((p-.63)/.37), flash:limit((p-.955)/.045)};
+    // Integrate the increasing pulse speed so the light never jumps phase.
+    const held=Math.max(0,time-duration);
+    const flow=duration*(.045*p+.07*p*p*p)+.255*held;
+    const fieldAge=limit((time-fieldStart)/(duration-fieldStart));
+    // Material begins at the throat. Integrate 0.065 to 0.175 poloidal turns/s.
+    const turns=(duration-fieldStart)*fieldAge*(.065+.055*fieldAge)+.175*held;
+    return {
+      circle:reveal(time,0,14), pentagon:reveal(time,14,25), star:reveal(time,25,34),
+      inner:reveal(time,34,40), spark:reveal(time,40,45), field:reveal(time,fieldStart,duration),
+      flash:reveal(time,55,duration), intensity:p*(.35+.65*p), flow, turns
+    };
+  }
+  function restore(saved) {
+    const farm=JSON.parse(JSON.stringify(saved));
+    if(farm.version===1){
+      farm.time=duration*(farm.time/legacyDuration);
+      farm.version=version;
+    }
+    return farm;
   }
   function roll(distance, side) {
     const steps=distance/side, face=Math.floor(steps), a=(steps-face)*Math.PI/2;
@@ -36,8 +60,8 @@
       height:side*.5*(Math.cos(a)+Math.sin(a)), angle:face*Math.PI/2+a};
   }
   function valid(s, snapshot) {
-    if(!s||s.version!==1||!['forming','charging','harvest','waiting'].includes(s.phase)||
-       ![s.x,s.z,s.time].every(Number.isFinite)||s.time<0||s.time>duration||
+    if(!s||(s.version!==1&&s.version!==version)||!['forming','charging','harvest','waiting'].includes(s.phase)||
+       ![s.x,s.z,s.time].every(Number.isFinite)||s.time<0||s.time>(s.version===1?legacyDuration:duration)||
        !['manual','edge','ramp'].includes(s.order)||!Number.isSafeInteger(s.round)||s.round<0||
        (s.nextOre!==undefined&&(!Number.isSafeInteger(s.nextOre)||s.nextOre<0))||
        !Number.isSafeInteger(s.available)||s.available<0||!Array.isArray(s.rolls)||s.rolls.length!==5||!s.rolls.every(k=>Object.hasOwn(ores,k)))return false;
@@ -81,16 +105,18 @@
     ribbon('pentagon',[divided(polygon(.455,1,Math.PI))],.006);
     ribbon('star',[divided(polygon(.424,2,Math.PI))],.006);
     ribbon('inner',[divided(polygon(.17,2,0))],.005);
-    const fields=[], equators=[];
-    for(let i=0;i<18;i++)fields.push(loop(64,t=>{
-      const v=t*tau, u=i*tau/18+.53*Math.sin(v), r=.31+.216*Math.cos(v);
-      return [r*Math.cos(u),.222*Math.sin(v),r*Math.sin(u)];
-    }));
-    for(let i=0;i<5;i++)equators.push(loop(72,t=>{
-      const v=i*tau/5,u=t*tau,r=.31+.216*Math.cos(v);
-      return [r*Math.cos(u),.222*Math.sin(v),r*Math.sin(u)];
-    }));
-    ribbon('field',fields,.005,true);ribbon('latitude',equators,.0025,true);
+    // Each vertex carries the basis of a meridian and its material angle
+    // around the tube. Keep 0 and 1 distinct at the UV seams.
+    const surface=[],longitudes=48,sections=40;
+    function torusVertex(i,j){
+      const u=i/longitudes,v=j/sections;
+      return [Math.cos(tau*u),Math.sin(tau*u),u,Math.cos(tau*v),Math.sin(tau*v),v];
+    }
+    for(let j=0;j<sections;j++)for(let i=0;i<longitudes;i++){
+      const a=torusVertex(i,j),b=torusVertex(i+1,j),c=torusVertex(i,j+1),d=torusVertex(i+1,j+1);
+      surface.push(...a,...b,...c,...b,...d,...c);
+    }
+    result.torus=new Float32Array(surface);
     const wisps=[];
     for(let j=0;j<4;j++)for(let i=0;i<5;i++)wisps.push(loop(20,t=>{
       const [x,z]=directions[j],a=i*tau/5+t*3.5,r=.034+.035*t;
@@ -110,5 +136,5 @@
     result.orb=new Float32Array(orb);
     return result;
   }
-  return Object.freeze({ores,kinds,radius,duration,batch,directions,empty,harvest,phases,roll,valid,geometry});
+  return Object.freeze({version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry});
 });

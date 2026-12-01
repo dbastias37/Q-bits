@@ -66,7 +66,8 @@ test('the first sale enables direct hauling, rolling into the ramp and repeating
  advance(g,()=>{const w=t.getFarmWork();return w?.stage==='push'&&w.leg&&Math.abs(w.cargo.body.quaternion.x)+Math.abs(w.cargo.body.quaternion.z)>.15&&w.cargo.body.position.y>.048;});
  const mid=plain(t.missionSnapshot());assert.ok(t.missionRestoreSnapshot(mid,{}));
  assert.equal(t.getFarm().order,'ramp');assert.equal(t.getFarm().round,f.round);
- advance(g,()=>Object.values(t.getFarm().sold).reduce((a,b)=>a+b,0)>1,130);
+ // With six kinds, four extra five-cube crops guarantee another quartet.
+ advance(g,()=>Object.values(t.getFarm().sold).reduce((a,b)=>a+b,0)>1,4*(rules.duration+40));
  assert.ok(t.getFarm().round>=2);
  const expected=rules.kinds.reduce((n,k)=>n+t.getFarm().sold[k]*rules.ores[k].reward,0);
  assert.equal(t.getMission().shopStock.filter(p=>p.mood.automation.grant==='mineral').length,expected);
@@ -93,7 +94,68 @@ test('ordinary draws are independent, guided draws contain a quartet, and the ed
  const first=rules.roll(0,1),half=rules.roll(.5,1),one=rules.roll(1,1);
  assert.equal(first.height,.5);assert.ok(half.height>.7);assert.equal(one.height,.5);
  assert.equal(one.angle,Math.PI/2);assert.ok(Math.abs(half.along-.5)<1e-9);
- assert.equal(rules.phases(4).inner,0);assert.equal(rules.phases(5).field,0);assert.equal(rules.phases(8).flash,1);
+});
+test('the neon strokes, spark and field appear in order and the recirculating light gains intensity and speed',()=>{
+ const stages=[['circle',0,14],['pentagon',14,25],['star',25,34],['inner',34,40],['spark',40,45],['field',43,60],['flash',55,60]];
+ for(const [stage,start,end] of stages){
+  assert.equal(rules.phases(start)[stage],0);
+  assert.ok(Math.abs(rules.phases((start+end)/2)[stage]-.5)<1e-10);
+  assert.equal(rules.phases(end)[stage],1);
+ }
+ assert.ok(rules.phases(42).spark>0 && rules.phases(42).field===0);
+ const delta=(property,t)=>rules.phases(t+1)[property]-rules.phases(t)[property];
+ for(const name of ['flow','intensity']){
+  assert.ok(delta(name,0)>0);
+  assert.ok(delta(name,2)<delta(name,30) && delta(name,30)<delta(name,58));
+ }
+});
+test('the torus has a hollow throat, closed material coordinates and a steadily accelerating outward roll',()=>{
+ const {majorRadius:R,tubeRadius:r,halfHeight:h}=rules.torus;
+ assert.ok(R>r && (R-r)/(R+r)<.16 && h>r,'the field has a narrow open throat and rounded sides');
+ const mesh=rules.geometry().torus,seams=new Set();
+ for(let i=0;i<mesh.length;i+=6){
+  const u=mesh[i+2],v=mesh[i+5],tau=2*Math.PI;
+  assert.ok(Math.abs(mesh[i]-Math.cos(tau*u))<1e-5 && Math.abs(mesh[i+1]-Math.sin(tau*u))<1e-5);
+  assert.ok(Math.abs(mesh[i+3]-Math.cos(tau*v))<1e-5 && Math.abs(mesh[i+4]-Math.sin(tau*v))<1e-5);
+  if((u===0||u===1)&&(v===0||v===1))seams.add(u+','+v);
+ }
+ assert.equal(seams.size,4,'both seams meet physically and retain both sides of the UV grid');
+ const turns=t=>rules.phases(t).turns;
+ assert.equal(turns(43),0);
+ assert.ok(turns(60)>=2);
+ assert.ok(turns(44)-turns(43)<turns(52)-turns(51) && turns(52)-turns(51)<turns(60)-turns(59));
+ assert.ok(Math.abs(turns(62)-turns(60)-.35)<1e-8,'a full room keeps circulating while the crop waits');
+});
+for(const hz of [60,120,240])test('five ores arrive after a full minute of active charge at '+hz+' Hz',()=>{
+ const g=planted(),{t,sandbox}=g;
+ t.applyPreferences({physicsHz:hz});
+ advance(g,()=>t.getFarm().phase==='charging');
+ sandbox.document.hidden=true;
+ for(let i=0;i<4*hz;i++)t.advanceSimulation(1/hz);
+ assert.equal(t.getFarm().time,0);
+ sandbox.document.hidden=false;
+ for(let i=1;i<60*hz;i++)t.advanceSimulation(1/hz);
+ assert.equal(t.getFarm().round,0);assert.equal(t.cargos.length,0);
+ assert.equal(t.getMentor().view().dialogue,null,'an idle hint must not interrupt a working circle');
+ assert.ok(Math.abs(t.getFarm().time-(60-1/hz))<1e-7);
+ t.advanceSimulation(1/hz);
+ assert.equal(t.getFarm().round,1);assert.equal(t.cargos.length,5);
+});
+test('a saved eight-second cycle keeps its fraction and draw, and a ready crop still releases only once',()=>{
+ const g=planted(),{t}=g;
+ advance(g,()=>t.getFarm().phase==='charging');
+ const s=plain(t.missionSnapshot()),f=s.world.mineralFarm;
+ f.version=1;f.time=4;
+ assert.ok(t.missionRestoreSnapshot(s,{}));assert.equal(t.getFarm().time,30);
+ assert.deepEqual(plain(t.getFarm().rolls),f.rolls);
+ const modern=plain(t.missionSnapshot());
+ assert.equal(modern.world.mineralFarm.version,rules.version);
+ assert.ok(t.missionRestoreSnapshot(modern,{}));assert.equal(t.getFarm().time,30);
+ f.time=8.1;assert.throws(()=>t.missionRestoreSnapshot(s,{}));
+ f.time=8;f.phase='waiting';assert.ok(t.missionRestoreSnapshot(s,{}));
+ assert.equal(t.getFarm().time,60);advance(g,()=>t.getFarm().phase==='harvest',1);
+ for(let i=0;i<60;i++)t.stepSimulation(1/60);
+ assert.equal(t.getFarm().round,1);assert.equal(t.cargos.length,5);
 });
 test('only a whole earned store cube may be formed into a missing mechanism component of equal weight',()=>{
  const record={groups:[{parts:[{key:0,shape:'coupler',weight:1},{key:1,shape:'pyramid',weight:1}]}]};

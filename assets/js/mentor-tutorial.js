@@ -26,11 +26,11 @@
       'Apunta a una zona libre del piso y confirma el plano azul con {primary}. Si marca una obstrucción, muévelo antes de confirmar.'
     ], 'table_ready'),
     step('receive_material', 'La primera cosecha', 'Designa una granja y envía cuatro minerales iguales en su bandeja.', 'material', 'source', [
-      'En Misiones y tienda pulsa Designar granja mineral. Apunta a un suelo libre y confirma. Cuatro compañeros formarán una cruz. Mira cómo cierran el círculo y nace el mineral en el toroide.',
+      'En Misiones y tienda pulsa Designar granja mineral. Apunta a un suelo libre y confirma. Cuando los cuatro compañeros formen la cruz, empieza un minuto de carga. Verás dibujarse las estrellas y crecer la luz dentro del toroide hasta que salgan los minerales.',
       'Clic derecho en el círculo y elige Llevar al borde. Cuando el quinto compañero saque un mineral, tómalo con un clic y pulsa la bandeja baja para dejarlo. Repite con cuatro del mismo color.',
       'Abre la bandeja y elige el mineral que tenga cuatro. Verás cuántos Q-bits recibes. Esa primera entrega habilita las cintas listas en la tienda y la ruta automática a la rampa.'
     ], 'material_received', [
-      'Coloca el círculo con un clic en el suelo. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
+      'Durante la carga puedes salir de la vista cercana y ordenar Llevar al borde. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
       'Haz clic derecho en el círculo para ordenar Llevar al borde. Recoge cuatro iguales, pulsa la bandeja para depositarlos y confirma su envío.'
     ]),
     step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [

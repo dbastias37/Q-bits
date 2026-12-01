@@ -4,7 +4,7 @@ let missionPending=null,missionRestoring=false,missionInternal=false,missionUiSt
 const minerals=QBitsMineralFarm;
 let mineralFarm=null,farmDraft=false,farmHand=null,farmWork=null,farmMeshes=null;
 let farmFormation=[],farmClock=0,farmHint='',farmHudStamp='';
-let farmRampBody=null,farmCinema=false,farmOutro=0;
+let farmRampBody=null,farmCinema=false,farmOutro=0,farmHoldTime=0;
 const MISSION_STORAGE='qbits.automation.v1';
 const MISSION_A={id:'A',name:'La primera entrega',construction:{cube:208,coupler:72},production:20,room:{width:8,length:8,height:4,partLimit:900,cargoLimit:32},source:[.41,2,.99],hub:{wall:'east',u:0,v:.034,intake:true},recommended:{'conveyor-straight':[.58,0,.99,0],'conveyor-left':[1.21,0,.855,0],'conveyor-right':[1.39,0,.045,Math.PI/2]}};
 const MISSION_C={id:'C',name:'Taller en crecimiento',construction:{cube:376,coupler:124,pyramid:40},production:60,room:{width:8,length:8,height:4,partLimit:900,cargoLimit:32},sources:[[-.97,2,-2.97],[-.97,2,-1.71]],hubs:[{wall:'east',u:-1.35,v:.034,intake:true},{wall:'east',u:1.35,v:.034,intake:true}],recommended:{}};
@@ -176,6 +176,7 @@ const vertexSource = `
   varying vec3 vAffineUV;
   uniform vec3 uCamera;
   uniform vec2 uLook;
+  uniform vec2 uTorusPhase;
   uniform float uAspect;
   uniform float uFocal;
   uniform vec2 uOutlineStroke;
@@ -198,9 +199,19 @@ const vertexSource = `
     vec4 rotation = uUseInstances ? aInstanceQuaternion : uQuaternion;
     vec3 center = uUseInstances ? aInstanceCenter : uCenter;
     vec3 dimensions = uUseInstances ? aInstanceDimensions : uDimensions;
-    vec3 world;
+    vec3 world, surfaceNormal = aNormal;
     bool strokeVisible = true;
-    if (uKind > 21.5 && uKind < 22.5) {
+    if (uKind > 26.5) {
+      // Turn each material vertex around its own tube section. Phase zero
+      // is the inner equator, then top, outer equator, bottom and back in.
+      float c = aNormal.x*uTorusPhase.x - aNormal.y*uTorusPhase.y;
+      float s = aNormal.y*uTorusPhase.x + aNormal.x*uTorusPhase.y;
+      vec2 longitude = aPosition.xy;
+      vec2 radial = normalize(longitude + vec2(-longitude.y,longitude.x)*(.24*s));
+      float radius = dimensions.x - dimensions.z*c;
+      world = center + vec3(radius*radial.x,dimensions.y*s,radius*radial.y);
+      surfaceNormal = normalize(vec3(-dimensions.y*c*radial.x,dimensions.z*s,-dimensions.y*c*radial.y));
+    } else if (uKind > 21.5 && uKind < 22.5) {
       // Soft shadow stream: centre XZ + scale, local corner XZ + opacity.
       world = vec3(aPosition.x, .001, aPosition.z) + vec3(aNormal.x, 0., aNormal.z) * aPosition.y;
     } else if (uKind > 17.5 && uKind < 19.5) {
@@ -241,9 +252,10 @@ const vertexSource = `
     vec3 texPos=uKind>.5?aPiecePosition:world;
     vec3 n=abs(aPieceNormal);
     vSurfaceUV=n.y>.5?texPos.xz:(n.x>.5?texPos.zy:texPos.xy);
+    if (uKind > 26.5) vSurfaceUV = vec2(aPosition.z,aNormal.z);
     vAffineUV=vec3(vSurfaceUV*depth,depth);
     vPosition = world;
-    vNormal = uKind > 0.5 ? rotate(aNormal, rotation) : aNormal;
+    vNormal = uKind > 0.5 ? rotate(surfaceNormal, rotation) : surfaceNormal;
     vLocal = aPiecePosition;
     vLocalNormal = aPieceNormal;
     vPartMark = aPartMark;
@@ -293,6 +305,35 @@ const fragmentSource = `
   }
   void main() {
     if (uFocusMask > 0.5) { gl_FragColor = vec4(1.0); return; }
+    if (uKind > 26.5) {
+      // The grid, bright heads and tapered wakes stick to the moving
+      // surface. The rear wires stay visible through the hollow field.
+      float lane = vSurfaceUV.x*16.;
+      float meridianDist = abs(fract(lane+.5)-.5);
+      float ringDist = abs(fract(vSurfaceUV.y*8.+.5)-.5);
+      float meridian = 1.-smoothstep(.022,.068,meridianDist);
+      float ring = 1.-smoothstep(.018,.058,ringDist);
+      float behind = fract(mod(floor(lane+.5),4.)*.25-vSurfaceUV.y+.01);
+      float width = 1.-smoothstep(.043,.135,meridianDist);
+      float wake = width*(1.-smoothstep(.015,.21,behind));
+      float head = width*(1.-smoothstep(.008,.038,behind));
+      // A single identifiable hoop expands out of the throat and contracts
+      // underneath. Its short trailing band makes its direction visible.
+      float lag = fract(.007-vSurfaceUV.y);
+      float pulse = 1.-smoothstep(.012,.068,lag);
+      float crest = 1.-smoothstep(.006,.019,abs(fract(vSurfaceUV.y+.5)-.5));
+      float facing = dot(normalize(vNormal),normalize(uCamera-vPosition));
+      float front = smoothstep(-.42,.53,facing);
+      float rim = pow(1.-abs(facing),3.);
+      float ink = max(meridian*.82,ring*.61);
+      float alpha = max(.024+.085*rim,max(max(ink,wake),max(crest,.43*pulse)))*(.35+.65*front);
+      vec3 color = mix(vec3(.025,.29,.48),uTint.rgb,max(wake,ring*.45));
+      color = mix(color,vec3(.015,.69,.78),pulse);
+      color = mix(color,vec3(.02,.85,.88),crest);
+      color = mix(color,vec3(.61,1.,1.),head*.81);
+      gl_FragColor=vec4(color,alpha*uTint.a);
+      return;
+    }
     if (uKind > 25.5) {
       float facing=max(0.,dot(normalize(vNormal),normalize(uCamera-vPosition)));
       gl_FragColor=vec4(mix(uTint.rgb,vec3(.88,1.,1.),pow(facing,12.)),uTint.a*pow(facing,3.));
@@ -314,7 +355,7 @@ const fragmentSource = `
       return;
     }
     if(uKind>22.5){
-      float wave=pow(.5+.5*cos(6.283185*(vLocalNormal.x*2.-uTime*.85)),5.);
+      float wave=pow(.5+.5*cos(6.283185*(vLocalNormal.x*2.-uTime)),5.);
       gl_FragColor=vec4(mix(uTint.rgb,vec3(.84,1.,1.),wave*.88),uTint.a*(.45+.55*wave));return;
     }
     if (uKind > 21.5) {
@@ -522,7 +563,7 @@ for (const [name, offset] of [['aPosition', 0], ['aNormal', 12], ['aPiecePositio
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 24, offset);
 }
-const uniforms = Object.fromEntries(['uUseInstances','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
+const uniforms = Object.fromEntries(['uUseInstances','uTorusPhase','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
 // The postprocessing framebuffer uses texture unit 0. Keep the route sampler
 // on its own unit even before the first marker allocates the glyph atlas.
 gl.uniform1i(uniforms.uTrajectoryAtlas,3);
@@ -17965,7 +18006,7 @@ function farmClear(){
  if(farmRampBody){world.removeBody(farmRampBody);farmRampBody=null;}
  farmReleaseTask();for(const slot of farmFormation){cancelNavigation(slot);if(groups.includes(slot.g))farmBody(slot.g.body,false);}
  if(farmHand)farmBody(farmHand.body,false);
- farmCinema=false;farmOutro=0;farmFormation=[];farmHand=null;mineralFarm=null;farmDraft=false;farmClock=0;farmHint='';farmHudStamp='';
+ farmCinema=false;farmOutro=0;farmHoldTime=0;farmFormation=[];farmHand=null;mineralFarm=null;farmDraft=false;farmClock=0;farmHint='';farmHudStamp='';
  const hud=document.getElementById('farm-hud');if(hud)hud.hidden=true;
 }
 function farmWorkers(p){
@@ -18002,7 +18043,7 @@ function farmDesignate(p){
   const best=workers.indexOf(nearest);
   chosen.push(workers.splice(best,1)[0].parts[0].id);
  }
- mineralFarm={version:1,x:p.x,z:p.z,crew:chosen,phase:'forming',time:0,round:0,order:'manual',bins:minerals.empty(),sold:minerals.empty(),available:0,rolls:minerals.harvest(automationMission?.id==='A'&&!automationMission.seenSolo)};
+ mineralFarm={version:minerals.version,x:p.x,z:p.z,crew:chosen,phase:'forming',time:0,round:0,order:'manual',bins:minerals.empty(),sold:minerals.empty(),available:0,rolls:minerals.harvest(automationMission?.id==='A'&&!automationMission.seenSolo)};
  farmDraft=false;farmBuildRamp();farmForm();farmInform('Los cuatro Q-bits ruedan hasta sus puestos. El quinto puede atender el transporte.');noteSaveActivity();return true;
 }
 function farmPose(body,p,yawAngle,tilt=0,height=HALF){
@@ -18068,8 +18109,10 @@ function farmEject(){
    c.body.position.copy(a);c.body.velocity.set(dx*.32,.78,dz*.32);c.body.angularVelocity.set(dz*2,.7,-dx*2);c.body.linearDamping=.26;c.body.angularDamping=.45;
   }
  }catch{for(const c of out)deleteCargo(c,true);f.phase='waiting';return false;}
- farmOutro=farmCinema?1.2:0;f.round++;f.phase='harvest';farmHint='';for(const slot of farmFormation)farmBody(slot.g.body,false);farmFormation=[];
- farmInform(f.order==='ramp'?'Cosecha lista. El transportista sigue su ruta.':'Cosecha lista. Ordena «Llevar al borde» y recoge los minerales fuera del círculo.');
+ farmOutro=farmCinema?2.4:0;f.round++;f.phase='harvest';farmHint='';for(const slot of farmFormation)farmBody(slot.g.body,false);farmFormation=[];
+ const deliveryHint=f.order==='ramp'?'El transportista sigue su ruta a la rampa.':
+  f.order==='edge'?'El transportista ya lleva los minerales al borde.':'Ordena «Llevar al borde» y recoge los minerales fuera del círculo.';
+ farmInform('Cosecha lista. '+deliveryHint);
  noteSaveActivity();return true;
 }
 function farmChooseOrder(order){
@@ -18170,9 +18213,12 @@ function farmTick(dt){
  }else if(f.phase==='charging'){
   if(!farmFormation.length){f.phase='forming';farmForm();return;}
   if(farmFormation.some(s=>!groups.includes(s.g))){f.phase='forming';farmForm();return;}
-  f.time=Math.min(minerals.duration,f.time+dt);if(f.time>=minerals.duration)farmEject();
- }else if(f.phase==='waiting'&&inspect&&cargos.length+5<=room.cargoLimit)farmEject();
- else if(f.phase==='harvest'){
+  f.time+=dt;
+  if(minerals.duration-f.time<=1e-8){f.time=minerals.duration;farmHoldTime=0;farmEject();}
+ }else if(f.phase==='waiting'){
+  farmHoldTime+=dt;
+  if(inspect&&cargos.length+5<=room.cargoLimit)farmEject();
+ }else if(f.phase==='harvest'){
   if(farmWork){
    const t=farmWork,c=t.cargo;
    if(!groups.includes(t.worker)||!cargos.includes(c)||c.robotHeld||t.blocked){
@@ -18204,7 +18250,7 @@ function farmBuildRamp(){
 }
 function farmRestore(s){
  if(!s)return;
- mineralFarm=JSON.parse(JSON.stringify(s));farmBuildRamp();
+ mineralFarm=minerals.restore(s);farmBuildRamp();
  if(s.phase==='forming'||s.phase==='charging')farmForm();
  farmHudStamp='';farmUpdateHud();
 }
@@ -18214,8 +18260,11 @@ function farmStatus(){
  if(!f)return 'Cuatro Q-bits invocan minerales. El quinto los transporta.';
  if(f.phase==='forming')return farmFormation.some(s=>s.blocked)||farmFormation.length<4?'Hace falta un camino libre y cuatro Q-bits. Despeja el paso y elige Reunir equipo.':'Reuniendo la cruz · '+farmFormation.filter(s=>s.ready).length+' de 4 en posición';
  if(f.phase==='charging'){
-  const progress=f.time/minerals.duration,label=progress<.2?'Cerrando el círculo':progress<.34?'Trazando el pentágono':progress<.50?'Dibujando la estrella':progress<.63?'Encendiendo la estrella interior':'Condensando el campo toroidal';
-  return label+' · '+Math.round(100*progress)+' %';
+  const t=minerals.phases(f.time);
+  const label=t.circle<1?'Cerrando el círculo':t.pentagon<1?'Trazando el pentágono':
+   t.star<1?'Dibujando la estrella':t.inner<1?'Encendiendo la estrella interior':
+   t.field===0?'Elevando la chispa':t.flash===0?'Condensando el toroide':'Cristalizando el mineral';
+  return label+' · '+Math.ceil(minerals.duration-f.time-1e-8)+' s para la cosecha';
  }
  if(f.phase==='waiting')return 'Cosecha lista · libera cinco espacios para los minerales.';
  return farmHint||(f.order==='ramp'?'Ruta directa a la rampa activa.':farmSaleCount()?'Puedes repetir la invocación o activar la ruta directa.':'Lleva los minerales al borde, toma uno y haz clic en la bandeja. Reúne cuatro iguales.');
@@ -18268,7 +18317,8 @@ function farmCameraView(){
  const f=mineralFarm;if(!farmCinema||!f||(f.phase!=='charging'&&farmOutro<=0)||!panel.hidden||!menu.hidden||!commandMenu.hidden||story.dialogue||cullingLab.observer)return null;
  const t=f.time,k=t/minerals.duration,angle=.68+.65*k,swing=tabletReducedMotion.matches?0:Math.sin(angle);
  const tracking=[f.x+1.48*swing,1.05-.32*k,f.z+1.45*Math.cos(tabletReducedMotion.matches?0:angle)];
- const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);},blend=ease(t/.75)*(f.phase==='harvest'?ease(farmOutro/.68):1);
+ // Hold the release for 0.8 s, then blend back to the player over 1.6 s.
+ const ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x);},blend=ease(t/3.2)*(f.phase==='harvest'?ease(farmOutro/1.6):1);
  const eye=tracking.map((n,i)=>camera[i]+(n-camera[i])*blend);
  const target=farmPoint(0,0,.08+.17*k),d=sub(target,V(...tracking));d.normalize();
  let y=Math.atan2(-d.x,-d.z);y=yaw+Math.atan2(Math.sin(y-yaw),Math.cos(y-yaw))*blend;
@@ -18298,26 +18348,36 @@ function farmDraw(){
   for(let i=0;i<4;i++){const x=1.055+.095*(i%2),z=-.053+.106*Math.floor(i/2);drawBox(ramp(x,.064,z),q,V(.079,.005,.079),stock>i?inlay:[.32,.43,.45,1]);if(stock>i)drawBox(ramp(x,.097,z),q,V(.067,.067,.067),farmOreColor(kind),minerals.ores[kind].glass?25:24);}
  }
  gl.depthMask(false);
- const accent=farmDraft&&farmPlacementIssue(center)?[.86,.21,.18,.8]:[.06,.5,.60,.64];
+ const charging=f?.phase==='charging'||f?.phase==='waiting';
+ const accent=farmDraft&&farmPlacementIssue(center)?[.86,.21,.18,.8]:[.06,.5,.60,charging ? .17 : .64];
  draw('circle',center,1,accent);
  for(const [dx,dz]of minerals.directions.slice(0,4))drawRing(ramp(dx*minerals.radius,.012,dz*minerals.radius),.072,.7,[.1,.72,.74]);
- if(f?.phase==='charging'||f?.phase==='waiting'){
-  gl.uniform1f(uniforms.uTime,simTime);
-  const t=minerals.phases(f.time),blue=[.04,.69,.9,1],mint=[.12,.89,.77,1];
-  draw('circle',center,t.circle,blue);draw('pentagon',center,t.pentagon,blue);draw('star',center,t.star,mint);draw('inner',center,t.inner,[.54,.95,1,1]);
-  draw('wisps',center,t.circle,[.05,.67,.80,.32],one,23);
+ if(charging){
+  const t=minerals.phases(f.time+(f.phase==='waiting'?farmHoldTime:0)),strength=t.intensity,angle=2*Math.PI*t.flow;
+  const blue=[.04,.69,.9,.48+.52*strength],mint=[.12,.89,.77,.57+.43*strength];
+  draw('circle',center,t.circle,blue);draw('pentagon',center,t.pentagon,blue);
+  draw('star',center,t.star,mint);draw('inner',center,t.inner,[.54,.95,1,.68+.32*strength]);
+  gl.uniform1f(uniforms.uTime,t.flow);
+  draw('wisps',center,t.circle,[.05,.67,.80,.12+.34*strength],one,23);
+  const height=.035+.095*t.spark+.24*t.field;
   if(t.field>0){
-   const e=t.field*(2-t.field),s=.05+.95*e,fieldCenter=ramp(0,.07+.30*e,0),spin=Q();spin.setFromAxisAngle(V(0,1,0),f.time*.28);
-   const scale=V(s,s,s);
-   draw('latitude',fieldCenter,1,[.05,.47,.72,.34],scale,3,spin);
-   draw('field',fieldCenter,1,[.015,.64,.91,.85],scale,23,spin);
-   const a=f.time*5.2,orbit=.09*e*(1-t.flash),p=ramp(Math.cos(a)*orbit,fieldCenter.y+.025*Math.sin(a*1.3),Math.sin(a)*orbit);
-   const side=.014+.09*e,color=farmOreColor(f.rolls[0]),mix=clamp((e-.42)/.58,0,1);
-   const c=[.12+(color[0]-.12)*mix,.85+(color[1]-.85)*mix,1+(color[2]-1)*mix,1];spin.setFromAxisAngle(V(.577,.577,.577),f.time*2.3);
-   const halo=side*(1.2+.2*Math.sin(f.time*5));
-   draw('orb',p,1,[c[0],c[1],c[2],.72],V(halo,halo,halo),26);
-   if(mix>.25){const core=side*mix;drawBox(p,spin,V(core,core,core),c,minerals.ores[f.rolls[0]].glass?25:24);}
+   const size=.06+.94*t.field,profile=minerals.torus,phase=2*Math.PI*t.turns;
+   const dimensions=V(profile.majorRadius*size,profile.halfHeight*size,profile.tubeRadius*size);
+   gl.uniform2f(uniforms.uTorusPhase,Math.cos(phase),Math.sin(phase));
+   draw('torus',ramp(0,height,0),1,[.025,.75,.93,.24+.76*t.field],dimensions,27);
   }
+  if(t.spark>0){
+   const orbit=.09*t.spark*(1-t.flash),p=ramp(Math.cos(angle)*orbit,height+.018*t.spark*Math.sin(angle),Math.sin(angle)*orbit);
+   const color=farmOreColor(f.rolls[0]),mix=t.flash;
+   const c=[.12+(color[0]-.12)*mix,.85+(color[1]-.85)*mix,1+(color[2]-1)*mix,1];
+   const side=.018*t.spark+.086*t.field,halo=side*(1.18+.10*Math.sin(angle));
+   draw('orb',p,1,[c[0],c[1],c[2],.65+.24*strength],V(halo,halo,halo),26);
+   if(mix>0){
+    const spin=Q(),core=side*mix;spin.setFromAxisAngle(V(.577,.577,.577),angle*.47);
+    drawBox(p,spin,V(core,core,core),c,minerals.ores[f.rolls[0]].glass?25:24);
+   }
+  }
+  gl.uniform1f(uniforms.uTime,simTime);
  }
  gl.depthMask(true);gl.disable(gl.BLEND);
 }
@@ -18999,7 +19059,13 @@ function missionTick(dt){
  if(m.demo?.finishLeft>0){m.demo.finishLeft-=dt;if(m.demo.finishLeft<=0){const demo=m.demo;missionEmit(demo.kind==='bad_demo'?'demo_manual_rejected':demo.kind==='good_demo'?'demo_autonomous_accepted':'autonomy_demonstrated',demo.kind==='bad_demo'?{reason:'manual',demo:true}:{autonomous:true,demo:true});missionFinishDemo();return;}}
  if(m.demo?.kind==='bad_demo'){const d=m.demo,g=rotorPart(d.partId)?.g;if(g){d.time+=dt;if(d.time<3){const u=Math.min(1,d.time/3),smooth=u*u*(3-2*u);g.body.position.copy(add(mul(d.start,1-smooth),mul(d.end,smooth)));g.body.aabbNeedsUpdate=true;}else if(g.body.type===CANNON.Body.KINEMATIC){g.body.type=CANNON.Body.DYNAMIC;g.body.collisionResponse=true;g.body.updateMassProperties();g.body.wakeUp();}}}
  if(blueprints.length)missionCompleteBuilds(dt);missionObserve();
- missionMentor.tick(dt,{active:story.mode==='playing',reading:!!story.dialogue||!panel.hidden,busy:!!held||editableTarget(document.activeElement)||radialOpen()||!commandMenu.hidden});
+ // The guided harvest is productive time. Resume idle hints when the
+ // player has a new action to take, or when the formation is blocked.
+ const harvesting=m.id==='A'&&!m.seenSolo&&!m.supplyRequested&&mineralFarm&&(
+  mineralFarm.phase==='charging'||farmHand||farmWork&&!farmWork.blocked||
+  mineralFarm.phase==='forming'&&farmFormation.length===4&&!farmFormation.some(slot=>slot.blocked));
+ missionMentor.tick(dt,{active:story.mode==='playing',reading:!!story.dialogue||!panel.hidden,
+  busy:!!held||!!harvesting||editableTarget(document.activeElement)||radialOpen()||!commandMenu.hidden});
  if(m.phase==='running'&&m.elapsed-(m.lastDeliveryAt||0)>45&&!m.stallHint){m.stallHint=true;missionMessage('¿Atascado? Llama al Primordial. Podemos revisar '+({toma_obstruida:'la salida de la toma',sobrecarga:'la carga de la cinta',energia_agotada:'la reserva de energía',linea_apagada:'los interruptores',producto_incorrecto:'el producto del pedido',carga_sin_apoyo:'el apoyo en la bandeja',entrega_manual:'la autonomía de la entrega',cantidad_incorrecta:'el tamaño de la tanda'}[m.lastStall]||'energía, dirección y bandeja')+' sin reiniciar la misión.');}
  missionRender();
 }
