@@ -246,6 +246,30 @@ for phase,(radius,height) in enumerate(((R-r,0),(R,h),(R+r,0),(R,-h),(R-r,0))):
  samples.append([round(measured,3),round(y,3)])
 print(json.dumps({'torus_material_path':'PASS','radius_height':samples}))
 
+# Sample a floor inscription along its length with the actual fragment
+# shader. Moving the light must leave the unfinished part transparent.
+trace_vertex=scene_vertex.rstrip().removesuffix('}')+'''
+ gl_Position=vec4(aPosition.xy,0.,1.);
+ vLocalNormal.x=.5+.5*aPosition.x;
+}'''
+trace=createProgram();attach(trace,compile_stage(0x8B31,trace_vertex,'farmTraceFixture'))
+attach(trace,compiled['fragmentSource']);link(trace);getProgram(trace,0x8B82,C.byref(status));assert status.value
+use(trace)
+attr=getAttrib(trace,b'aPosition');bindBuffer(0x8892,b);enableAttrib(attr);vertexAttribPointer(attr,2,0x1406,0,0,None)
+uniform1f(getUniform(trace,b'uKind'),23)
+gl('glUniform4f',None,C.c_int,C.c_float,C.c_float,C.c_float,C.c_float)(getUniform(trace,b'uTint'),.04,.44,.58,.8)
+clear=gl('glClear',None,C.c_uint)
+def trace_alpha(phase):
+ clear(0x4000)
+ uniform2f(getUniform(trace,b'uFarmTrace'),.62,phase)
+ draw(0x0005,0,4)
+ row=(C.c_ubyte*(W*4))();read(0,H//2,W,1,0x1908,0x1401,row);assert error()==0
+ return row[3::4]
+early,late=trace_alpha(.23),trace_alpha(.48)
+assert early[6]>late[6]+60 and late[14]>early[14]+60,'highlight must travel forward'
+assert all(row[39]>0 and max(row[40:])==0 for row in (early,late)),'unwritten stroke must stay clear'
+print(json.dumps({'farm_trace':'PASS','tip_pixel':39,'moving_glint_pixels':[6,14]}))
+
 egl('eglMakeCurrent',C.c_uint,C.c_void_p,C.c_void_p,C.c_void_p,C.c_void_p)(d,None,None,None)
 egl('eglDestroyContext',C.c_uint,C.c_void_p,C.c_void_p)(d,ctx)
 egl('eglDestroySurface',C.c_uint,C.c_void_p,C.c_void_p)(d,surf)

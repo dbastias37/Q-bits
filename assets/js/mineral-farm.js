@@ -17,7 +17,7 @@
   });
   const kinds = Object.keys(ores), radius = .52, duration = 60, batch = 4, tau = Math.PI * 2;
   const version = 2, legacyDuration = 8;
-  const fieldStart = 43;
+  const sparkStart = 40, fieldStart = 43;
   const torus = Object.freeze({majorRadius:.293, tubeRadius:.228, halfHeight:.265});
   const directions = [[0,-1],[1,0],[0,1],[-1,0],[0,0]];
   const limit = x => Math.max(0, Math.min(1, x));
@@ -27,22 +27,25 @@
     const vein = pick();
     return [vein, ...Array.from({length:4}, (_,i) => tutorial && i<3 ? vein : pick())];
   }
+  function progress(time, start, end) {
+    return limit((time-start)/(end-start));
+  }
   function reveal(time, start, end) {
-    const t=limit((time-start)/(end-start));
+    const t=progress(time,start,end);
     return t*t*(3-2*t);
   }
-  function phases(time) {
+  function phases(time, reducedMotion=false) {
     const p=limit(time/duration);
-    // Integrate the increasing pulse speed so the light never jumps phase.
-    const held=Math.max(0,time-duration);
-    const flow=duration*(.045*p+.07*p*p*p)+.255*held;
-    const fieldAge=limit((time-fieldStart)/(duration-fieldStart));
-    // Material begins at the throat. Integrate 0.065 to 0.175 poloidal turns/s.
-    const turns=(duration-fieldStart)*fieldAge*(.065+.055*fieldAge)+.175*held;
+    // Shape and colour accumulate over the minute. Each moving feature
+    // has its own clock in turns per active second, including a held crop.
+    const motion=reducedMotion ? .2 : 1;
+    const sparkAge=Math.max(0,time-sparkStart)*motion;
     return {
-      circle:reveal(time,0,14), pentagon:reveal(time,14,25), star:reveal(time,25,34),
-      inner:reveal(time,34,40), spark:reveal(time,40,45), field:reveal(time,fieldStart,duration),
-      flash:reveal(time,55,duration), intensity:p*(.35+.65*p), flow, turns
+      circle:progress(time,0,14), pentagon:progress(time,14,25), star:progress(time,25,34),
+      inner:progress(time,34,sparkStart), spark:reveal(time,sparkStart,45), field:reveal(time,fieldStart,duration),
+      flash:reveal(time,55,duration), intensity:p*(.35+.65*p),
+      flow:Math.max(0,time)*motion, turns:Math.max(0,time-fieldStart)*motion/2,
+      orbitTurns:sparkAge/14, spinTurns:sparkAge*1.2
     };
   }
   function restore(saved) {
@@ -80,13 +83,13 @@
 
   function geometry() {
     const result={};
-    function ribbon(name,paths,width,vertical=false){
+    function ribbon(name,pts,width){
       const data=[];
-      for(const pts of paths)for(let i=1;i<pts.length;i++){
+      for(let i=1;i<pts.length;i++){
         const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dz=b[2]-a[2];
         // A triangular cross section keeps the filament visible edge-on.
         const len=Math.hypot(dx,dz)||1, sx=-dz/len*width, sz=dx/len*width;
-        const end=(p,k)=>[[p[0]+sx,p[1],p[2]+sz,k,1,0],[p[0]-sx,p[1],p[2]-sz,k,-1,0],[p[0],p[1]+width*(vertical?1.5:.55),p[2],k,0,0]];
+        const end=(p,k)=>[[p[0]+sx,p[1],p[2]+sz,k,1,0],[p[0]-sx,p[1],p[2]-sz,k,-1,0],[p[0],p[1]+width*.55,p[2],k,0,0]];
         const a3=end(a,(i-1)/(pts.length-1)),b3=end(b,i/(pts.length-1));
         for(let j=0;j<3;j++){const n=(j+1)%3;data.push(...a3[j],...b3[j],...a3[n],...a3[n],...b3[j],...b3[n]);}
       }
@@ -101,10 +104,10 @@
       for(let i=1;i<path.length;i++)for(let j=1;j<=16;j++)out.push(path[i].map((n,k)=>path[i-1][k]+(n-path[i-1][k])*j/16));
       return out;
     }
-    ribbon('circle',[loop(96,t=>at(t*tau,radius))],.009);
-    ribbon('pentagon',[divided(polygon(.455,1,Math.PI))],.006);
-    ribbon('star',[divided(polygon(.424,2,Math.PI))],.006);
-    ribbon('inner',[divided(polygon(.17,2,0))],.005);
+    ribbon('circle',loop(96,t=>at(t*tau,radius)),.006);
+    ribbon('pentagon',divided(polygon(.455,1,Math.PI)),.0048);
+    ribbon('star',divided(polygon(.424,2,Math.PI)),.0048);
+    ribbon('inner',divided(polygon(.17,2,0)),.004);
     // Each vertex carries the basis of a meridian and its material angle
     // around the tube. Keep 0 and 1 distinct at the UV seams.
     const surface=[],longitudes=48,sections=40;
@@ -117,12 +120,6 @@
       surface.push(...a,...b,...c,...b,...d,...c);
     }
     result.torus=new Float32Array(surface);
-    const wisps=[];
-    for(let j=0;j<4;j++)for(let i=0;i<5;i++)wisps.push(loop(20,t=>{
-      const [x,z]=directions[j],a=i*tau/5+t*3.5,r=.034+.035*t;
-      return [x*radius+Math.cos(a)*r,.05+.19*t,z*radius+Math.sin(a)*r];
-    }));
-    ribbon('wisps',wisps,.005,true);
     const orb=[];
     function vertex(i,j){
       const u=tau*i/16,v=Math.PI*j/10-Math.PI/2;

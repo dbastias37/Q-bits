@@ -95,7 +95,7 @@ test('ordinary draws are independent, guided draws contain a quartet, and the ed
  assert.equal(first.height,.5);assert.ok(half.height>.7);assert.equal(one.height,.5);
  assert.equal(one.angle,Math.PI/2);assert.ok(Math.abs(half.along-.5)<1e-9);
 });
-test('the neon strokes, spark and field appear in order and the recirculating light gains intensity and speed',()=>{
+test('the inscriptions grow over forty seconds while light runs along the drawn portion at playing speed',()=>{
  const stages=[['circle',0,14],['pentagon',14,25],['star',25,34],['inner',34,40],['spark',40,45],['field',43,60],['flash',55,60]];
  for(const [stage,start,end] of stages){
   assert.equal(rules.phases(start)[stage],0);
@@ -103,13 +103,13 @@ test('the neon strokes, spark and field appear in order and the recirculating li
   assert.equal(rules.phases(end)[stage],1);
  }
  assert.ok(rules.phases(42).spark>0 && rules.phases(42).field===0);
- const delta=(property,t)=>rules.phases(t+1)[property]-rules.phases(t)[property];
- for(const name of ['flow','intensity']){
-  assert.ok(delta(name,0)>0);
-  assert.ok(delta(name,2)<delta(name,30) && delta(name,30)<delta(name,58));
- }
+ const a=rules.phases(4),b=rules.phases(4.25);
+ assert.equal(b.flow-a.flow,.25);
+ assert.ok(Math.abs((b.circle-a.circle)-.25/14)<1e-9);
+ assert.equal(b.pentagon,0);
+ assert.ok(rules.phases(58).intensity>rules.phases(30).intensity);
 });
-test('the torus has a hollow throat, closed material coordinates and a steadily accelerating outward roll',()=>{
+test('the hollow torus rolls outward every two seconds while its nucleus orbits slowly and spins quickly',()=>{
  const {majorRadius:R,tubeRadius:r,halfHeight:h}=rules.torus;
  assert.ok(R>r && (R-r)/(R+r)<.16 && h>r,'the field has a narrow open throat and rounded sides');
  const mesh=rules.geometry().torus,seams=new Set();
@@ -120,11 +120,32 @@ test('the torus has a hollow throat, closed material coordinates and a steadily 
   if((u===0||u===1)&&(v===0||v===1))seams.add(u+','+v);
  }
  assert.equal(seams.size,4,'both seams meet physically and retain both sides of the UV grid');
- const turns=t=>rules.phases(t).turns;
- assert.equal(turns(43),0);
- assert.ok(turns(60)>=2);
- assert.ok(turns(44)-turns(43)<turns(52)-turns(51) && turns(52)-turns(51)<turns(60)-turns(59));
- assert.ok(Math.abs(turns(62)-turns(60)-.35)<1e-8,'a full room keeps circulating while the crop waits');
+ assert.equal(rules.phases(43).turns,0);
+ for(const second of [43,49,58,62]){
+  const a=rules.phases(second),b=rules.phases(second+1);
+  assert.equal(b.turns-a.turns,.5);
+  assert.ok(Math.abs((b.orbitTurns-a.orbitTurns)-1/14)<1e-9);
+  assert.ok(Math.abs((b.spinTurns-a.spinTurns)-1.2)<1e-9);
+ }
+ const normal=rules.phases(54),quiet=rules.phases(54,true);
+ for(const prop of ['turns','orbitTurns','spinTurns','flow'])assert.ok(Math.abs(quiet[prop]-.2*normal[prop])<1e-9);
+ for(const prop of ['circle','pentagon','star','inner','spark','field','flash'])assert.equal(quiet[prop],normal[prop]);
+});
+test('the first crop keeps the player in control and the close view opens only on request',()=>{
+ const g=planted(),{t,sandbox}=g,f=t.getFarm();
+ advance(g,()=>f.phase==='charging');
+ for(let i=0;i<30;i++)t.advanceSimulation(.1);
+ assert.equal(t.farmCameraView(),null);
+ function choose(label){
+  assert.ok(t.farmMenu());
+  const button=sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent===label);
+  assert.ok(button&&!button.disabled,label);button.click();
+ }
+ choose('Llevar al borde · recogida manual');
+ assert.equal(f.order,'edge');assert.equal(t.farmCameraView(),null);
+ choose('Ver invocación de cerca');assert.ok(t.farmCameraView());
+ choose('Volver a mi vista');assert.equal(t.farmCameraView(),null);
+ assert.equal(f.phase,'charging');assert.equal(f.round,0);
 });
 for(const hz of [60,120,240])test('five ores arrive after a full minute of active charge at '+hz+' Hz',()=>{
  const g=planted(),{t,sandbox}=g;

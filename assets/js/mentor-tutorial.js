@@ -30,7 +30,7 @@
       'Clic derecho en el círculo y elige Llevar al borde. Cuando el quinto compañero saque un mineral, tómalo con un clic y pulsa la bandeja baja para dejarlo. Repite con cuatro del mismo color.',
       'Abre la bandeja y elige el mineral que tenga cuatro. Verás cuántos Q-bits recibes. Esa primera entrega habilita las cintas listas en la tienda y la ruta automática a la rampa.'
     ], 'material_received', [
-      'Durante la carga puedes salir de la vista cercana y ordenar Llevar al borde. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
+      'Mientras se dibuja la estrella puedes moverte y ordenar Llevar al borde. Para mirar el núcleo de cerca, abre las órdenes del círculo y elige Ver invocación de cerca. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
       'Haz clic derecho en el círculo para ordenar Llevar al borde. Recoge cuatro iguales, pulsa la bandeja para depositarlos y confirma su envío.'
     ]),
     step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [
