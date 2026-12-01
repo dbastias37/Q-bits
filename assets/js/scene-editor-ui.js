@@ -39,7 +39,7 @@
  <p>Q-BITS / HERRAMIENTAS DE CREACIÓN</p><h2>Editor de escenas</h2>
  <p>Comienza con una sala vacía y utiliza las piezas, mecanismos y blueprints nativos. El editor no modifica tus partidas de campaña ni de banco.</p>
  <h3>Catálogo de construcción nativa</h3>
- <p>Elige una pieza y vuelve inmediatamente a la sala. Apunta con la mira: fantasma azul = espacio libre; rojo = bloqueado. La rueda gira la pieza o ajusta la altura de la toma de Q-bits. Apunta a una pared para lanzar las piezas. Shift activa la cuadrícula, clic coloca y Esc termina. P → Cuerpos permite cambiar las medidas y los límites de esta escena.</p>
+ <p>Elige una pieza y vuelve inmediatamente a la sala. Apunta con la mira: fantasma azul = espacio libre; rojo = bloqueado. La rueda gira la pieza o ajusta la altura de una toma o bandeja. Apunta a una pared para instalar una toma o una bandeja del HUB. Con clic derecho en la bandeja puedes editar las tandas e iniciar el puzle. Shift activa la cuadrícula, clic coloca y Esc termina. P → Cuerpos permite cambiar las medidas y los límites de esta escena.</p>
  <label>Elemento<select id="scene-editor-catalog" aria-label="Piezas y blueprints"></select></label>
  <div class="scene-editor-actions"><button id="scene-place-button" class="primary">Colocar con la mira en 3D</button></div>
  <label>Biblioteca de escenas<select id="scene-editor-library" aria-label="Escenas guardadas"></select></label>
@@ -48,6 +48,7 @@
  <label>Notas de diseño<textarea id="scene-editor-notes" placeholder="Intención, elementos iniciales, restricciones, objetivos..."></textarea></label>
  <div class="scene-editor-actions">
  <button id="scene-editor-new" class="primary">Nueva escena vacía</button>
+ <button id="scene-editor-hub-example">Puzle de ejemplo · Entrega autónoma</button>
  <button id="scene-editor-open">Continuar escena guardada</button>
  <button id="scene-editor-import">Importar archivo</button>
  <button id="scene-editor-close">Volver</button></div>
@@ -135,9 +136,14 @@
   let doc=null;
   if(mode==='open'){doc=current();selected=doc;}
   if(active&&game.isActive?.()&&!window.confirm('Vas a sustituir el montaje que está en pantalla. ¿Continuar sin capturarlo?'))return;
-  const result=game.open(doc?doc.data:null);
+  const result=mode==='hub'?game.hubExample():game.open(doc?doc.data:null);
   if(!result.ok)throw Error(result.error||'No se pudo entrar a la escena.');
   active=true;toolbar.hidden=false;
+  if(mode==='hub'){
+   $('scene-editor-name').value='Entrega autónoma';
+   $('scene-editor-notes').value='Inicia el puzle desde una bandeja y enciende la toma y arranca el acoplador. A la izquierda se piden dos tandas de dos cubos. A la derecha se pide un paquete armado en el acoplador.';
+   $('scene-editor-live-hint').textContent='Clic derecho en una bandeja para iniciar el pedido. Enciende la toma y arranca el acoplador desde sus controles.';
+  }else $('scene-editor-live-hint').textContent='Camina y apunta · F8 elegir · rueda girar · clic colocar · Esc cancelar';
   draftMarkers=mode==='open'?(doc.design?.markers||[]).map(m=>({...m,position:m.position.slice()})):[];
   editingMarkerId=null;renderMarkers();close();
  }
@@ -209,6 +215,7 @@
   const doc=MODEL().parse(raw);MODEL().save(localStorage,doc);selected=doc;show();feedback('Borrador validado. Pulsa Continuar escena guardada para volver a construir.');
  }));
  $('scene-editor-choose').addEventListener('click',()=>act(()=>{const code=$('scene-editor-library').value;if(!code)throw Error('No hay versiones en la biblioteca.');selected=MODEL().select(localStorage,code);show();feedback('Versión seleccionada: '+selected.code); }));
+ $('scene-editor-hub-example').addEventListener('click',()=>act(()=>enter('hub')));
  $('scene-editor-new').addEventListener('click',()=>act(()=>enter('new')));
  $('scene-editor-open').addEventListener('click',()=>act(()=>enter('open')));
  $('scene-editor-manage').addEventListener('click',()=>act(()=>{window.QBitsGame?.sceneEditor?.suspendInput?.();show();}));

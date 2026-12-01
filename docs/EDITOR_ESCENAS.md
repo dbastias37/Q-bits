@@ -33,6 +33,16 @@ En modo autoría la materia se puede generar libremente para **diseñar**. Esto 
 
 El editor no introduce aún una herramienta para crear geometría de suelo, diseñar edificios de varios tamaños ni un catálogo de estaciones industriales hechas completamente con planos de construcción. Esas estaciones deben tener recetas, puertos y capacidades reales antes de ponerse a disposición.
 
+## HUB de entregas autónomas
+
+En **F8 → Equipo** o **Q → Equipo**, elige **HUB · bandeja de entrega**. Apunta a una pared y ajusta la altura con la rueda. Puedes instalar hasta seis bandejas por escena. Para formar una fila o columna, acerca la mira al centro de la posición vecina. La vista previa comprueba el techo, las esquinas, otros equipos y el espacio que ocuparía la bandeja extendida.
+
+Haz clic derecho sobre una bandeja. Para cada línea del pedido elige el producto, las **unidades por tanda** y el **número de tandas**. Puedes añadir líneas sucesivas y aplicar los cambios a esa bandeja o a todas. La receta admite piezas, paquetes del acoplador, formas guardadas y mecanismos tanto de catálogo como guardados. El archivo de escena lleva la descripción del producto y permite jugarlo en otro equipo.
+
+Con las bandejas despejadas, pulsa **Iniciar puzle de la escena**. Una toma, cinta, brazo u otro mecanismo debe llevar y soltar los productos terminados. Agarrar un producto terminado con el ratón lo invalida para ese pedido. Cada bandeja verifica automáticamente una tanda llena. Su botón permite abrirla, cerrarla o pedir la comprobación de una carga parcial. Las cuatro luces de la entrada avanzan y parpadean en verde antes del envío. Si hay un error, pasan a rojo a mitad de la comprobación y la carga queda disponible para corregirla. El puzle termina después del último envío de todas las bandejas.
+
+**Editor de escenas → Puzle de ejemplo · Entrega autónoma** abre una toma y un acoplador con batería y dos cubos sobre sus entradas. Inicia el pedido desde una bandeja, enciende la toma y arranca el acoplador. La toma llena dos tandas de dos cubos a la izquierda. El acoplador fabrica un paquete y lo envía por la cinta a la bandeja derecha. **Volver al montaje inicial** recupera el montaje inicial de ese intento en el editor.
+
 ## Marcadores de diseño y vínculos
 
 El editor permite marcar **inicio del jugador, origen de materia, destino, recepción, zona de trabajo y referencia visual**. Desde F8 eliges el nombre y la función y pulsas **Marcar en el mundo 3D**. Apuntas a una superficie y confirmas con clic; un indicador ligero muestra el lugar. Si el rayo apunta a una pieza, la marca se enlaza a su ID nativo. Cada marca tiene identidad única, posición guardada y función, puede editarse o retirarse y aparece también en el plano orientativo X/Z. No es necesario escribir coordenadas. El plano no sustituye una vista de ingeniería con las dimensiones reales de la sala.

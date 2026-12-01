@@ -129,6 +129,10 @@
     check(Array.isArray(snapshot.groups) && Array.isArray(snapshot.cargos), 'Faltan las piezas o los cuerpos del banco.');
     check(record(snapshot.settings) && record(snapshot.moodSettings), 'Falta la configuración del banco.');
     check(arrayVector(snapshot.position, 3) && finite(snapshot.yaw) && finite(snapshot.pitch), 'La posición del jugador no es válida.');
+    if(own(snapshot,'deliveryHub')){
+      const hub=load?load('./delivery-hub.js'):root.QBitsDeliveryHub;
+      check(hub?.validSnapshot(snapshot.deliveryHub,snapshot.room),'El pedido o las bandejas del HUB no son válidos.');
+    }
     if(own(snapshot,'room')){
       const roomModel=load ? load('./lab-room.js') : root.QBitsLabRoom;
       check(roomModel?.valid(snapshot.room),'Las medidas o los límites de la sala no son válidos.');

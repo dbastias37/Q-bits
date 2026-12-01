@@ -18,6 +18,8 @@ Comprueba la rama, el estado local y la revisión remota. El juego es estático.
 
 **Brazo en vuelo.** El dron estabiliza el chasis durante la toma con el brazo invertido. La pinza nueva de catálogo parte en 8 u y se ajusta con su propia barra. Las pruebas a 60, 120 y 240 Hz cubren recogida en una parada, continuación de la ruta, aterrizaje y traslado en tierra de cuatro piezas soldadas de 2 u cada una. [Controles del brazo](BRAZO_QBITS.md).
 
+**HUB de entregas, 1 de diciembre.** Las escenas admiten seis bandejas de pared con pedidos independientes. El envío requiere productos completos, apoyados y transportados de forma autónoma. El editor incluye una escena jugable con una toma y un acoplador cargado. Los receptores del puzle 01 y de las misiones de producción 19 y 20 verifican la carga antes de acreditarla. [Montaje y uso del HUB](EDITOR_ESCENAS.md#hub-de-entregas-autónomas).
+
 ## Estado vigente
 
 - **Banco.** La sala inicial mide 28 × 28 × 14 m y admite 2.000 piezas. El jugador puede construir por caras, editar cubos de un conjunto, configurar tomas de pared o techo y conectar acopladores. F2 muestra materia y contactos. F3 cuenta procesos. La tableta y el menú contextual permiten operar la simulación en marcha. [Manual del banco](MANUAL_BANCO_PRUEBAS.md).

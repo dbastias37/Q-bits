@@ -76,6 +76,11 @@
         mechanisms.push(ref);
       }
     }
+    if(snap.deliveryHub){
+      systems.deliveryTrays=snap.deliveryHub.trays.length;
+      for(const t of snap.deliveryHub.trays)mechanisms.push({type:'delivery-hub',id:t.id,wall:t.wall,u:t.u,height:t.v,
+        mode:snap.deliveryHub.mode,done:t.done,orders:t.rows.map(r=>({product:r.name||r.kind,count:r.count,repeat:r.repeat}))});
+    }
     if(snap.ceilingSupply){
       systems.ceilingFeeders=snap.ceilingSupply.fixtures.length;
       for(const f of snap.ceilingSupply.fixtures)mechanisms.push({type:'ceiling-feeder',id:f.id,mount:f.mount||'ceiling',position:[f.x,f.height,f.z],shape:f.shape,rate:f.rate,idle:f.idle,enabled:f.enabled});
