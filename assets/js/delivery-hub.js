@@ -5,6 +5,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
  'use strict';
  const size=Object.freeze({width:2.40,depth:2.16,height:1.08,lip:.032,rail:.13});
+ const intake=Object.freeze({width:.54,run:.60,rise:.246,thickness:.032});
  const limits=Object.freeze({trays:6,rows:32,count:2000,repeat:99});
  const shapes=Object.freeze({cube:'Q-bit · cubo',pyramid:'Pirámide cuadrada',tetra:'T-bit triangular',coupler:'Enganche',
   package:'Paquete del acoplador',sensor:'Sensor',cargo:'Cuerpo de carga'});
@@ -45,8 +46,17 @@
  function volume(f,room){return box(f,room,-size.width/2+size.rail,size.width/2-.025,-.008,size.height-size.lip-.012,.008,size.depth-.012);}
  function overlaps(a,b,eps=.0001){return ['x','y','z'].every(k=>a.min[k]<b.max[k]-eps&&b.min[k]<a.max[k]-eps);}
  function fits(f,room){return f&&Object.hasOwn(walls,f.wall)&&Number.isFinite(f.u)&&Number.isFinite(f.v)&&
+  (f.intake===undefined||typeof f.intake==='boolean')&&
   Math.abs(f.u)+size.width/2<=(walls[f.wall][0]?room.length:room.width)/2-.002&&
   f.v>=size.lip&&f.v+size.height-size.lip<=room.height-.002;}
+ // One shared pose relative to the drawer body keeps the rendered channel
+ // and its Cannon box aligned throughout opening, shipment and retraction.
+ function intakeShape(){
+  const angle=-Math.atan2(intake.rise,intake.run),half=intake.thickness/2;
+  return {half:[intake.width/2,half,Math.hypot(intake.run,intake.rise)/2],
+   p:[-(size.rail-.025)/2,size.lip/2+intake.rise/2-half*Math.cos(angle),size.depth/2-intake.run/2-half*Math.sin(angle)],
+   q:[Math.sin(angle/2),0,0,Math.cos(angle/2)]};
+ }
  function snap(f,trays){
   let nearest=.33,result=f;
   for(const t of trays){if(t.wall!==f.wall)continue;
@@ -84,5 +94,5 @@
   if(phase==='verify')return {lit:Math.min(4,1+Math.floor(time/(timings.verify/4))),red:false};
   return {lit:0,red:false};
  }
- return Object.freeze({size,limits,shapes,walls,timings,makeRows,validRows,total,current,origin,at,box,envelope,volume,overlaps,fits,snap,validSnapshot,validOrderId,legacyOrderId,cycle,lamps});
+ return Object.freeze({size,intake,intakeShape,limits,shapes,walls,timings,makeRows,validRows,total,current,origin,at,box,envelope,volume,overlaps,fits,snap,validSnapshot,validOrderId,legacyOrderId,cycle,lamps});
 });

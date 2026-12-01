@@ -110,13 +110,13 @@
       'Activa el botón y espera a que termine la apertura. Abrir el menú del pedido, por sí solo, no mueve la bandeja.'
     ]),
     step('bad_demo', 'Una entrega incorrecta', 'En esta demostración, comprueba el rechazo de una entrega manual.', 'autonomy', 'hub', [
-      'Primero veremos el error. En esta práctica se permite llevar el cubo a mano hasta la bandeja para que veas su respuesta. No concede una entrega ni una recompensa.'
+      'Primero veremos el error. Pulsa Ver demostración: llevaré un cubo hasta la bandeja como si lo transportaras a mano. Mira su rechazo. Esta práctica no concede entregas ni recompensas.'
     ], 'demo_manual_rejected', [
-      'Usa solamente el cubo de demostración que indica la misión. El HUB debe reconocer que lo transportaste a mano.',
-      'Colócalo en la bandeja de práctica y observa el motivo del rechazo. Una carga tocada no se vuelve autónoma por ponerla después sobre el último tramo de cinta.'
+      'Pulsa Ver demostración en Misiones y tienda. El cubo de práctica mostrará una entrega manual; tus reservas se recuperan al terminar.',
+      'Observa las luces rojas y el motivo del rechazo. Una carga tocada no se vuelve autónoma por ponerla después sobre el último tramo de cinta.'
     ]),
     step('good_demo', 'Una entrega correcta', 'Observa una entrega de demostración transportada por la máquina.', 'autonomy', 'line', [
-      'Ahora prueba el recorrido correcto. Deja que la toma y la cinta transporten el material hasta el HUB. La aceptación debe venir de lo que ocurre en la sala.'
+      'Ahora pulsa Ver demostración y observa el recorrido correcto. Encenderé tu instalación: la toma y las cintas transportarán el cubo hasta el HUB, sin llevarlo a mano.'
     ], 'demo_autonomous_accepted', [
       'La carga de esta demostración debe salir de la toma y viajar por los mecanismos.',
       'Pon en marcha la demostración y observa las luces del HUB. No arrastres el producto ni muevas una cinta que lo lleve encima.'

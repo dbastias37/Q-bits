@@ -99,10 +99,13 @@ module.exports = function createGame(options = {}) {
   } else {
     scripts = [...fs.readFileSync(path.join(root, 'index.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   }
-  if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['campaign-supply','factory-passage','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
+  if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['campaign-supply','factory-passage','mentor-tutorial','mission-workshop','mission-workshop-panel','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
   const hook = `window.__testGame={
+    feederPlacementIssue,newHubTray,dispatchHubLoad,missionInitShop,missionCheckpoint,missionDeactivate,missionAttachMentor,missionRender,
+    enterAutomationMission,missionSnapshot,missionRequestMaterial,missionInventory,missionPrepare,missionConfirmPlacement,missionCanPrepare,missionRecipe,missionStartAttempt,missionStopAttempt,missionRestoreCheckpoint,missionRestoreSnapshot,missionSave,missionTick,missionStartDemo,missionRepeatSolo,missionInitUI,missionHubIssue,missionReward,missionDelivered,missionEmit,missionObserve,missionCompleteBuilds,selectConveyorLine,conveyorWholeLineSelected,drawSelectedConveyorArrows,
+    getMission:()=>automationMission,getMentor:()=>missionMentor,getMissionShop:()=>missionShop,getMissionPending:()=>missionPending,
     room,configureRoom,roomWalls,
-    ...(typeof hubTrays==='undefined'?{}:{hubTrays,createHubTray,updateHubPlacement,startHubOrder,resetHubOrder,hubLoad,hubInspect,toggleHubTray,tickDeliveryHub,drawDeliveryHub,aimHub,openHubMenu,hubProducts,hubRecordSignature,hubLiveSignature,restoreDeliveryHub,serializeDeliveryHub}),
+    ...(typeof hubTrays==='undefined'?{}:{hubTrays,createHubTray,updateHubPlacement,startHubOrder,resetHubOrder,hubLoad,hubInspect,toggleHubTray,tickDeliveryHub,drawDeliveryHub,aimHub,openHubMenu,hubProducts,hubRecordSignature,hubLiveSignature,restoreDeliveryHub,serializeDeliveryHub,applyHubProductMaterial}),
     ceilingFeeders,feederDrops,createCeilingFeeder,configureFeeder,removeCeilingFeeder,tickCeilingFeeders,serializeCeilingFeeders,aimCeilingFeeder,drawCeilingFeeders,
     assemblerBlueprintTemplate,assemblerStations,assemblerAt,assemblerAction,assemblerForward,assemblerReverse,assemblerPlanRecipe,installAssemblerPlans,assemblerPocket,assemblerChamber,assemblerFeed,assemblerStatus,assemblerOriginals,extendAssembler,showAssemblerMenu,updateAssemblerPanel,tabletMechanism,
     cutterRuns,defaultCutterConfig,validCutterConfig,cutterBlueprintTemplate,canAdaptCutter,adaptCutter,cutterPose,cutterBeam,cutterInputPlan,cutterOutputPoses,setCutterEnabled,tickCutters,showCutterMenu,drawCutters,gameBatteryCapacity,
