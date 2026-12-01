@@ -7,13 +7,13 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 const markup=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const walletIds=['dodeca-wallet','tablet-dodeca'];
 
-const {mission,node,acknowledge,place,readyForBattery,createCell,twoCells,joinCells,connectCells,census,disconnectAndReconnect,extendLine,runUntil}=require('./automation-mission-fixture.cjs');
+const {mission,node,acknowledge,place,firstMineralTrade,readyForBattery,createCell,twoCells,joinCells,connectCells,census,disconnectAndReconnect,extendLine,runUntil}=require('./automation-mission-fixture.cjs');
 
 test('A starts with a physical Primordial and finite reserved stock; reading and elapsed time do not complete actions',()=>{
  const game=mission(),{t}=game,m=t.getMission(),ids=census(t);
  assert.equal(t.story.scene,'lab');assert.equal(t.puzzle.active,false);assert.equal(t.getWorkshopBench(),null);
- assert.equal(t.groups.length,1);assert.equal(t.groups[0].parts[0].id,m.guideId);assert.equal(t.groups[0].parts[0].mood.name,'Primordial');
- assert.equal(m.supplyQueue.length,280);assert.equal(m.production.length,20);assert.equal(ids.length,301);assert.equal(new Set(ids).size,ids.length);
+ assert.equal(t.groups.length,6);assert.equal(t.groups[0].parts[0].id,m.guideId);assert.equal(t.groups[0].parts[0].mood.name,'Primordial');
+ assert.equal(m.supplyQueue.length,280);assert.equal(m.production.length,20);assert.equal(ids.length,306);assert.equal(new Set(ids).size,ids.length);
  assert.equal(t.getMentor().view().stepId,'welcome');assert.equal(t.getMentor().view().canSolo,false);
  assert.equal(t.missionRepeatSolo(),false);assert.equal(t.missionRequestMaterial(),false);assert.equal(m.supplyRequested,false);
  for(let i=0;i<200;i++)t.missionTick(.25);
@@ -36,11 +36,11 @@ test('natural dialogue continuation reveals and advances each line, then release
  const elapsed=t.getMission().elapsed;t.missionTick(.25);assert.equal(t.getMission().elapsed,elapsed+.25);
  place(game,'workshop',-2,0,-1);assert.equal(t.getMentor().view().stepId,'receive_material');
  assert.equal(t.story.dialogue.text,t.getMentor().view().dialogue.text,'a real completed action presents the next spoken instruction');
- t.advanceDialogue();t.advanceDialogue();assert.equal(t.story.dialogue,null);
+ acknowledge(game);assert.equal(t.story.dialogue,null);
  assert.equal(t.getMentor().view().stepId,'receive_material');assert.equal(t.getMission().supplyRequested,false);
 });
 
-test('placing the desk, requesting its one finite lot and completing a real conveyor blueprint advance the corresponding steps',()=>{
+test('placing the desk, shipping four matching minerals and placing a complete conveyor advance the corresponding steps',()=>{
  const game=mission(),{t}=game,initial=census(t);acknowledge(game);
  assert.equal(t.missionPrepare('conveyor-straight').ok,false);
  const prepared=t.missionPrepare('workshop');assert(prepared.ok);
@@ -48,17 +48,14 @@ test('placing the desk, requesting its one finite lot and completing a real conv
  assert(t.updateCreationPlacement({point:t.V(-2,0,-1),normal:t.V(0,1,0)}));
  assert(t.missionConfirmPlacement(t.getCreationPreview()));assert(t.getWorkshopBench());
  assert.equal(t.getMentor().view().stepId,'receive_material');acknowledge(game);
- assert(t.missionRequestMaterial());assert.equal(t.missionRequestMaterial(),false);
- t.missionTick(.6);assert.equal(t.getMission().supplyQueue.length,230);assert.equal(t.getMentor().view().stepId,'receive_material');
- for(let i=0;i<5;i++)t.missionTick(.6);
- assert.equal(t.missionInventory().length,280);assert.equal(t.getMentor().view().stepId,'first_conveyor');acknowledge(game);
+ const reward=firstMineralTrade(game),afterSale=census(t);
+ assert.equal(afterSale.length,initial.length+reward);assert.equal(t.missionRequestMaterial(),false);
+ assert.equal(t.missionInventory().length,280+reward);assert.equal(t.getMentor().view().stepId,'first_conveyor');acknowledge(game);
  const recipe=t.missionPrepare('conveyor-straight');assert(recipe.ok);assert.equal(t.conveyors.length,0);
  assert(t.updateCreationPlacement({point:t.V(.58,0,.99),normal:t.V(0,1,0)}));assert(t.missionConfirmPlacement(t.getCreationPreview()));
- assert.equal(t.getMentor().view().stepId,'first_conveyor');assert.equal(t.conveyors.length,0);
- t.missionCompleteBuilds(.4);assert.equal(t.conveyors.length,0);
- t.missionCompleteBuilds(.4);assert.equal(t.conveyors.length,1);assert.equal(t.getMentor().view().stepId,'battery_one');
- assert.equal(t.missionInventory().length,280-recipe.ids.length);
- assert(recipe.ids.every(id=>t.rotorPart(id)));assert.deepEqual(census(t),initial);
+ assert.equal(t.conveyors.length,1);assert.equal(t.getMentor().view().stepId,'battery_one');
+ assert.equal(t.missionInventory().length,280+reward-recipe.ids.length);
+ assert(recipe.ids.every(id=>t.rotorPart(id)));assert.deepEqual(census(t),afterSale);
  assert.equal(t.getMentor().snapshot().facts.firstBelt,t.conveyors[0].id);
 });
 

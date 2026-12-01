@@ -4,7 +4,7 @@
 
 La entrada **Misiones A · C** del menú y la pestaña **Misiones y tienda** de la tableta abren las misiones sin sustituir la campaña, el prólogo ni el banco de pruebas. A utiliza una sala vacía de 8 × 8 × 4 m, el Primordial, dos tomas con funciones identificadas y un HUB de pared. El canal del HUB pertenece al receptor; tiene geometría física y mueve la carga por gravedad. No existe atracción ni teletransporte al receptor.
 
-La misión entrega una dotación total de **300 piezas**: **208 cubos y 72 enganches para construcción**, y **20 cubos reservados para el pedido**. La propuesta inicial de 100 piezas no permitía construir las tres clases de cintas actuales. Las cantidades proceden de sus recetas reales:
+La misión empieza con cinco Q-bits y el Primordial. La primera venta de mineral habilita la dotación de la tienda de **208 cubos y 72 enganches**. También acredita la recompensa del mineral vendido. La toma del pedido tiene su propia reserva de **20 productos**. Las cintas se retiran ya armadas.
 
 | Módulo | Cubos | Enganches | Total |
 | --- | ---: | ---: | ---: |
@@ -13,20 +13,55 @@ La misión entrega una dotación total de **300 piezas**: **208 cubos y 72 engan
 | Curva derecha | 29 | 12 | 41 |
 | Batería I | 1 | 0 | 1 |
 
-Los contenedores de suministro contienen piezas con identidad, masa, nombre, procedencia y carga. Comprar un mecanismo reserva esas identidades. Confirmar el plano inicia el montaje nativo con exactamente esas piezas. Cancelar libera la reserva. Un cambio de receta o peso entre reserva y confirmación se rechaza antes de transferir el inventario. Si falla la creación de un cuerpo, las piezas regresan al suministro. Un blueprint nunca crea copias gratuitas.
+La tienda reserva materia con identidad, masa, procedencia y carga. Al confirmar el emplazamiento, coloca los grupos rígidos finales con sus rodillos y conexiones. Al cancelar, la materia vuelve a estar disponible. Los Q-bits ganados en la granja también permiten a la tienda formar un componente que falte y que tenga el mismo peso.
+
+### Granja mineral
+
+1. Coloca la mesa. En **P → Misiones y tienda**, pulsa **Designar granja mineral**, apunta a un suelo despejado y confirma con un clic. En el banco y en **Puzle 01** encontrarás la misma acción en **P → Puzle**. Si seleccionas compañeros antes de designar el suelo, se dará prioridad a esos Q-bits.
+2. Cuatro compañeros ruedan hasta los extremos de una cruz, mirando hacia el centro. Cuando llegan, empieza una carga de ocho segundos. El círculo se cierra, aparecen el pentágono y las dos estrellas y asciende la partícula. La luz recorre el toroide. Puedes salir de la vista cercana con un clic, una tecla de movimiento o **Esc**.
+3. La invocación expulsa **cinco minerales**. Cuatro salen junto a los compañeros y el quinto en el centro. Abre las órdenes con clic derecho sobre el círculo o con un clic en la bandeja y elige **Llevar al borde**. El transportista empuja los minerales rodando hasta que quedan a tu alcance fuera del círculo.
+4. Haz clic en un mineral del borde y luego en la bandeja. Cada tipo tiene su propio contador. Al reunir cuatro del mismo tipo, abre la bandeja y pulsa la fila del mineral para cobrar los Q-bits. Los minerales restantes quedan acumulados.
+5. Después de la primera venta puedes elegir **Ruta directa a la rampa**. El equipo invoca, empuja y deposita minerales, y envía cada grupo de cuatro automáticamente. **Detener transporte** te devuelve el control. En A y C la recompensa entra a la tienda. En el banco y en Puzle 01 puedes retirar los Q-bits por la salida de la bandeja.
+
+| Cuatro cubos de | Q-bits recibidos | Acabado |
+| --- | ---: | --- |
+| Cobre | 1 | Metal cobrizo |
+| Plata | 5 | Metal plateado |
+| Oro | 15 | Metal dorado |
+| Rubí | 25 | Cristal rojo translúcido |
+| Esmeralda | 35 | Cristal verde translúcido |
+| Diamante | 50 | Cristal azul claro translúcido |
+
+Sólo la primera cosecha guiada de A elige una veta de cuatro unidades del mismo mineral y sortea la quinta. Así puedes aprender el canje en tu primer intento. En las siguientes invocaciones cada uno de los cinco minerales se sortea por separado. Si falta espacio para cinco cuerpos, la granja conserva la tirada hasta que se libere sitio.
+
+[Ver la invocación en el juego](mediciones/granja-mineral/invocacion.webp)
+
+### Coste de colocar mecanismos
+
+En siete montajes independientes por diseño se contó cada llamada a `world.addBody` desde la confirmación del pedido hasta la máquina terminada. La comparación utiliza la misión C y las mismas recetas en la revisión `2577931` y en esta versión.
+
+| Mecanismo | Cuerpos insertados antes | Cuerpos insertados ahora |
+| --- | ---: | ---: |
+| Cinta recta de 30 piezas | 34 | 4 |
+| Curva de 41 piezas | 45 | 4 |
+| Acoplador de 254 piezas | 264 | 10 |
+
+La revisión en Chromium con WebGL y SwiftShader recorrió el menú principal, la designación del terreno, la recogida con el ratón, el depósito de cuatro minerales y el canje. También comprobó que al confirmar el emplazamiento la primera cinta ya estaba montada.
+
+La simulación crea los cinco minerales físicos al terminar el ciclo. El círculo, las estrellas, los filamentos y la luz central comparten geometría estática en la GPU. La formación y el transporte usan el presupuesto de navegación del motor.
 
 ### Secuencia del Primordial
 
 1. Bienvenida, toma y HUB; explicación a petición del jugador.
-2. Colocar la mesa y solicitar el material de construcción una sola vez.
-3. Examinar la recta, comprobar su material y colocar el blueprint.
+2. Colocar la mesa, designar la granja y vender la primera bandeja de cuatro minerales iguales.
+3. Elegir una cinta recta en la tienda y colocar el tramo completo junto a la toma.
 4. Retirar dos cubos del suministro y convertirlos en baterías sobre la mesa, con la herramienta real del taller.
 5. Unir las baterías, conectarlas a la recta, separar ambas y reconectar las mismas identidades.
 6. Construir y conectar la curva izquierda y la derecha. Una mera proximidad no acredita conexión.
 7. Seleccionar la línea completa desde el menú de la cinta. Las flechas quedan impresas sobre sus superficies únicamente mientras está seleccionado el conjunto completo.
 8. Pulsar el botón físico del HUB y esperar su apertura.
 9. Observar el rechazo de una entrega manual animada, una entrega correcta por las cintas y un ciclo autónomo. Cada demostración utiliza la física y la verificación del HUB; recupera sus piezas y no paga moneda.
-10. Elegir **Repetir por mi cuenta**: se recupera la sala inicial y el jugador vuelve a colocar la mesa, pedir material, fabricar y conectar su instalación. La ayuda permanece disponible.
+10. Elegir **Repetir por mi cuenta**. El jugador conserva la granja, los minerales y los Q-bits de la cosecha, y vuelve a colocar la mesa y la línea con la dotación del pedido.
 11. Abrir el HUB, encender la instalación e iniciar las cuatro tandas de cinco productos. La primera tanda real habilita la explicación y los controles visibles de dodecaedros.
 
 El motor del mentor observa resultados físicos. Leer, esperar o pulsar un botón no sustituye una acción de fabricación, conexión o entrega. El diálogo importante permanece hasta que el jugador continúa. Las pistas se suspenden durante lectura, escritura, manipulación y menús.
@@ -41,7 +76,7 @@ La masa y los parámetros físicos de la misión son fijos. Las preferencias de 
 
 **Detener y editar** recupera el punto físico anterior al intento. El jugador también dispone de puntos de aprendizaje. Se guarda el mundo junto al mismo estado del mentor: recuperar sólo la lista de instrucciones dejaría al jugador sin las piezas o conexiones que esa instrucción espera.
 
-A tiene una ranura independiente en `qbits.automation.v1`. No escribe el contenido de la misión en la ranura del banco ni en el progreso de campaña. La copia actual y un conjunto limitado de puntos de recuperación se guardan juntos para contener el uso de almacenamiento local. Las reservas sin confirmar y los montajes todavía animándose difieren el guardado; se informa al jugador.
+A tiene una ranura independiente en `qbits.automation.v1`. No escribe el contenido de la misión en la ranura del banco ni en el progreso de campaña. La copia actual y un conjunto limitado de puntos de recuperación se guardan juntos para contener el uso de almacenamiento local. Una reserva sin confirmar aplaza el guardado. La granja guarda la fase, la tirada, las existencias y el modo de transporte. Un trayecto interrumpido se recalcula desde las posiciones físicas recuperadas.
 
 El monedero queda fuera de los puntos de control. Las claves de recibo son estables por misión, contrato y tanda. Una primera finalización de A concede **32 dodecaedros**: 20 por materia y 12 por completar el pedido. Repetir una entrega después de recuperar un punto ya pagado no vuelve a acreditar moneda. Un fallo al guardar el pago conserva la carga en el HUB.
 

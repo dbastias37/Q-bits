@@ -18,7 +18,7 @@ function fixture(){
  assert(t.missionRequestMaterial());for(let i=0;i<12;i++)t.missionTick(.61);assert.equal(t.missionInventory().length,540);t.hideStoryDialogue();
  return {...game,memory,values};
 }
-function parts(t){const m=t.getMission();return [...t.groups.flatMap(g=>g.parts),...t.families.flatMap(f=>f.items.flatMap(i=>i.groups.flatMap(g=>g.parts))),...t.shelves.flatMap(s=>s.cells.flatMap(c=>c.items.flatMap(i=>i.groups.flatMap(g=>g.parts)))),...t.powerCables.flatMap(c=>c.materials),...m.production,...m.supplyQueue].filter(p=>p.mood?.automation?.mission==='C').map(p=>({id:p.id,weight:p.weight,shape:p.shape,role:p.mood.automation.role,joules:p.mood.energy*t.gameBatteryCapacity(p)})).sort((a,b)=>a.id-b.id);}
+function parts(t){const m=t.getMission();return [...t.groups.flatMap(g=>g.parts),...t.families.flatMap(f=>f.items.flatMap(i=>i.groups.flatMap(g=>g.parts))),...t.shelves.flatMap(s=>s.cells.flatMap(c=>c.items.flatMap(i=>i.groups.flatMap(g=>g.parts)))),...t.powerCables.flatMap(c=>c.materials),...m.production,...m.supplyQueue,...(m.shopStock||[])].filter(p=>p.mood?.automation?.mission==='C').map(p=>({id:p.id,weight:p.weight,shape:p.shape,role:p.mood.automation.role,joules:p.mood.energy*t.gameBatteryCapacity(p)})).sort((a,b)=>a.id-b.id);}
 function conserved(t,before){assert.deepEqual(parts(t),before);assert.equal(new Set(parts(t).map(p=>p.id)).size,before.length);}
 function prepare(t,id,point){const reservation=t.missionPrepare(id);assert(reservation.ok,reservation.message||reservation.error);return {reservation,preview:{...t.getCreationPreview(),poses:undefined,point:point||t.V(0,0,0),q:t.Q()}};}
 function reservoir(t,point=t.V(-.8,0,-.5)){const {preview}=prepare(t,'power-reservoir',point);return t.missionConfirmPlacement(preview);}

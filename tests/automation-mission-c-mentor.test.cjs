@@ -4,9 +4,7 @@ const assert=require('node:assert/strict');
 const {plain,completedAMentor,gameWithHistory,cMission,node,acknowledge,place,suppliedC,placeShelf,material}=require('./automation-mission-c-fixture.cjs');
 
 function connectReservoir(game,reservoir,belt){
- const {t}=game,family=t.families.find(f=>f.items.slice(0,3).length===3&&f.items.slice(0,3).every(i=>i.groups.length===1&&i.groups[0].parts.length===1&&i.groups[0].parts[0].shape==='cube'));
- assert(family);const ids=family.items.slice(0,3).flatMap(i=>i.groups.flatMap(g=>g.parts.map(p=>p.id)));
- assert(t.beginFamilyPlacement(family,'withdraw',3));assert(t.confirmFamilyPlacement({point:t.V(-2,0,-2.5),normal:t.V(0,1,0)}));
+ const {t}=game,ids=[0,1,2].map(i=>place(game,'construction-cube',-2+i*.15,0,-2.5).quote.ids[0]);
  assert(t.beginPowerCable(ids.map(id=>t.rotorPart(id).g)));t.getPowerDraft().from={kind:'reservoir',id:reservoir.id};
  assert(t.finishPowerCable({kind:'part',id:belt.baseId}),node(game,'notice').textContent);
  t.missionObserve();acknowledge(game);assert.equal(t.getMentor().view().stepId,'store_blueprint');return ids;
@@ -62,8 +60,7 @@ test('C learns real shelf, electrical cable, stored design and deployed mechanis
  const prepared=t.missionPrepare(plan.id);assert(prepared.ok);assert.equal(prepared.ids.length,30);
  assert.equal(t.conveyors.length,1);assert.equal(t.getMentor().view().stepId,'deploy_blueprint');
  assert(t.updateCreationPlacement({point:t.V(1,0,2.8),normal:t.V(0,1,0)}));assert(t.missionConfirmPlacement(t.getCreationPreview()));
- t.missionCompleteBuilds(.4);assert.equal(t.conveyors.length,1);assert.equal(t.getMentor().view().stepId,'deploy_blueprint');
- t.missionCompleteBuilds(.4);acknowledge(game);
+ assert.equal(t.conveyors.length,2);acknowledge(game);
  assert.equal(t.conveyors.length,2);assert.equal(t.missionInventory().length,available-30);
  assert.equal(t.getMentor().view().stepId,'challenge_1');assert.equal(t.getMentor().view().learningComplete,true);
  assert.equal(t.getMentor().view().optional,true);assert.equal(t.getMission().ledger.mode,'contract');

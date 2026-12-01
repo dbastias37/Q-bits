@@ -189,15 +189,15 @@ test('benchmark uses infinite capabilities and returns without crediting the per
   assert.deepEqual(clone(t.getWorkshopProfile()),before);assert.equal(mem.values.get('qbits.workshop.v1'),saved);
 });
 
-test('Puzle 01 keeps its four physical companions while a valid autonomous cargo also awards essence once',()=>{
+test('Puzle 01 keeps its five physical companions while a valid autonomous cargo also awards essence once',()=>{
   const game=lab(),{t}=game;t.startPuzzle();assert(!t.dodecaSandbox());
   const deliver=()=>{
     const p=t.puzzle.portals[0],c=t.cargos.find(c=>c.puzzleStage===0),original=Array.from(t.groups,g=>g.parts[0].id);
-    assert.equal(original.length,4);assert(t.beginHaul(c,[...t.groups],t.V(p.x,0,p.z+c.size/2+.025)));
+    assert.equal(original.length,5);assert(t.beginHaul(c,[...t.groups],t.V(p.x,0,p.z+c.size/2+.025)));
     until(game,()=>t.puzzle.stage===1,30,true);
-    assert.equal(t.puzzle.earned,4);assert.equal(t.groups.length,8);assert(!t.cargos.includes(c));
+    assert.equal(t.puzzle.earned,4);assert.equal(t.groups.length,9);assert(!t.cargos.includes(c));
     assert(original.every(id=>t.rotorPart(id)),'the original crew remains intact');
-    assert.equal(new Set(t.groups.flatMap(g=>Array.from(g.parts,p=>p.id))).size,8);
+    assert.equal(new Set(t.groups.flatMap(g=>Array.from(g.parts,p=>p.id))).size,9);
   };
   deliver();assert.equal(balance(t),1);
   t.startPuzzle();deliver();assert.equal(balance(t),1,'restarting the puzzle does not duplicate currency');
@@ -304,10 +304,10 @@ test('an unsaved Puzle 01 receipt returns the original cargo, then a recovered s
   mem.fail=true;haul();until(game,()=>p.trayState?.phase==='error',30,true);
   assert.equal(t.puzzle.stage,0);assert.equal(p.completed,false);assert.equal(t.puzzle.pendingRewards,0);
   assert.equal(t.puzzle.earned,0);assert(t.cargos.includes(cargo));assert(t.world.bodies.includes(cargo.body));
-  assert.equal(t.groups.length,4);assert(original.every(id=>t.rotorPart(id)));assert.equal(t.getDodecaFX().count,0);
+  assert.equal(t.groups.length,5);assert(original.every(id=>t.rotorPart(id)));assert.equal(t.getDodecaFX().count,0);
   assert.deepEqual(clone(t.getWorkshopProfile()),wallet);
   mem.fail=false;haul();until(game,()=>t.puzzle.stage===1,30,true);
-  assert.equal(balance(t),1);assert.equal(t.groups.length,8);assert.equal(t.puzzle.earned,4);assert(!t.cargos.includes(cargo));
+  assert.equal(balance(t),1);assert.equal(t.groups.length,9);assert.equal(t.puzzle.earned,4);assert(!t.cargos.includes(cargo));
 });
 
 test('a paid Torque III selection survives native campaign reload without changing certified fixture caps',async()=>{

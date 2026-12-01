@@ -64,7 +64,7 @@ function placeShelf(game){
 function material(t){
  const m=t.getMission();
  return [...t.groups.flatMap(g=>g.parts),...t.families.flatMap(f=>f.items.flatMap(item=>item.groups.flatMap(g=>g.parts))),
-  ...t.shelves.flatMap(s=>s.cells.flatMap(c=>c.items.flatMap(i=>i.groups.flatMap(g=>g.parts)))),...t.powerCables.flatMap(c=>c.materials),...m.supplyQueue,...m.production]
+  ...t.shelves.flatMap(s=>s.cells.flatMap(c=>c.items.flatMap(i=>i.groups.flatMap(g=>g.parts)))),...t.powerCables.flatMap(c=>c.materials),...m.supplyQueue,...(m.shopStock||[]),...m.production]
   .filter(p=>p.mood?.automation?.mission===m.id)
   .map(p=>({id:p.id,shape:p.shape,weight:p.weight,role:p.mood.automation.role,loanId:p.mood.automation.loanId||null}))
   .sort((a,b)=>a.id-b.id);

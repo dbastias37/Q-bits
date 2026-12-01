@@ -9,3 +9,6 @@ body[data-mission-active="true"] #dodeca-wallet[data-locked="true"],body[data-mi
 @media(max-width:700px){#mission-hud{top:102px;left:10px;padding:8px 10px;max-width:245px;font-size:12px}#mission-hud strong{font-size:13px}.mission-overview{grid-template-columns:1fr}.mission-controls button{flex-basis:100px}}
 
 body[data-mission-active="true"][data-mission-currency="false"] #workshop-credits{visibility:hidden}
+#farm-hud{position:fixed;right:16px;bottom:76px;z-index:27;max-width:min(295px,44vw);padding:10px 14px;border-left:3px solid #60dbd1;background:#122529ed;color:#effffc;font:13px/1.4 system-ui}
+body:not([data-game-mode="playing"]) #farm-hud,#farm-hud[hidden],#farm-counts:empty{display:none}#farm-hud p{margin:.25em 0}#farm-orders{margin-top:4px;border:1px solid #72bdb9;background:#214542;color:white;padding:5px 9px;border-radius:5px}
+@media(max-width:700px){#farm-hud{bottom:72px;right:6px;padding:6px 8px;font-size:11px}}
