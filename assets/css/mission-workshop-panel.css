@@ -1,0 +1,63 @@
+/* This surface lives inside the existing tablet. It never opens another scene. */
+.mission-workshop{container:mission-shop / inline-size;min-width:0;color:#d6edf0;font:13px/1.5 var(--font-info,system-ui,sans-serif);--shop-edge:var(--edge,#8febe652);--shop-accent:var(--aqua,#8df7f2)}
+.mission-workshop[hidden],.mission-workshop [hidden]{display:none!important}
+.mission-workshop *{box-sizing:border-box}
+.mission-shop-header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
+.mission-workshop .mission-shop-title{margin:0;font-size:16px;font-weight:500;color:#e2ffff;text-align:left}
+.mission-shop-mission{font-size:11px;color:var(--shop-accent);text-align:right}
+.mission-shop-balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0}
+.mission-shop-balance{border:1px solid var(--shop-edge);padding:9px 11px;background:#12313d7a;border-radius:5px}
+.mission-shop-balance dt{font-size:11px;color:#bdd7dd}
+.mission-shop-balance dd{margin:1px 0;font:600 20px/1.3 var(--font-info,system-ui,sans-serif);font-variant-numeric:tabular-nums;color:#e7ffff}
+.mission-shop-balance small{display:block;color:#b5d1d7;font-size:10px;line-height:1.4}
+.mission-workshop .mission-shop-intro{font-size:12px;margin:12px 0;color:#c7dde0}
+.mission-shop-filters{display:flex;flex-wrap:wrap;gap:5px;padding:0 0 12px;border-bottom:1px solid var(--shop-edge)}
+.mission-workshop button{font:inherit;cursor:pointer;color:#d5eff2;background:var(--control,#153f4b);border:1px solid var(--shop-edge);border-radius:4px;padding:7px 10px;line-height:1.4;text-align:left;min-height:34px}
+.mission-workshop button:disabled{cursor:default;opacity:.48}
+.mission-workshop button:not(:disabled):hover{background:var(--active,#30656b)}
+.mission-workshop :is(button,canvas,summary):focus-visible{outline:2px solid var(--shop-accent);outline-offset:3px}
+.mission-workshop button[aria-pressed=true]{border-color:var(--shop-accent);background:var(--active,#30656b);box-shadow:inset 3px 0 var(--shop-accent)}
+.mission-shop-grid{display:grid;grid-template-columns:minmax(125px,.7fr) minmax(0,1.3fr);gap:12px;margin-top:12px;align-items:start}
+.mission-shop-items{display:grid;gap:5px}
+.mission-workshop .mission-shop-item{display:flex;flex-direction:column;gap:3px;padding:10px;min-height:57px;width:100%}
+.mission-shop-item strong{font-size:12px;font-weight:500;line-height:1.4}
+.mission-shop-item span,.mission-shop-item small{font-size:10px;color:#bad4db;line-height:1.4}
+.mission-shop-item small{color:#f3d0a4}
+.mission-shop-detail{border:1px solid var(--shop-edge);border-radius:5px;padding:13px;min-width:0;background:#092c354a}
+.mission-workshop .mission-shop-kind{color:var(--shop-accent);font-size:10px;letter-spacing:.06em;margin:0 0 4px;text-transform:uppercase}
+.mission-workshop .mission-shop-heading{color:#e4ffff;font-size:19px;font-weight:500;line-height:1.25;margin:0 0 7px}
+.mission-workshop .mission-shop-description{font-size:12px;color:#c1dce0;margin:0}
+.mission-shop-figure{margin:12px -6px 0;overflow:hidden}
+.mission-shop-preview{display:block;width:100%;height:auto;aspect-ratio:600/330;border-radius:4px;background:radial-gradient(ellipse at 50% 65%,#18506255,#0a242d77 80%);touch-action:none;cursor:grab}
+.mission-shop-preview:active{cursor:grabbing}
+.mission-shop-caption{font-size:10px;color:#b2cbd3;line-height:1.5;margin:7px 6px}
+.mission-shop-rotate{display:flex;flex-wrap:wrap;gap:4px;margin:0 6px 10px}
+.mission-workshop .mission-shop-rotate button{font-size:10px;padding:5px 7px;min-height:30px}
+.mission-shop-facts{margin:9px 0;display:grid;gap:6px}
+.mission-shop-fact{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #8febe61d}
+.mission-shop-fact dt{font-size:11px;color:#b2d0d8;flex:0 0 35%}
+.mission-shop-fact dd{font-size:12px;color:#e1f5f6;margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.mission-workshop .mission-shop-help{margin:12px 0;padding:10px;border-left:2px solid var(--shop-accent);font-size:11px;line-height:1.65;color:#c9e3e7;background:#9af7ea08}
+.mission-workshop .mission-shop-reason{font-size:11px;line-height:1.55;margin:12px 0 8px;color:#c4e5e0}
+.mission-workshop .mission-shop-reason[data-error=true]{color:#f2cf9f}
+.mission-shop-actions{display:grid;grid-template-columns:1fr;gap:5px}
+.mission-workshop .mission-shop-prepare{font-size:12px;font-weight:600;text-align:center;background:#255a5f;border-color:#8df7f2a1;min-height:40px}
+.mission-workshop .mission-shop-ask{font-size:11px;text-align:center;background:transparent}
+.mission-workshop .mission-shop-feedback{margin:8px 0 0;font-size:11px;color:#b8f2d6;line-height:1.5}
+.mission-workshop .mission-shop-feedback:empty{display:none}
+.mission-workshop .mission-shop-feedback[data-error=true]{color:#ffd3b4}
+.mission-shop-manual{border-top:1px solid var(--shop-edge);padding-top:12px;margin-top:14px}
+.mission-shop-manual summary{cursor:pointer;color:var(--shop-accent);font-size:12px;line-height:1.5;padding:3px 0}
+.mission-shop-terms{margin:12px 0 0}
+.mission-shop-terms dt{font-weight:600;color:#ddf8f5;font-size:12px;margin-top:14px}
+.mission-shop-terms dd{margin:3px 0 0;font-size:12px;color:#bfd8df;line-height:1.65}
+/* Existing tablet specificity wins over global legacy menu typography. */
+#panel.tablet .mission-workshop button{font-family:var(--font-info,system-ui,sans-serif);font-size:11px;line-height:1.45}
+#panel.tablet .mission-workshop .mission-shop-prepare{background:#255a5f!important;border-color:#8df7f2a1!important;text-align:center}
+#panel.tablet .mission-workshop .mission-shop-title{font-family:var(--font-info,system-ui,sans-serif);font-size:16px}
+#panel.tablet .mission-workshop .mission-shop-item strong{font-size:12px}
+#panel.tablet .mission-workshop .mission-shop-item :is(span,small){font-size:10px}
+#panel.tablet .mission-workshop .mission-shop-kind{font-size:10px;color:var(--shop-accent)}
+@container mission-shop (max-width:480px){.mission-shop-grid{grid-template-columns:minmax(0,1fr)}.mission-shop-items{grid-template-columns:repeat(2,minmax(0,1fr))}.mission-shop-item{height:100%}.mission-shop-header{align-items:flex-start}.mission-shop-detail{padding:12px}.mission-shop-figure{margin-left:0;margin-right:0}}
+@container mission-shop (max-width:270px){.mission-shop-balances{grid-template-columns:1fr}.mission-shop-header{flex-direction:column;gap:2px}.mission-shop-items{grid-template-columns:1fr}.mission-shop-fact{flex-direction:column;gap:2px}.mission-shop-fact dd{text-align:left}}
+@media(prefers-contrast:more){.mission-shop-balance,.mission-shop-detail,.mission-workshop button{border-color:#b6ffff}.mission-shop-item span,.mission-shop-caption,.mission-shop-fact dt{color:#deeff2}}
