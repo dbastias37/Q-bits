@@ -56,10 +56,72 @@ Se registran el tiempo activo hasta la primera entrega, solicitudes de ayuda, re
 - `tests/automation-mission-run.test.cjs`: las cuatro tandas físicas, guardar/cargar después de la primera, conservar veinte IDs de producto, pago único y recuperación sin duplicar moneda.
 - `tests/automation-mission-isolation.test.cjs`: siete recorridos de controles reales, protección del NPC, atajos sin materia gratuita, salida, guardado independiente, retorno al banco y rechazo de Puzle 01 dentro de una misión.
 - `tests/delivery-hub-intake.test.cjs`: canal opcional, persistencia, equivalencia entre render y colisión, alcance del material y tanda real de cinco cubos.
-- `tests/boot.test.cjs`: los tres módulos de misión son dependencias reales del arranque; un archivo ausente impide comenzar y ofrece reintentar.
+- `tests/boot.test.cjs`: los cuatro módulos de misión son dependencias reales del arranque; un archivo ausente impide comenzar y ofrece reintentar.
 
 El harness ejecuta el motor y Cannon con DOM/GPU simulados. Se inspeccionaron además cuatro fotogramas del motor real sobre GLES: sala inicial, línea instalada, flechas y canal de entrada; no hubo errores GPU. El navegador de revisión no inicia WebGL ni siquiera en la versión publicada anterior a este bloque, de modo que una partida visual, la voz y la disposición final de la tableta en navegador permanecen pendientes de un dispositivo compatible. Esa limitación no se presenta como una partida aprobada.
 
-## Bloque 5/5
+## Bloque 5/5: taller C y desafíos opcionales
 
-La integración de C incorpora dos destinos, contratos por etapas, suministros de 50 y 100 piezas, almacenamiento, depósitos, planos y tres desafíos secundarios elegidos por el jugador. Las reglas concretas y la evidencia de C se añaden con ese bloque; la presencia de su módulo de contratos por sí sola no significa que el mapa esté implementado.
+C se abre después de completar A. Conserva la historia del Primordial y vuelve a habilitar su acompañamiento para las lecciones nuevas. El acceso queda registrado por separado: volver a empezar A no elimina C. La moneda ya conocida permanece visible, mientras el tiempo hasta la primera entrega de C empieza de nuevo.
+
+La sala mide 8 × 8 × 4 m. Tiene dos tomas de producto fijas, una toma de suministro y dos HUB en la pared este. Sólo se habilita la bandeja del contrato actual; el otro receptor se identifica como reservado. La mesa, los mecanismos, la repisa y el depósito los coloca el jugador. El montaje conserva colisiones y validación nativas, y el piso ofrece una referencia para la primera cinta o el acoplador.
+
+### Materia y contratos
+
+La dotación inicial de **600 piezas** separa **540 de construcción** —376 cubos, 124 enganches y 40 pirámides de peso 1— de **60 cubos de pedido**. Las pirámides tienen la materia que exige la receta real del acoplador; seis fragmentos de peso 1/6 no sustituyen seis piezas de peso 1. Se ajustó el presupuesto a las recetas existentes, sin reducir ficticiamente su coste.
+
+| Contrato | Pedido y destino | Materia que sale de las tomas | Suministro al terminar |
+| --- | --- | ---: | --- |
+| C1 · Arranque | 2 tandas de 10 cubos; HUB cercano | 20 cubos, sólo primera toma | 50 piezas: 10 cubos, 20 enganches y 20 pirámides; plano del acoplador |
+| C2 · Fabricación | 2 tandas de 10 pares; HUB cercano | 40 cubos, dos entradas sincronizadas | 100 piezas: 40 enganches de construcción y 60 cubos reservados para C3 |
+| C3 · Ampliación | 3 tandas de 10 pares; HUB lejano | 60 cubos | Pedido principal completado |
+
+Cada par contiene exactamente dos cubos originales de la reserva. No es la receta de paquetes de medias unidades A/B de los ejercicios de campaña. El HUB comprueba la composición, la cantidad, el intento, el origen de la reserva y la ausencia de manipulación. Las tomas trabajan a 12 cubos por minuto y paran al emitir su cuota de la tanda; esperan la reapertura física del receptor antes de continuar. Su demora entre tandas se guarda separada del temporizador propio de la toma.
+
+Una solución física de referencia para C1 usa cinco rectas, una curva derecha, una izquierda y una batería I: **233 piezas**. C2 usa el acoplador, dos curvas y una batería: **337 piezas**. C3 añade cinco rectas entre las curvas: **487 piezas**. Esa cifra cubre geometría y batería; el recorrido continuo comprobado añade **dos cubos reales de cable** y un depósito de la dotación, por lo que utiliza **489 piezas de construcción**. El jugador puede proponer otra instalación; el código de misión no coloca estas soluciones ni transporta productos mediante cambios de posición. En la prueba continua, la batería conservó sólo 72,23 J después de C1 y C2; comprar y conectar el depósito permitió completar C3 sin rellenarla.
+
+Las ampliaciones se conceden en transiciones verificadas de contrato. El total autorizado al final es 750 piezas: 120 se entregan y quedan 630 de construcción. «Construcción autorizada» no significa material suelto: incluye mecanismos, cables, contenedores y repisas. El guardado comprueba esa conservación y rechaza reservas, préstamos e identidades inconsistentes antes de sustituir el mundo actual.
+
+### Licencias, energía y almacenamiento
+
+| Elemento | Precio global | Dotación física de C |
+| --- | ---: | --- |
+| Mesa | Incluida | Una estación, reubicable |
+| Repisa | 8 Dodecaedros | Una repisa de almacenamiento |
+| Depósito | 24 Dodecaedros | Un depósito con 180000 J, sin recarga del banco |
+| Plano del acoplador | 12 Dodecaedros, o recompensa de C1 | Conocimiento; el montaje sigue requiriendo sus 254 piezas |
+
+Las licencias usan `QBitsWorkshop` y su monedero persistente. Los 32 Dodecaedros de A permiten obtener la repisa y el depósito. Reservar, girar la vista previa o cancelar no cobra. La compra de equipo sólo se confirma en un destino válido; si falla la escritura del monedero se retira el equipo creado y se conserva el saldo para reintentar.
+
+El depósito no crea Q-bits ni recarga baterías al comprarse. Su contenido es una dotación finita explícita. Recuperar un punto de control conserva la menor carga restante; volver a colocar una dotación ausente recupera esa carga, no otros 180000 J. En misión desaparece la recarga gratuita propia del banco. Los cables se tienden con uno a ocho cubos normales existentes, a dos metros por cubo; al recogerlos vuelven sus mismas identidades y julios.
+
+La repisa almacena piezas o mecanismos apagados mediante su menú físico. Retira sus cuerpos de la simulación y libera capacidad activa. Recuperar el contenido requiere espacio y restaura piezas, conexiones, configuración y carga. Las familias compactan cuerpos, pero sus piezas siguen contando en la población. El Primordial explica esta diferencia.
+
+**Guardar plano de la selección** usa `saveMechanism`, el registro mecánico nativo. El plano aparece en la tienda con su identificador estable. La lección de despliegue sólo se completa cuando se construye ese mismo diseño con otra reserva real de material. Guardar conocimiento no almacena el mecanismo físico; para liberar espacio se usa la repisa, y para reutilizar su materia se desarma.
+
+### Economía y desafíos
+
+C paga una unidad de moneda por unidad de materia aceptada: **120 Dodecaedros**, más **12 una sola vez al terminar C3**. C1 y C2 conceden suministro y conocimiento, sin otro bonus de finalización. La primera finalización de C produce por tanto **132 Dodecaedros** antes de compras. Los recibos se guardan antes de retirar la carga; recuperar o repetir una tanda ya pagada no vuelve a cobrarla.
+
+A y C ofrecen tres desafíos después de completar su pedido principal. Son opcionales, con 10, 20 y 30 productos de la receta final: cubos en A y pares en C. No tienen un límite de tiempo obligatorio. El jugador puede comparar sus mejores tiempos y repetir para mejorar la instalación.
+
+Cada nivel utiliza un préstamo separado. Su manifiesto conserva identidades autorizadas y se reutiliza al repetir; los productos prestados no entran en el inventario de construcción ni pagan moneda por materia. La primera superación de cada nivel concede 12 Dodecaedros mediante una clave estable; las posteriores pagan cero. Devolver el préstamo deja disponible el taller y conserva el pedido principal completado.
+
+### Observación, guardado y ayuda
+
+El registro de contratos `QBitsAutomationMissions` se carga antes del juego y es utilizado por el adaptador: cuenta emisiones reales, tandas aceptadas, suministros, intentos y préstamos. No produce cuerpos ni toca el monedero por sí solo. Cada aceptación pasa primero por la inspección física del HUB y por la persistencia de su recibo.
+
+Los puntos de control reúnen mundo, mentor, contrato, reservas y dotación. La telemetría local distingue tiempo activo, ayudas, reintentos, materia acumulada en montajes reutilizables e identidades utilizadas. Los atascos se cuentan como episodios, después de persistir tres segundos: toma obstruida, entrega manual, producto incorrecto, carga sin apoyo, cantidad incorrecta, sobrecarga, energía agotada, línea apagada o ausencia prolongada de llegadas. No se cuentan una vez por fotograma.
+
+El Primordial continúa con repisa, conexión del depósito y guardado/despliegue del plano. Las explicaciones avanzan a petición del jugador. La finalización de estas lecciones habilita la graduación; los tres desafíos no bloquean el aprendizaje ni obligan a repetir la misión.
+
+### Evidencia y alcance de la verificación
+
+- `automation-mission-c-equipment.test.cjs` comprueba reserva/cancelación, persistencia fallida, destinos inválidos, dotación, carga al recuperar, repisa y capacidad activa, despliegue de un plano y cable nativo con los mismos IDs y julios.
+- `automation-mission-c-mentor.test.cjs` recorre la continuación de A, la moneda ya conocida y las acciones físicas nuevas; rechaza guardados corruptos antes de reemplazar la sala.
+- `automation-mission-c-progression.test.cjs` completa C1 con el motor, guarda entre tandas, recarga, recupera el intento y vuelve a entregar sus dos tandas sin duplicar moneda ni la ampliación de 50 piezas.
+- `automation-mission-c-physical.test.cjs` recorre C1 → reciclaje real → C2 → ampliación, compra del depósito y cable → C3. Concilia las identidades emitidas y recibidas, comprueba los 132 Dodecaedros de C y completa dos veces el primer desafío, con un único premio de 12 y sin pago por productos prestados. Los préstamos de los otros niveles pasan por guardado, recarga, devolución y reutilización.
+- `automation-missions.test.cjs` comprueba cuotas, composición, contratos, premios únicos, préstamos, reintentos y validación del registro puro.
+- `puzzle-ac-physical.test.cjs` ejecuta las rutas de referencia en Cannon: C1 con dos tandas de diez cubos y C3 con tres tandas de diez pares. Es una prueba de geometría y transporte; la integración del suministro finito se verifica además con las pruebas de misión.
+
+Estas pruebas ejecutan código de juego y física con DOM/GPU simulados. Además se inspeccionaron tres capturas GLES del estado real al terminar C3: instalación y depósito, línea completa con sus flechas y conexión al HUB lejano. Compilaron dos shaders y enlazó un programa, sin errores GPU; junto con A son siete fotogramas del motor inspeccionados. El bloqueo WebGL del navegador de revisión sigue limitando la certificación visual y manual de la tableta, la voz y la partida; una comprobación lógica o una captura GLES no se presenta como una partida de navegador aprobada.

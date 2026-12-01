@@ -76,7 +76,7 @@
   function loadScript(path) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = path + '?v=20261201-ac-4';
+      script.src = path + '?v=20261201-ac-5';
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);
@@ -198,7 +198,7 @@
       await loadScript('assets/js/trajectory-controller.js');
       await loadScript('assets/js/trajectory-runtime.js');
       await loadScript('assets/js/trajectory-panel.js');
-      await Promise.all(['mentor-tutorial','mission-workshop','mission-workshop-panel'].map(name=>loadScript('assets/js/'+name+'.js')));
+      await Promise.all(['mentor-tutorial','automation-missions','mission-workshop','mission-workshop-panel'].map(name=>loadScript('assets/js/'+name+'.js')));
       await loadScript('assets/js/game.js');update('code', 1);
       if (!window.QBitsGame) throw new Error('El motor no pudo iniciarse.');
       await QBitsGame.prepare(value => update('scene', value));
