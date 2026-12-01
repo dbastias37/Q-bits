@@ -18336,7 +18336,7 @@ function missionRestoreCheckpoint(name){
   automationMission.firstDelivery=firstDelivery===null?automationMission.firstDelivery:automationMission.firstDelivery===null?firstDelivery:Math.min(firstDelivery,automationMission.firstDelivery);
   automationMission.materialUsed=Math.max(materialUsed,automationMission.materialUsed);automationMission.materialIds=[...new Set([...materialIds,...(automationMission.materialIds||[])])];
   const metrics=automationMission.ledger.telemetry;metrics.retries=Math.max(metrics.retries,retries);metrics.helpRequests=Math.max(metrics.helpRequests,help);metrics.activeSeconds=Math.max(metrics.activeSeconds,telemetry.activeSeconds);metrics.firstDeliverySeconds=telemetry.firstDeliverySeconds===null?metrics.firstDeliverySeconds:metrics.firstDeliverySeconds===null?telemetry.firstDeliverySeconds:Math.min(telemetry.firstDeliverySeconds,metrics.firstDeliverySeconds);
-  missionMessage('Punto recuperado: '+name+'. Conservas los pasos anteriores y la carga restante del depósito.');missionSave();return true;}catch(error){missionMessage(error.message);return false;}
+  missionRender();missionMessage('Punto recuperado: '+name+'. Conservas los pasos anteriores y la carga restante del depósito.');missionSave();return true;}catch(error){missionMessage(error.message);return false;}
 }
 function missionDeactivate(){
  if(!automationMission)return;

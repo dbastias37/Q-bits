@@ -88,6 +88,8 @@ test('inspection and help preserve autonomy; blocked manual controls change noth
  assert.equal(t.getMission().phase,'building');assert.equal(t.getMission().delivered,0);assert.equal(t.hubTrays[0].done,0);
  assert.equal(t.getMission().production.length,20);assert.deepEqual(census(t),initialIds);
  assert.equal(t.getMission().firstDelivery,historic.firstDelivery);assert.equal(t.getMission().materialUsed,historic.materialUsed);assert.deepEqual(plain(t.getMission().materialIds),historic.ids);assert.equal(t.getMission().ledger.telemetry.firstDeliverySeconds,historic.firstActive);
+ assert.equal(game.sandbox.document.body.dataset.missionCurrency,'true','restoring a checkpoint immediately keeps previously earned currency visible');
+ assert(node(game,'mission-telemetry').textContent.includes(historic.firstDelivery.toFixed(1)+' s'),'historical timing is visible before another simulation step');
  assert.equal(t.getMentor().snapshot().facts.soloDelivery,null,'the restored mentor still requires a new observed delivery even though its historical timestamp is retained');
  assert.equal(t.getWorkshopProfile().credits,initialCredits+5);assert.deepEqual(plain(t.getWorkshopProfile().deliveries),ledger);
  acknowledge(game);assert(t.missionStartAttempt());runUntil(t,()=>t.hubTrays[0].done===1,90);
