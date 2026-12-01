@@ -1,4 +1,9 @@
 (() => {
+let automationMission=null,missionMentor=null,missionShop=null,missionShopPanel=null;
+let missionPending=null,missionRestoring=false,missionInternal=false,missionUiStamp='',missionDialogueId=null;
+const MISSION_STORAGE='qbits.automation.v1';
+const MISSION_A={id:'A',name:'La primera entrega',construction:{cube:208,coupler:72},production:20,room:{width:8,length:8,height:4,partLimit:900,cargoLimit:32},source:[.41,2,.99],hub:{wall:'east',u:0,v:.034,intake:true},recommended:{'conveyor-straight':[.58,0,.99,0],'conveyor-left':[1.21,0,.855,0],'conveyor-right':[1.39,0,.045,Math.PI/2]}};
+
 let traceCall=null;
 let playBenchmark=null,touchNavigation=null;
 // Read earlier saves once and preserve them under the current identity.
@@ -2133,6 +2138,14 @@ function addRigidCollisionShapes(body,parts,retiredShapes=null){
  body.updateBoundingRadius();body.aabbNeedsUpdate=true;return owners;
 }
 function groupAngularDamping(count){return count>1?Math.max(settings.damping,Math.min(.65,.24+Math.log2(count)*.065)):settings.damping;}
+function applyHubProductMaterial(g){
+ if(!g?.parts?.length||!g.parts.every(p=>p.mood?.automation?.role==='product'))return false;
+ // Explicit default materials preserve ordinary contacts and let Cannon
+ // select the mission intake's contact material, including rebuilt pairs.
+ g.body.material=world.defaultMaterial;
+ for(const shape of g.body.shapes)shape.material=world.defaultMaterial;
+ return true;
+}
 function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null,ownedMoods=false) {
  if(traceCall)traceCall('makeGroup');
  invalidateMechanicalIndex();
@@ -2145,7 +2158,7 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null,
  const local=parts.map(p=>{const shape=unitShape(p),mood=ownedMoods?p.mood:newMood(p.id,p.mood);if(!p.mood&&shape!=='cube')mood.name=(shape==='coupler'?'Enganche ':'T-bit ')+p.id;return {id:p.id,weight:p.weight,shape,offset:inv.vmult(sub(p.p,center)),q:inv.mult(p.q),mood};});
  const partShapes=addRigidCollisionShapes(body,local,retiredShapes),materialShapeCount=body.shapes.length;
  body.updateMassProperties();world.addBody(body);
- const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);liveGroups.add(g);partOwners=null;invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
+ const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};applyHubProductMaterial(g);body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);liveGroups.add(g);partOwners=null;invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
 function removeGroup(g,controllersStopped=false,retiringBatch=false){
@@ -2352,7 +2365,7 @@ function validPose(g,pos,quat,exclude=[],joiningFrames=null){
  });
 }
 function mechanismsUnlocked(){return QBitsWorkshop.hasUnlock(workshopProfile,'mechanisms',story.progress);}
-function mechanismsAvailable(){return !openingProtected()&&!certifiedAutomation()&&!puzzle.active&&(dodecaSandbox()||sceneAuthoringActive&&hubMode==='setup'||['lab','campaign'].includes(story.scene)&&mechanismsUnlocked());}
+function mechanismsAvailable(){if(automationMission)return true;return !openingProtected()&&!certifiedAutomation()&&!puzzle.active&&(dodecaSandbox()||sceneAuthoringActive&&hubMode==='setup'||['lab','campaign'].includes(story.scene)&&mechanismsUnlocked());}
 function isMechanismChoice(id){return id==='coupler'||id==='rotor';}
 function normalizeCreationChoice(id){return id==='rotor'?'rotor':normalizeUnitShape(id);}
 function creationChoiceAllowed(id){if(typeof id==='string'&&id.startsWith('quick-'))return story.scene==='lab'&&!puzzle.active&&quickEntries.has(id)&&(dodecaSandbox()||(id==='quick-sensor'?effectiveWorkshopProfile().research.includes('sensor'):!['Máquinas','Guardados'].includes(catalogCategory(id))||mechanismsAvailable()));return ['cube','tetra','pyramid','coupler','rotor'].includes(id)&&(isMechanismChoice(id)?mechanismsAvailable():story.scene==='lab'&&!puzzle.active);}
@@ -2405,7 +2418,7 @@ function quickProfile(entry){
 // A placement preview owns no bodies, material IDs, joints or inventory.
 let creationPreview=null;
 function creationPlacementAllowed(id){return creationChoiceAllowed(id)||puzzle.active&&alphaSettings.allowPuzzleSpawn&&['cube','tetra','pyramid'].includes(id);}
-function startCreationTool(id,options){if(held||powerDraft||trajectoryDraft)return false;refreshQuickEntries();if(!creationPlacementAllowed(id))return false;if(panel.hidden)captureMouse();else stowTablet();return beginCreationPlacement(id,null,options);}
+function startCreationTool(id,options){if(automationMission&&!missionInternal){const key=id==='cube'?'construction-cube':id.replace(/^quick-/,'');return missionPrepare(key).ok===true;}if(held||powerDraft||trajectoryDraft)return false;refreshQuickEntries();if(!creationPlacementAllowed(id))return false;if(panel.hidden)captureMouse();else stowTablet();return beginCreationPlacement(id,null,options);}
 function creationRecord(id){
  const entry=quickEntries.get(id);if(entry?.record)return copySavedMechanism(entry.record);
  if(id!=='rotor')return null;
@@ -2450,7 +2463,7 @@ function beginCreationPlacement(id,plan=null,options={}){
   for(let i=1;i<path.length;i++){const delta=sub(path[i],path[i-1]),q=Q();q.setFromVectors(V(1,0,0),mul(delta,1/delta.norm()));q.normalize();surfaces.push({p:add(base.p,base.q.vmult(add(mul(add(path[i],path[i-1]),.5),V(0,-.002,0)))),q:base.q.mult(q),half:V(delta.norm()/2,.002,CUBE_SIZE*1.5)});}
  }
  const compact=local.some(p=>p.half)?local:rigidColliderLayout(local.map((p,id)=>({...p,id,offset:p.p}))).map(box=>box.half?{p:box.offset,q:box.q,half:box.half}:box.parts[0]);
- const cubeBrush=!plan&&(id==='cube'||options.spawnShortcut&&creationPlacementAllowed('cube'));
+ const cubeBrush=!automationMission&&!plan&&(id==='cube'||options.spawnShortcut&&creationPlacementAllowed('cube'));
  pendingUnitCreation=id;creationPreview={id,entry,record,local,compact,surfaces,plan,cubeBrush,cutterConfigs:new Map((record?.groups.flatMap(g=>g.parts)||[]).filter(p=>p.cutter).map(p=>[p.key,p.cutter])),elevation:options.height||0,turns:options.quarterTurns||0,valid:false,poses:[],reason:'Apunta a una superficie.'};
  updateCreationPlacement();redraw=true;announce((plan?.name||creationTitle(id))+(cubeBrush?' · '+inputLabel('drop')+': construir por caras':'')+' · rueda: girar por caras · Shift: cuadrícula y giro libre · clic: colocar · Esc: cancelar');return true;
 }
@@ -2491,7 +2504,7 @@ function creationPosesClear(poses,plan=false,exclude={}){
 // A brush stroke lives on one face plane. Its cells are local to the support,
 // so a moving or rotated construction carries the holograms with it.
 function faceBuildActive(preview){
- return !!preview?.cubeBrush&&(ctrlDown()||!!preview.faceBuild?.parts.length);
+ return !automationMission&&!!preview?.cubeBrush&&(ctrlDown()||!!preview.faceBuild?.parts.length);
 }
 function faceCellKey(p){return [p.x,p.y,p.z].map(n=>Math.round(n*1e5)).join(',');}
 function faceCellBin(p){const width=CUBE_SIZE*Math.sqrt(3);return [p.x,p.y,p.z].map(n=>Math.floor(n/width));}
@@ -2611,6 +2624,7 @@ function endFaceStroke(){
  const draft=creationPreview?.faceBuild;if(draft)draft.stroke=null;
 }
 function fillFaceBuild(preview){
+ if(automationMission&&!missionInternal){missionMessage('Retira cubos del suministro y únelos al montaje. La misión conserva sus piezas.');return null;}
  const draft=preview.faceBuild;if(draft?.stroke)updateFaceBuild(preview);endFaceStroke();
  if(!draft?.parts.length){cancelUnitCreation();return null;}
  const issue=faceBuildSupportIssue(draft.host);
@@ -2665,6 +2679,7 @@ function updateCreationPlacement(hit){
 function confirmCreationPlacement(){
  if(traceCall)traceCall('confirmCreationPlacement');
  if(!creationPreview||!creationPreview.plan&&!creationPlacementAllowed(creationPreview.id)&&!(sceneAuthoringActive&&creationPreview.authoring))return null;
+ if(automationMission&&!missionInternal&&!creationPreview.missionToken){missionMessage('Prepara ese objeto desde Misiones y tienda para utilizar tu material.');return null;}
  if(faceBuildActive(creationPreview)){startFaceStroke(creationPreview);endFaceStroke();return null;}
  if(creationPreview.entry?.action==='delivery-hub'){
   if(!updateHubPlacement(creationPreview)){announce(creationPreview.reason);return null;}
@@ -2680,6 +2695,8 @@ function confirmCreationPlacement(){
  // Refresh on the actual click: a moving obstacle or released Shift invalidates old previews.
  if(!updateCreationPlacement()){announce(creationPreview.reason);return null;}
  const preview=creationPreview,{entry,record,point,q}=preview,before=new Set(groups);let made=null;
+ if(automationMission&&preview.missionToken)return missionConfirmPlacement(preview);
+ if(automationMission&&!missionInternal){missionMessage('Prepara ese objeto desde Misiones y tienda para utilizar tu material.');return null;}
  if(preview.plan){
   const bp=placeBlueprint(preview.plan,point,{height:Math.max(0,point.y),angle:2*Math.atan2(q.y,q.w)});
   if(bp){bp.conveyorLink=preview.link;cancelUnitCreation();}return bp;
@@ -2775,10 +2792,10 @@ function closeUnitRadial(commit=false){
  const choice=unitRadial.hovered;
  const valid=commit&&unitRadialAllowed()&&creationChoiceAllowed(choice);
  unitRadial.close();document.body.dataset.unitRadial='closed';keys.clear();resetSimulationClock();
- if(valid){if(!choice.startsWith('quick-'))settings.unitShape=choice;syncUnitControls();beginCreationPlacement(choice);}
+ if(valid){if(!choice.startsWith('quick-'))settings.unitShape=choice;syncUnitControls();if(automationMission)startCreationTool(choice);else beginCreationPlacement(choice);}
  redraw=true;return valid;
 }
-function cancelUnitCreation(){pendingUnitCreation=null;creationPreview=null;sceneAuthoringPlacement=null;redraw=true;}
+function cancelUnitCreation(){missionCancelPending();pendingUnitCreation=null;creationPreview=null;sceneAuthoringPlacement=null;redraw=true;}
 function handleKeyUp(event){
  if(event.code.startsWith('Control')){
   if(creationPreview?.faceBuild?.stroke){if(!event.cancelled)updateCreationPlacement();endFaceStroke();}
@@ -2791,6 +2808,7 @@ function handleKeyUp(event){
  if(event.code==='KeyQ'&&radialOpen()){event.preventDefault();closeUnitRadial(true);}
 }
 function spawnQubit(){
+ if(missionBlocked('crear piezas'))return;
  automationIntervention();
  if(creationPreview)return confirmCreationPlacement();
  if(pendingUnitCreation?.startsWith('quick-'))return spawnQuickElement(pendingUnitCreation);
@@ -2971,6 +2989,8 @@ function stopRotorsForManipulation(list){
  for(const g of list)if(g.virtualConveyor)syncVirtualConveyorGroup(g);
 }
 function grabQubit(hitOverride=null){
+ if(automationMission){const h=hitOverride||aimQubit(2.8);if(h?.part?.id===automationMission.guideId){missionHelp();return;}}
+ if(missionBlocked('tomar piezas'))return;
  resetAssemblyShake();
  if(!gameInputActive()||held||marquee)return;
  const familyHit=hitOverride?.family?hitOverride:!hitOverride?aimFamily(direction(),2.7):null;if(familyHit)return grabFamily(familyHit);
@@ -2979,6 +2999,7 @@ function grabQubit(hitOverride=null){
  if(!hit){if(aimCargo(3)){announce('Este cuerpo se arrastra con un equipo de Q-bits.');return;}startMarquee();return;}
  if(altDown()){openDetachMenu(hit);return;}
  const list=carrySet(hit),weight=list.reduce((n,g)=>n+totalWeight(g),0);
+ if(list.some(missionGuideMember)){missionHelp();return;}
  if(runningConveyorForGroups(list)){selected=hit;announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para moverla.');return;}
  if(!canCarry(list)){announce('Peso '+formatWeight(weight)+' u · capacidad '+formatWeight(settings.maxCarry)+' u. Ajustable en P.');return;}
  markHubManual(list,true);
@@ -3361,7 +3382,7 @@ function showFlightMenu(hit,flight){
   {label:'Separar pieza…',run:()=>openDetachMenu(hit)});
  items.push({label:'Cerrar',run:()=>captureMouse()});openCommandMenu(hit.point||partPose(hit.g,hit.part).p,'Dron '+flight.id+' · '+flight.status,items,hit.g);
 }
-function flightPanelAction(action){const f=flightPanelSubject();if(!f)return false;
+function flightPanelAction(action){if(missionBlocked('cambiar el mecanismo'))return false;const f=flightPanelSubject();if(!f)return false;
  if(f.enabled&&['heading','apply'].includes(action))return false;
  if(action==='apply')configureFlight(f,{height:Number(document.querySelector('#flight-height').value),speed:Number(document.querySelector('#flight-speed').value)});
  if(action==='heading')configureFlight(f,{heading:Math.atan2(Math.sin(yaw),Math.cos(yaw))});
@@ -3487,7 +3508,7 @@ function makeFragments(parts,reference,velocity=V(),spin=V()){
   created.push(makeGroup(component.map(index=>parts[index]),reference,velocity,spin));
  }return created;
 }
-function detachPart(hit,all=false){
+function detachPart(hit,all=false){if(missionBlocked('separar piezas')||missionGuideMember(hit?.g))return;
  if(!hit||!groups.includes(hit.g))return;
  if(runningConveyorForGroups([hit.g])){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para separarla.');return;}
  const modules=conveyors.filter(c=>rotorPart(c.baseId)?.g===hit.g||conveyorRotors(c).some(r=>rotorGroups(r).includes(hit.g)));
@@ -3692,7 +3713,7 @@ function familyPose(f,p=f.body.position,q=f.body.quaternion){return {p,q,half:V(
 // A hand proxy exposes one outer volume to the ordinary grip solver. It owns
 // no pieces, is never added to groups and never wakes the stored inventory.
 function familyGripProxy(f){return f.gripProxy||(f.gripProxy={body:f.body,parts:[],family:f});}
-function grabFamily(hit=aimFamily(direction(),2.7)){
+function grabFamily(hit=aimFamily(direction(),2.7)){if(missionBlocked('mover material'))return false;
  const f=hit?.family;if(!familyEnabled()||!f||!families.includes(f)||!gameInputActive()||held||marquee||familyGroupingJob||familyPlacement||pendingUnitCreation||shelfPreview||powerDraft||robotPoseDraft)return false;
  if(f.weight>settings.maxCarry+.0001){announce('Peso '+formatWeight(f.weight)+' u · capacidad '+formatWeight(settings.maxCarry)+' u. Ajustable en P.');return false;}
  const point=hit.point||f.body.position,distance=hit.distance??point.distanceTo(V(...camera));if(!Number.isFinite(distance))return false;if(distance>2.8){announce('Acércate a la familia para tomarla.');return false;}
@@ -4253,8 +4274,8 @@ function noteAssemblyShake(dx,dy,time){
  if(shake.turns>=4&&shake.travel>=240&&now-shake.start>=120)dismantleHeldAssembly();
 }
 function deleteQubit(hit){
- automationIntervention();
  if(puzzleBlockedEdit())return;
+ automationIntervention();
  if(!hit||!groups.includes(hit.g)){announce('Apunta a una pieza para borrarla.');return;}
  const g=hit.g;if(hit.part.mood.trajectory)trajectorySystem?.unlink(hit.part.id);if(held&&(held.items||[held]).some(item=>item.g===g))releaseQubit();const rest=worldParts(g).filter(p=>p.id!==hit.part.id),ref=g.body.quaternion.clone();removeGroup(g);
  if(rest.length)makeFragments(rest,ref);announce(unitLabel(hit.part)+' borrado');
@@ -5731,7 +5752,8 @@ function stopConveyor(conveyor,reason='Detenido'){
  if(!conveyors.includes(conveyor))return false;conveyor.running=false;conveyor.status=reason;conveyor.watts=0;conveyor.speed=0;
  for(const rotor of conveyorRotors(conveyor)){rotor.enabled=false;rotor.actualRpm=0;rotor.driveVelocity=0;rotor.constraint?.disableMotor();unpinRotor(rotor);}conveyorReleaseBase(conveyor);return true;
 }
-function configureConveyor(conveyor,patch={}){
+function configureConveyor(conveyor,patch={},automatic=false){
+ if(!automatic&&missionBlocked('ajustar una cinta'))return false;
  if(!conveyors.includes(conveyor)||patch.direction!==undefined&&![1,-1].includes(patch.direction)||patch.capacity!==undefined&&(!Number.isInteger(patch.capacity)||patch.capacity<1||patch.capacity>MAX_QUBITS))return false;
  const station=patch.direction!==undefined&&assemblerForBelt(conveyor);
  if(station){
@@ -6208,6 +6230,7 @@ function neutralWalkerRun(g){
 }
 
 function restartMechanism(g,run=mechanismRun(g)||neutralWalkerRun(g)){
+ if(missionBlocked('reiniciar el mecanismo'))return false;
  if(!run)return false;
  const component=[...run.poses.keys()];
  if(component.some(cubeIsHeld)){announce('Suelta el conjunto antes de reiniciarlo.');return false;}
@@ -6254,6 +6277,7 @@ function restartMechanism(g,run=mechanismRun(g)||neutralWalkerRun(g)){
  return ok;
 }
 function restartSelection(){
+ if(missionBlocked('reiniciar el mecanismo'))return false;
  const team=selectedTeam(),motors=selectedRotors();
  const requested=motors.length?motors.flatMap(rotorGroups):team.length?team:[aimQubit(4)?.g||lastRunGroup];
  const handled=new Set();
@@ -6589,6 +6613,7 @@ function refreshRotors(rebound=null){
  const powered=new Map();for(const rotor of rotors)if(rotor.enabled){const component=rotorConnectedGroups(rotorGroups(rotor));if(component.some(g=>powered.has(g)&&(rotor.mount==='fixed'||powered.get(g)==='fixed'))){rotor.enabled=false;rotor.constraint?.disableMotor();unpinRotor(rotor);}else for(const g of component)powered.set(g,rotor.mount);}
 }
 function configureRotor(rotor,patch={},automatic=false){
+ if(!automatic&&missionBlocked('ajustar un rotor'))return false;
  if(!rotor||!rotors.includes(rotor))return false;
  if(!automatic&&!panel.hidden&&rotor.enabled&&patch.enabled!==false)return false;
  if(!automatic&&rotor.servo&&patch.enabled===false)stopServoMarch(servoMarchFor(rotor));
@@ -7307,8 +7332,10 @@ function emitJoinSound(point){
  try{if(story.mode==='playing'&&!storySuspended()&&!story.transition)window.QBitsJoinAudio?.play(point,camera,yaw);}catch{}
 }
 function weld(candidate,{sound=true}={}){
+ if(missionBlocked('unir piezas'))return null;
  if(traceCall)traceCall('weld');
  if(!candidate)return null;
+ if(missionGuideMember(candidate.source)||missionGuideMember(candidate.target)){missionMessage('El Primordial es tu guía. Usa las piezas del suministro para construir.');return null;}
  if(runningConveyorForGroups([candidate.source,candidate.target])){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para modificarla.');return null;}
  automationIntervention();
  if([candidate.source,candidate.target].some(g=>g?.parts.some(p=>p.mood.production))){announce('La materia de este lote se combina dentro de la cámara.');return null;}
@@ -7719,6 +7746,8 @@ function stopRoute(g,clearPin=true){
  if(clearPin){g.pin=null;g.pendingMoodOrder=null;}
 }
 function startRoute(g,goal,quiet=false,remember=!quiet){
+ if(missionGuideMember(g))return false;
+ if(!quiet&&missionBlocked('dar una orden de movimiento'))return false;
  if(story.passage){if(!quiet)announce('Guía · acompañando');return false;}
  if(!quiet)automationIntervention();
  if(!g||!groups.includes(g))return false;
@@ -8072,7 +8101,7 @@ const powerRibbonCaches=new Map();
 function clearPowerRibbonCache(cable=null){for(const [key,mesh]of powerRibbonCaches)if(!cable||key===cable){deleteRenderBuffer(mesh.buffer);powerRibbonCaches.delete(key);}boundGeometry=null;}
 function powerMaterialGroups(list){
  const picked=[...new Set(list)].filter(g=>groups.includes(g)),parts=picked.flatMap(g=>worldParts(g));
- if(!picked.length||!parts.length||parts.length>8||picked.some(g=>rotorForGroup(g)||g.robotHeld||g.blueprintJob||g.cooler||g.parts.some(p=>p.mood.flight))||parts.some(p=>!powerCopyMaterial(p)))return null;
+ if(!picked.length||!parts.length||parts.length>8||picked.some(g=>missionGuideMember(g)||rotorForGroup(g)||g.robotHeld||g.blueprintJob||g.cooler||g.parts.some(p=>p.mood.flight))||parts.some(p=>!powerCopyMaterial(p)))return null;
  return {groups:picked,materials:parts};
 }
 function beginPowerCable(list){
@@ -8288,6 +8317,7 @@ function mechanismPowerScope(subject){
   available:states.length>0};
 }
 function setMechanismPower(subject,enabled,options={}){
+ if(missionBlocked('cambiar la energía'))return false;
  if(typeof enabled!=='boolean'||certifiedAutomation())return false;
  const scope=mechanismPowerScope(subject),batteriesOnly=options.batteriesOnly===true;
  if(!scope.available||batteriesOnly&&!scope.batteries.length)return false;
@@ -8607,6 +8637,7 @@ function stepLogic(dt){
  // the remaining synchronous steps, until a wake or edit invalidates it.
  if(idleMoodBatch)flushIdleMoods(idleMoodBatch.passiveWorld===true);
  tickStats.logic++;
+ if(automationMission)missionTick(dt);
  if(ceilingFeeders.length||feederDrops.size)tickCeilingFeeders(dt);
  if(hubTrays.length)tickDeliveryHub(dt);
  tickReconfiguration(dt);
@@ -8688,8 +8719,9 @@ function openPanel(){
 }
 for(const name of ['mass','gravity','bounce','force','friction','damping','speed','maxCarry','maxSelect','rotationSpeed','grip'])document.querySelector('#'+name).addEventListener('input',event=>{
  if(openingProtected()){updatePanel();return;}
+ if(automationMission&&!['maxCarry','maxSelect','rotationSpeed','grip'].includes(name)){missionMessage('La masa y la física se conservan en esta misión. Ajusta los mecanismos con sus controles.');updatePanel();return;}
  if(story.scene==='campaign'&&story.campaign?.automation){announce('Ensayo certificado: masa y físicas permanecen fijas. Ajusta el motor.');updatePanel();return;}
- automationIntervention();settings[name]=Number(event.target.value);
+ if(!automationMission)automationIntervention();settings[name]=Number(event.target.value);
  if(name==='mass'&&puzzle.active){settings.mass=1;updatePanel();return;}
  if(name==='mass'&&selected&&(QBitsWorkshop.hasAdaptation(selected.part)||isExternalBattery(selected.part))){settings.mass=selected.part.weight;announce('Restablece la pieza en la mesa antes de cambiar su masa.');updatePanel();return;}
  if(name==='mass'&&selected){
@@ -8701,7 +8733,7 @@ for(const name of ['mass','gravity','bounce','force','friction','damping','speed
  updatePanel();
 });
 for(const name of ['guide','line'])document.querySelector('#'+name).addEventListener('change',e=>settings[name]=e.target.value);
-for(const name of ['catalog','cube','route','cargo','puzzle','alpha','mechanisms','manual'])document.querySelector('#tab-'+name).addEventListener('click',()=>switchPanelTab(name));
+for(const name of ['catalog','cube','route','cargo','puzzle','alpha','mechanisms','mission','manual'])document.querySelector('#tab-'+name).addEventListener('click',()=>switchPanelTab(name));
 document.querySelector('#arm-help').addEventListener('click',()=>switchPanelTab('manual'));
 document.querySelector('#manual-arm-controls').addEventListener('click',showArmControls);
 document.querySelector('#create').addEventListener('click',()=>startCreationTool(creationShape()));
@@ -9140,7 +9172,7 @@ function drawAssembler(station){
 
 function drawConveyors(){
  if(typeof conveyorSurfacePoses!=='function')return;
- for(const conveyor of conveyors){let travelled=0;
+ for(const conveyor of conveyors){drawSelectedConveyorArrows(conveyor);let travelled=0;
   for(const pose of conveyorSurfacePoses(conveyor)){
    drawAsset({buffer:cubeGeometry,count:36},pose.p,pose.q,pose.size,[.115,.14,.135,1]);
    if(pose.surface.junction)continue;
@@ -9595,7 +9627,7 @@ function drawQubits(quietState=null){
   flushBlockInstances(false);
   if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
  flushBlockInstances(false);
- if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);drawServoGuides();drawGuides();drawTaskGuides();
+ if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();missionDrawGuide();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);drawServoGuides();drawGuides();drawTaskGuides();
 }
 addQubit([position[0]-Math.sin(yaw)*1.25,HALF+.003,position[2]-Math.cos(yaw)*1.25]);
 
@@ -10244,7 +10276,7 @@ function roomResizePlan(next){
   return {error:'Una marca de la escena quedaría fuera. Reubícala antes de reducir la sala.'};
  return {mounts};
 }
-function configureRoom(next){
+function configureRoom(next){if(automationMission){missionMessage('Esta misión conserva las dimensiones y límites de su sala.');return false;}
  if(traceCall)traceCall('configureRoom');
  if(story.scene!=='lab'||puzzle.active||openingProtected())return 'Las dimensiones se ajustan en el banco o el editor.';
  if(!QBitsLabRoom.valid(next))return 'Revisa las medidas y los límites indicados.';
@@ -10295,6 +10327,7 @@ function updateCargoPanel(){
  document.querySelector('#cargoColor').value=selectedCargo?.color||settings.cargoColor;
 }
 for(const name of ['cargoSide','cargoRequired','haulSpeed','haulForce'])document.querySelector('#'+name).addEventListener('input',e=>{
+ if(automationMission){missionMessage('Los parámetros físicos de la misión permanecen fijos.');updateCargoPanel();return;}
  if(certifiedAutomation()){updateCargoPanel();return;}
  if(name==='cargoRequired'&&puzzle.active)return;
  const value=Number(e.target.value);settings[name]=value;
@@ -10324,6 +10357,7 @@ function openCommandMenu(point,title,items,restartGroup=null){
   const index=items.findIndex(item=>item.label==='Cerrar');
   items.splice(index<0?items.length:index,0,{label:'Reiniciar conjunto',run:()=>{restartMechanism(restartGroup);captureMouse();}});
  }
+ if(automationMission&&(automationMission.phase==='running'||automationMission.demo)&&!missionInternal){title='Entrega autónoma en marcha';items=[{label:'Inspeccionar en la tableta',run:()=>{openPanel();switchPanelTab('mechanisms');}},{label:'Llamar al Primordial · ayuda',run:()=>missionHelp()},{label:'Detener y editar el intento',run:missionStopAttempt},{label:'Cerrar',run:()=>captureMouse()}];}
  closeDetachMenu(false);closeCommandMenu(false);pause();panel.hidden=true;
  commandState={point:point.clone(),title,items};document.querySelector('#command-title').textContent=title;
  const list=document.querySelector('#command-actions');list.replaceChildren();
@@ -10518,6 +10552,7 @@ function handleSecondary(event){
  const familyHit=aimFamily(dir);if(familyHit){clearSelection();openFamilyMenu(familyHit.family);return;}
  if(powerSecondary(dir))return;
  const cargoHit=aimCargo(4,dir),hit=aimQubit(4,dir),shelfHit=aimShelf(dir,4);
+ if(missionGuideMember(hit?.g)){clearSelection();missionHelp();return;}
  if(shelfHit&&shelfHit.distance<Math.min(cargoHit?.distance??Infinity,hit?.distance??Infinity)){openShelfMenu(shelfHit.shelf,shelfHit.cellIndex);return;}
  if(!cargoHit&&!hit&&!shelfHit){
   const distant=aimQubit(Math.hypot(room.width,room.length,room.height),dir),flight=distant&&flightForGroup(distant.g);
@@ -10576,6 +10611,7 @@ function handleSecondary(event){
   if(conveyor){
    openCommandMenu(partPose(hit.g,hit.part).p,'Cinta Q-bits · '+conveyorStatus(conveyor),[
     {label:'Configurar cinta y extender…',run:()=>{closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');}},
+    {label:'Seleccionar línea completa · ver flechas',run:()=>{selectConveyorLine(conveyor);captureMouse();}},
     {label:'Iniciar marcha de la línea',disabled:conveyorLine(conveyor).every(c=>c.running),run:()=>{if(startConveyorLine(conveyor))announce('Línea en marcha');else announce(conveyorStatus(conveyor));captureMouse();}},
     {label:'Detener tramo',disabled:!conveyor.running,run:()=>{stopConveyor(conveyor);announce(conveyorStatus(conveyor));captureMouse();}},
     {label:'Invertir sentido del tramo',run:()=>{configureConveyor(conveyor,{direction:-conveyor.direction});announce(conveyorStatus(conveyor));captureMouse();}},
@@ -10683,7 +10719,7 @@ function robotPanelSnapshot(){
  }
  return snapshot;
 }
-function robotPanelAction(action,payload={}){
+function robotPanelAction(action,payload={}){if(missionBlocked('cambiar el mecanismo'))return false;
  const {selection,hit,arm}=robotPanelSubject(),finish=(ok,message)=>({ok:!!ok,message});
  if(story.scene!=='lab'||puzzle.active)return finish(false,'Disponible en el banco de pruebas.');
  if(action==='blueprint'){
@@ -10925,7 +10961,7 @@ function conveyorBlueprintPlacement(record,c,portName=null,newPort='entry'){
  const origin=sub(exit.p,q.vmult(local));if(origin.y<-.001)return null;
  return {point:origin,height:Math.max(0,origin.y-.002),angle,quarterTurns:((Math.round(angle/(Math.PI/2))%4)+4)%4};
 }
-function conveyorPanelAction(action,payload={}){
+function conveyorPanelAction(action,payload={}){if(missionBlocked('cambiar el mecanismo'))return false;
  const c=conveyorPanelSubject(),finish=(ok,message)=>({ok:!!ok,message});if(story.scene!=='lab'||puzzle.active)return finish(false,'Disponible en el banco de pruebas.');
  if(action==='blueprint'){
   if(!['straight','left','right'].includes(payload.kind)||!Number.isInteger(payload.quarterTurns)||payload.quarterTurns<0||payload.quarterTurns>3||!Number.isFinite(payload.height)||payload.height<0||payload.height>6)return finish(false,'Revisa el tipo, la orientación y la altura.');
@@ -11083,10 +11119,11 @@ function updateInspection(){
 const tabletSections={
  bodies:{label:'Cuerpos',tabs:['catalog','cube','route','cargo']},
  machines:{label:'Mecanismos',tabs:['mechanisms']},
- files:{label:'Archivo',tabs:['alpha','puzzle']},
+ files:{label:'Archivo',tabs:['mission','alpha','puzzle']},
  help:{label:'Ayuda',tabs:['manual']}
 };
 const tabletPages={
+ mission:['Misiones y tienda','El Primordial te acompaña. Examina un mecanismo, prepara su plano y utiliza tus piezas para construirlo.'],
  catalog:['Catálogo','Elige un objeto para ver su plano en la sala. Confirma con clic. Shift alinea la posición a la cuadrícula.'],
  cube:['Piezas','Selecciona una pieza en la sala para ver su masa y ajustar el agarre o la física.'],
  route:['Recorrido','Selecciona las piezas que van a moverse. Usa el menú del suelo para indicar el destino.'],
@@ -11376,6 +11413,7 @@ function switchPanelTab(name){
   tabletEl('page-'+tab).hidden=tab!==name;button.setAttribute('aria-selected',String(tab===name));
  }
  drawMachineLinks();
+ if(name==='mission')missionRender(true);
  if(name==='catalog'){refreshQuickEntries();drawTabletCatalog();}
  if(name==='cargo'&&story.scene==='lab'&&!puzzle.active)updateRoomPopulation();
 }
@@ -11751,7 +11789,7 @@ function drawTrajectories(){
 // The first puzzle lives in the laboratory. Its previous contents are restored
 // when leaving the challenge; rewards and deliveries use a single transaction.
 const puzzleConfig={frameSeconds:12,energySeconds:8};
-function puzzleBlockedEdit(kind='edit'){if(openingProtected()){announce('Piezas conservadas · las herramientas de creación están en el banco.');return true;}if(certifiedAutomation()){announce('Ensayo certificado: usa las piezas del banco. Reinicia el nivel para restaurarlas.');return true;}if(kind==='mechanism'&&mechanismsAvailable())return false;if(story.ready&&story.scene==='campaign'&&panel.hidden){announce('La materia genera nuevos Q-bits. P abre el banco de herramientas de prueba.');return true;}if(!puzzle.active||kind==='qubit'&&alphaSettings.allowPuzzleSpawn)return false;announce('Puzle activo · los recursos se obtienen en los portales. P → Puzle para volver al banco.');return true;}
+function puzzleBlockedEdit(kind='edit'){if(automationMission&&!missionInternal){missionMessage('Usa Misiones y tienda: cada montaje utiliza piezas reales del suministro.');return true;}if(openingProtected()){announce('Piezas conservadas · las herramientas de creación están en el banco.');return true;}if(certifiedAutomation()){announce('Ensayo certificado: usa las piezas del banco. Reinicia el nivel para restaurarlas.');return true;}if(kind==='mechanism'&&mechanismsAvailable())return false;if(story.ready&&story.scene==='campaign'&&panel.hidden){announce('La materia genera nuevos Q-bits. P abre el banco de herramientas de prueba.');return true;}if(!puzzle.active||kind==='qubit'&&alphaSettings.allowPuzzleSpawn)return false;announce('Puzle activo · los recursos se obtienen en los portales. P → Puzle para volver al banco.');return true;}
 function saveLab(options={}){syncVirtualConveyors(0);if(!options.passive)cancelPowerCable();return {...(story.scene==='lab'&&!puzzle.active?{room:{...room}}:{}),workshop:workshopPlacement&&{...workshopPlacement},families:serializeFamilies(),disassembly:serializeDisassembly(),powerNetwork:serializePowerNetwork(),trajectories:trajectorySystem?.snapshot()||{version:1,serial:0,routes:[]},mechanismDefaults:typeof mechanismDefaults==='undefined'?null:{...mechanismDefaults},rotors:serializeRotorState(),rotorSets:serializeRotorSets(),robotArms:serializeRobotArms(),conveyors:typeof serializeConveyors==='function'?serializeConveyors():[],contacts:serializeContactState(),shelves:serializeShelves(),...(hubTrays.length?{deliveryHub:serializeDeliveryHub()}:{}),...(ceilingFeeders.length||feederDrops.size?{ceilingSupply:serializeCeilingFeeders()}:{}),alphaScene:alphaSceneSnapshot(),settings:{...settings},moodSettings:{...moodSettings},position:[...position],yaw,pitch,groups:groups.map(g=>({parts:worldParts(g),q:g.body.quaternion.clone(),v:g.body.velocity.clone(),w:g.body.angularVelocity.clone()})),cargos:cargos.map(c=>({id:c.id,p:c.body.position.clone(),side:c.side,required:c.required,color:c.color,...(c.hubManual?{hubManual:true}:{}),...(c.assemblyPasses?{assemblyPasses:c.assemblyPasses.map(r=>({...r}))}:{}),...(c.robotPhysical?{robotPhysical:true,q:c.body.quaternion.clone(),v:c.body.velocity.clone(),w:c.body.angularVelocity.clone()}:{} )})),runtime:captureLabRuntime()};}
 // JSON removes Cannon prototypes. Rebuild only the explicitly stored pose and
 // velocity fields, before enterLab clears the current scene. Inventory IDs are
@@ -11945,6 +11983,7 @@ function puzzleWall(p,half,portal=null){
  const wall={p,half,body,portal,min:sub(p,half),max:add(p,half)};puzzle.walls.push(wall);return wall;
 }
 function startPuzzle(){
+ if(automationMission){missionMessage('Guarda y sal de la misión antes de abrir Puzle 01. Tu instalación permanece en su propia partida.');return false;}
  if(openingProtected()&&!saveCurrentGame().ok)return;
  if(story.ready&&story.scene!=='lab')enterLab(false);
  if(!puzzle.active)puzzle.savedLab=saveLab();removeWorkshop();contactStates.clear();rotorContactStates.clear();clearPuzzleScene();puzzle.active=true;setRoom();puzzle.stage=0;puzzle.complete=false;puzzle.delivery=null;puzzle.earned=0;puzzle.run++;
@@ -12760,6 +12799,7 @@ function saveMechanism(subject,name=null){
  savedMechanisms.push(record);const durable=persistMechanisms();updateAlphaPanel();announce(record.name+' guardado · '+mechanismPartCount(record)+' piezas'+(durable?'':' · solo en esta sesión'));return record;
 }
 function spawnSavedMechanism(record,point,rotation=Q()){
+ if(automationMission&&!missionInternal){missionMessage('Usa la tienda: el blueprint necesita piezas del suministro.');return null;}
  automationIntervention();
  if(puzzleBlockedEdit('mechanism')||typeof mechanismsAvailable==='function'&&!mechanismsAvailable())return null;
  if(!savedMechanismValid(record)||!point||![point.x,point.y,point.z].every(Number.isFinite)){announce('El mecanismo guardado no es válido.');return null;}
@@ -13043,6 +13083,7 @@ function updateAlphaPanel(){
 function exportShapes(){const blob=new Blob([JSON.stringify({version:1,shapes:savedShapes},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Q-bits_formas.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function importShapesData(data){const input=data?.version===1?data.shapes:null;if(!Array.isArray(input)||input.length>64||!input.every(savedShapeValid))throw new Error('Archivo de formas inválido');savedShapes.splice(0,savedShapes.length,...input.map(s=>JSON.parse(JSON.stringify(s))));persistShapes();updateAlphaPanel();return input.length;}
 function showHubComplete(){
+ if(automationMission){openPanel();switchPanelTab('mission');missionRender(true);return;}
  pause();const panel=document.querySelector('#completion-panel');panel.dataset.kind='hub';
  document.querySelector('#completion-title').textContent='Pedido del HUB completado';
  document.querySelector('#completion-detail').textContent=hubTrays.map(t=>'Bandeja '+t.id+' · '+t.done+'/'+hub.total(t.rows)+' tandas').join('  /  ');
@@ -13402,6 +13443,7 @@ document.addEventListener('webkitfullscreenchange',syncFullscreenButton);
 const chapters=[['00','El primer encuentro','Prólogo · tomar, mover y enfriar'],['01','Primer contacto','Llevar un Q-bit a un destino'],['02','Cada uno por su camino','Dos destinos independientes'],['03','Dos lados','Dos botones simultáneos'],['04','Juntos pesamos más','Dos Q-bits en un botón'],['05','La primera unión','Dos piezas · circuito de líquido'],['06','Cambiar de forma','Tres puertas · L, cuadrado y T'],['07','Seis piezas','Rectángulo y escalera'],['08','Salimos juntos','Seis compañeros · fin del primer bloque'],['09','La fuente','Conocer al equipo · transformar materia'],['10','El camino de vuelta','Dos estaciones · transporte y descanso'],['11','Dos rutas','Elegir materia y organizar al equipo'],['12','La instalación','Tres estaciones · el equipo completo']];
 const ui={main:document.querySelector('#main-screen'),pause:document.querySelector('#pause-screen'),levels:document.querySelector('#levels-screen'),complete:document.querySelector('#chapter-complete'),dialogue:document.querySelector('#story-dialogue'),text:document.querySelector('#story-text'),speaker:document.querySelector('#story-speaker'),choices:document.querySelector('#story-choices'),objective:document.querySelector('#story-objective'),veil:document.querySelector('#scene-veil'),top:document.querySelector('#eye-top'),bottom:document.querySelector('#eye-bottom'),cooling:document.querySelector('#cooling-track'),marker:document.querySelector('#world-label')};
 function gameMode(mode){
+ if(automationMission)document.getElementById('mission-hud').hidden=mode!=='playing';
  if(mode!==story.mode){
   if(mode==='playing')frozenSaveMode=null;
   else cancelSaveTimer();
@@ -13523,6 +13565,7 @@ function drawStoryGlass(){
 }
 const storyTargetMesh=buildLathe([[.88,.006],[1,.006]],72);
 function clearNarrativeScene(){
+ if(automationMission&&!missionRestoring)missionDeactivate();
  quietCanvas=null;
  dodecaFX.clear();clearTimeout(dodecaRewardTimer);document.getElementById('dodeca-reward').hidden=true;
  while(restPages.length)releaseRestPage(restPages.pop());
@@ -13540,6 +13583,7 @@ function clearNarrativeScene(){
  releaseQubit();story.preserveGrip=false;clearCampaign();clearStoryWalls();clearPuzzleScene();puzzle.active=false;puzzle.savedLab=null;setRoom();puzzle.delivery=null;clearSelection();speech.queue.length=0;for(const slot of speech.slots)clearSpeechSlot(slot);hideStoryDialogue();storyObjective('');ui.marker.hidden=true;story.guideId=null;story.phaseTime=0;story.dropAligned=false;story.lost=0;story.arrival=0;story.routeIssued=false;story.phase='idle';ui.top.style.height='0';ui.bottom.style.height='0';canvas.style.filter='none';document.querySelector('#notice').textContent='';document.querySelector('#wake-screen').hidden=true;
 }
 function rememberLab(){
+ if(automationMission)return;
  if(story.scene!=='lab'||saveSession.restoring||saveSession.labLoaded&&!saveSession.labActive)return true;
  if(!saveSession.preparing&&story.started&&story.ready)return saveCurrentGame({beforeSwitch:true}).ok;
  story.lab=puzzle.active?puzzle.savedLab:saveLab();story.labAlpha={...alphaSettings};return true;
@@ -13823,6 +13867,7 @@ function persistCampaignCheckpoint(level=story.scene==='campaign'?story.level:0,
  return result;
 }
 function saveCurrentGame(options={}){
+ if(automationMission)return missionSave();
  if(playBenchmark?.active)return {ok:false,deferred:true};
  if(traceCall)traceCall('saveCurrentGame');
  if(sceneAuthoringActive){const error='El Editor guarda escenas con Capturar y guardar, no en la ranura del banco.';if(options.manual)savedGameStatus(error);return {ok:false,deferred:true,error};}
@@ -13864,7 +13909,7 @@ function autosaveGame(){
  // A held movement key can stay down longer than one checkpoint interval.
  else if(result.ok&&gameInputActive()&&(touchNavigation?.x||touchNavigation?.y||['KeyW','KeyA','KeyS','KeyD'].some(key=>keys.has(key))))noteSaveActivity();
 }
-function liveSavedGame(mode){return !saveConflicts[mode]&&!sceneAuthoringActive&&story.started&&!saveSession.preparing&&savedGameMode()===mode&&(mode==='lab'?saveSession.labActive:saveSession.campaignActive);}
+function liveSavedGame(mode){return !automationMission&&!saveConflicts[mode]&&!sceneAuthoringActive&&story.started&&!saveSession.preparing&&savedGameMode()===mode&&(mode==='lab'?saveSession.labActive:saveSession.campaignActive);}
 function refreshSavedGames(){
  for(const mode of ['campaign','lab']){
   const record=saveStore.read(mode),live=liveSavedGame(mode),summary=document.querySelector('#saves-'+mode+'-summary'),date=document.querySelector('#saves-'+mode+'-date');
@@ -14008,6 +14053,7 @@ function showMain(){
 function openPauseMenu(){if(playBenchmark?.active){resetGameInputs();playBenchmark.interrupt();return;}cancelFamilyGrouping();cancelFamilyPlacement();familyUi?.clear();if(!story.ready||story.mode!=='playing'||story.transition)return;closeWorkshopPanel(false);cancelUnitCreation();cancelShelfPlacement();document.querySelector('#wake-screen').hidden=true;gameMode('pause');pause(false);panel.hidden=true;saveCurrentGame({manual:true});document.querySelector('#pause-opening-help').hidden=!story.firstCycle;document.querySelector('#pause-opening-recover').hidden=!story.firstCycle||!openingPartGroup();document.querySelector('#pause-chapter').textContent=story.firstCycle?'Ciclo 1 · Un lugar para dos':story.passage?'Camino del ciclo 1 al 2':story.scene==='intro'?'Prólogo · El primer encuentro':story.scene==='campaign'?'Nivel '+story.level+' · '+chapters[story.level][1]:'Banco de pruebas';document.querySelector('#pause-resume').focus({preventScroll:true});}
 function resumeGame(){if(story.phase==='complete'){gameMode('complete');return;}gameMode('playing');if(story.scene==='intro'&&['asleep','invocation'].includes(story.phase)){ui.veil.style.opacity='1';ui.top.style.height='52%';ui.bottom.style.height='52%';ui.dialogue.hidden=!story.dialogue;if(story.phase==='asleep')showWakeButton();else{document.querySelector('#wake-screen').hidden=true;canvas.focus({preventScroll:true});}return;}if(story.phase==='choice'||story.phase==='repeat')return;captureMouse();}
 function restartCurrent(){
+ if(automationMission){missionRestoreCheckpoint(automationMission.seenSolo?'Inicio independiente':'Inicio');return;}
  if(story.firstCycle){openingResetPrompt(()=>{const guide=worldParts(storyGuide());sceneFade(()=>beginOpeningSupply(null,guide));captureForTransition();});return;}
  if(story.passage){sceneFade(()=>beginFactoryPassage());captureForTransition();return;}
  sceneFade(()=>{if(story.scene==='intro')beginIntro();else if(story.scene==='campaign')beginCampaignLevel(story.level);else if(puzzle.active)startPuzzle();else{clearNarrativeScene();gameScene('intro');enterLab(false);}});captureForTransition();
@@ -14075,6 +14121,7 @@ function updateStoryMarker(){
  if(point){const p=project(point);if(p&&p.x>35&&p.x<canvas.clientWidth-35&&p.y>100&&p.y<canvas.clientHeight-195){ui.marker.style.left=p.x+'px';ui.marker.style.top=(p.y-18)+'px';ui.marker.textContent=label;ui.marker.hidden=false;}}
 }
 function initStory(){
+ missionInitUI();
  story.lab=saveLab();story.labAlpha={...alphaSettings};try{story.progress=normalizedCampaignProgress(JSON.parse(readQbitsStorage('qbits.campaign.v1')||'{}'));}catch{story.progress={};}story.ready=true;initializeSavedGames();
  const click=(id,fn)=>document.querySelector('#'+id).addEventListener('click',fn);
  click('main-play',()=>showSavedGames('campaign'));click('wake-button',wakeUp);click('skip-encounter',finishEncounter);click('main-continue',()=>story.started?resumeGame():showSavedGames());click('main-levels',showLevelSelector);click('main-lab',()=>showSavedGames('lab'));click('main-benchmark',()=>playBenchmark.open());click('main-saves',()=>showSavedGames());click('pause-button',openPauseMenu);click('pause-resume',resumeGame);click('pause-restart',restartCurrent);click('pause-levels',showLevelSelector);click('pause-main',showMain);click('pause-lab',()=>showSavedGames('lab'));click('pause-save',()=>saveCurrentGame({manual:true}));click('levels-back',backFromLevels);click('complete-repeat',()=>{sceneFade(()=>beginCampaignLevel(story.level||1));captureForTransition();});click('complete-next',()=>{sceneFade(()=>beginCampaignLevel(Math.min(LEVELS.length-1,story.level+1)));captureForTransition();});click('complete-levels',showLevelSelector);click('complete-main',showMain);click('complete-lab',()=>showSavedGames('lab'));
@@ -14372,7 +14419,7 @@ function sendMaterial(cargo,chosen=null){
  if(count<cargo.required){announce('Se necesitan '+cargo.required+' Q-bits disponibles en el suelo. Libera al equipo de sus otras tareas.');return false;}
  const success=beginHaul(cargo,team,cargo.source.intake);if(success){hideStoryDialogue();storyObjective('Equipo en camino · '+cargo.required+' Q-bits\nPuedes acompañarlos o preparar el siguiente mecanismo.');}return success;
 }
-function interactMaterial(){if(openingInteract())return;if(openWorkshopMenu())return;if(quickMechanismPower())return;if(story.scene!=='campaign'||story.encounter)return;if(openReconfigurationMenu()||openProductionMenu())return;const hit=aimCargo(4);if(hit?.cargo.source){if(hit.cargo.job)announce('El equipo ya está trabajando. Clic derecho para cambiar o detener la orden.');else sendMaterial(hit.cargo);}}
+function interactMaterial(){if(automationMission){const h=aimQubit(2.8);if(h?.part?.id===automationMission.guideId){missionHelp();return;}}if(openingInteract())return;if(openWorkshopMenu())return;if(story.scene==='campaign'&&!story.encounter&&(openReconfigurationMenu()||openProductionMenu()))return;if(quickMechanismPower())return;if(story.scene!=='campaign'||story.encounter)return;const hit=aimCargo(4);if(hit?.cargo.source){if(hit.cargo.job)announce('El equipo ya está trabajando. Clic derecho para cambiar o detener la orden.');else sendMaterial(hit.cargo);}}
 function onCampaignPad(g){
  const buttons=activePressureButtons();
  // Most lab scenes have no pressure pads; they need no group geometry here.
@@ -14499,6 +14546,8 @@ let workshopProfile;try{workshopProfile=QBitsWorkshop.normalizeProfile(JSON.pars
 // Delivery fixtures use a room-wall frame. The physics platform retracts behind
 // the existing wall. A verified shipment leaves the simulation in one transaction.
 const hubVec=p=>V(p.x,p.y,p.z);
+const hubIntakeMaterial=new CANNON.Material('mission-hub-intake');
+world.addContactMaterial(new CANNON.ContactMaterial(hubIntakeMaterial,world.defaultMaterial,{friction:0,restitution:0}));
 function hubPose(t){const n=hub.walls[t.wall],q=Q();q.setFromAxisAngle(V(0,1,0),Math.atan2(n[0],n[1]));return q;}
 function hubPhase(t,phase){t.phase=phase;t.time=0;redraw=true;}
 function hubTravel(t){
@@ -14509,6 +14558,10 @@ function mountHub(t){
  const s=hub.size;t.point=hubVec(hub.origin(t,room));t.q=hubPose(t);
  t.body=new CANNON.Body({mass:0,material:world.defaultMaterial});
  t.body.addShape(new CANNON.Box(V((s.width-s.rail-.025)/2,s.lip/2,s.depth/2)));
+ if(t.intake===true){
+  const shape=hub.intakeShape(),box=new CANNON.Box(V(...shape.half));box.material=hubIntakeMaterial;
+  t.body.addShape(box,V(...shape.p),shelfQuaternion(shape.q));
+ }
  t.body.quaternion.copy(t.q);t.body.deliveryTray=t;world.addBody(t.body);
  const w=t.support={p:V(),q:t.q,half:t.body.shapes[0].halfExtents,body:t.body,min:V(),max:V(),furniture:'delivery-hub'};
  storyWorld.walls.push(w);updateHubPlatform(t);
@@ -14523,8 +14576,9 @@ function updateHubPlatform(t){
 // Land on the top at the end of that step so Cannon resolves the actual contact.
 function limitHubLanding(body,dt){
  const fall=-(body.velocity.y+world.gravity.y*dt)*dt,p=body.position;
- for(const {support} of hubTrays){
-  const {min,max}=support;
+ for(const tray of hubTrays){
+  const s=hub.size,extension=hubTravel(tray),deck=tray.intake?hub.box(tray,room,-s.width/2+s.rail,s.width/2-.025,-s.lip,0,s.depth*(extension-1),s.depth*extension):tray.support;
+  const {min,max}=deck;
   if(p.y<max.y||p.x<min.x||p.x>max.x||p.z<min.z||p.z>max.z)continue;
   if(body.aabbNeedsUpdate)body.computeAABB();
   const a=body.aabb,gap=a.lowerBound.y-max.y;
@@ -14547,7 +14601,7 @@ function newHubTray(f){
 }
 function serializeDeliveryHub(){
  return {version:1,orderId:hubOrderId||(hubOrderId=newHubOrderId()),mode:hubMode,trays:hubTrays.map(t=>({wall:t.wall,u:t.u,v:t.v,id:t.id,rows:t.rows.map(r=>({...r})),done:t.done,
-  open:!['closed','closing'].includes(t.phase)}))};
+  open:!['closed','closing'].includes(t.phase),...(t.intake===true?{intake:true}:{})}))};
 }
 function restoreDeliveryHub(data){
  clearDeliveryHub();if(!data||!hub.validSnapshot(data,room))return;
@@ -14600,7 +14654,7 @@ function aimHub(dir=direction()){
  return best;
 }
 const hubWhite=[.94,.945,.94,1],hubFace=[.905,.912,.905,1],hubSilver=[.73,.75,.73,1],hubOff=[.68,.70,.68,1],hubGreen=[.10,.76,.28,1],hubRed=[.89,.12,.12,1];
-function drawHubModule(point,q,width,depth,height,extension,phase,time,ghost=null){
+function drawHubModule(point,q,width,depth,height,extension,phase,time,ghost=null,intake=false){
  function box(x,y,z,w,h,d,color){drawBox(add(point,q.vmult(V(x,y,z))),q,V(w,h,d),ghost||color,5);}
  const rail=Math.min(.13,width*.10),lip=Math.min(.032,height*.08),light=Math.min(.027,width*.028),led=hub.lamps(phase,time);
  // The controls stay on the fixed left jamb. Only the blank white drawer moves.
@@ -14610,10 +14664,14 @@ function drawHubModule(point,q,width,depth,height,extension,phase,time,ghost=nul
  const length=Math.max(.016,depth*extension);
  box((rail-.025)/2,-lip/2,length/2+.008,width-rail-.025,lip,length,hubWhite);
  box((rail-.025)/2,-lip/2,length+.008,width-rail-.025,lip+.005,.014,hubFace);
+ if(intake&&extension>.001){
+  const shape=hub.intakeShape(),base=V((rail-.025)/2,-lip/2,depth*(extension-.5));
+  drawBox(add(point,q.vmult(add(base,V(...shape.p)))),q.mult(shelfQuaternion(shape.q)),mul(V(...shape.half),2),ghost||hubSilver,5);
+ }
 }
 function drawDeliveryHub(){
  for(const t of hubTrays){
-  drawHubModule(t.point,t.q,hub.size.width,hub.size.depth,hub.size.height,hubTravel(t),t.phase,t.time);
+  drawHubModule(t.point,t.q,hub.size.width,hub.size.depth,hub.size.height,hubTravel(t),t.phase,t.time,null,t.intake===true);
   if(t.phase==='sending'&&t.drawLoad){
    const n=hub.walls[t.wall],d=(1-hubTravel(t))*hub.size.depth,delta=V(-n[0]*d,0,-n[1]*d);
    const dissolve=clamp(t.time/.52,0,1),scale=1-.9*dissolve,alpha=(1-dissolve)**2;
@@ -14631,10 +14689,10 @@ function drawDeliveryHub(){
 function drawHubPreview(preview){
  const f=preview.fixture;if(!f)return;
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
- drawHubModule(hubVec(hub.origin(f,room)),hubPose(f),hub.size.width,hub.size.depth,hub.size.height,1,'open',0,preview.valid?[.9,.95,.91,.52]:[.89,.12,.12,.43]);
+ drawHubModule(hubVec(hub.origin(f,room)),hubPose(f),hub.size.width,hub.size.depth,hub.size.height,1,'open',0,preview.valid?[.9,.95,.91,.52]:[.89,.12,.12,.43],f.intake===true);
  gl.depthMask(true);gl.disable(gl.BLEND);
 }
-function markHubManual(members,handled=false){if(hubMode==='running'||handled&&hubTrays.length)for(const g of members)for(const p of g.parts)p.mood.hubManual=true;}
+function markHubManual(members,handled=false){missionMarkManual(members);if(hubMode==='running'||handled&&hubTrays.length)for(const g of members)for(const p of g.parts)p.mood.hubManual=true;}
 function hubRowName(row){return row.name||hub.shapes[row.kind];}
 function hubStatus(t){
  const row=hub.current(t.rows,t.done);
@@ -14780,6 +14838,7 @@ function hubLoad(t){
  return {items,key:tokens.sort().join(',')+'|'+issue,issue};
 }
 function hubInspect(t,load=hubLoad(t)){
+ const missionIssue=missionHubIssue(t,load);if(missionIssue)return missionIssue;
  const row=hub.current(t.rows,t.done);
  if(load.issue)return load.issue;
  if(powerCables.length||robotGrips.size){
@@ -14796,9 +14855,12 @@ function checkHubTray(t,load){
 }
 function rejectHubTray(t,reason,key){
  t.failedLoad=key;t.message=reason;t.receipt=null;hubPhase(t,'error');
+ if(automationMission)missionDemoRejected(t,reason);
 }
 function toggleHubTray(t){
+ if(missionBlocked('mover la bandeja'))return;
  if(!hubTrays.includes(t))return;
+ if(automationMission)automationMission.openedByButton=t.id;
  if(t.phase==='closed'){hubPhase(t,'opening');return;}
  if(t.phase!=='open')return;
  const load=hubLoad(t);
@@ -14836,12 +14898,13 @@ function dispatchHubLoad(t,load){
  }
  const matter=members.reduce((sum,g)=>sum+g.parts.reduce((n,p)=>n+p.weight+QBitsWorkshop.partState(p).ballast,0),0)+cargo.reduce((sum,c)=>sum+dodecaCargoMatter(c),0);
  const origin=hub.at(t,room,0,.16,.7),finishing=hubTrays.every(f=>f.done+(f===t?1:0)===hub.total(f.rows));
- const reward=awardDodecaDelivery('hub:'+hubOrderId+':tray:'+t.id,t.done+1,matter,origin,finishing?'hub:'+hubOrderId:null);
+ const reward=automationMission?missionReward(t,load,matter,origin):awardDodecaDelivery('hub:'+hubOrderId+':tray:'+t.id,t.done+1,matter,origin,finishing?'hub:'+hubOrderId:null);
  if(!reward.ok){rejectHubTray(t,reward.error,load.key);return false;}
  if(members.length)retireAssemblyGroups(members);
  for(const c of cargo)deleteCargo(c,true);
  t.done++;t.drawLoad=draw;t.receipt=null;t.message='Tanda enviada';t.observed=null;t.failedLoad=null;hubPhase(t,'sending');
  if(hubTrays.every(f=>f.done===hub.total(f.rows))){hubMode='complete';hubVictoryPending=true;}
+ if(automationMission)missionDelivered(t,load);
  noteSaveActivity();announce(hubMode==='complete'?'Puzle completado · todos los pedidos del HUB enviados.':'Bandeja '+t.id+' · tanda enviada');
 }
 function tickDeliveryHub(dt){
@@ -14887,6 +14950,7 @@ function tickDeliveryHub(dt){
  }
 }
 function openHubMenu(hit){
+ if(automationMission){openPanel();switchPanelTab('mission');missionMessage(hubStatus(hit.tray||hit));return;}
  const t=hit.tray;clearSelection();openCommandMenu(hit.point,'HUB · Bandeja '+t.id,[]);hubMenuTray=t;
  const field=id=>document.getElementById('hub-'+id),form=field('form'),editing=hubMode==='setup';
  field('scope').value='one';field('scope').disabled=!editing;
@@ -15088,6 +15152,7 @@ function aimCeilingFeeder(dir=direction()){
 }
 function feederStatus(f){return f.enabled?(f.blocked||'En marcha'):'Detenida';}
 function openFeederMenu(hit){
+ if(automationMission){openPanel();switchPanelTab('mission');missionMessage('La toma tiene una reserva finita. Pide el suministro o inicia el pedido desde Misiones.');return;}
  const f=hit.feeder;clearSelection();
  openCommandMenu(hit.point,'Toma de Q-bits',[]);
  inspectedFeeder=f;const field=id=>document.getElementById('feeder-'+id);
@@ -15120,6 +15185,7 @@ document.getElementById('feeder-close').addEventListener('click',()=>closeComman
 document.getElementById('feeder-remove').addEventListener('click',()=>{if(inspectedFeeder){removeCeilingFeeder(inspectedFeeder);captureMouse();announce('Toma retirada');}});
 
 function emitFeederPart(f){
+ if(automationMission&&(f.id!==automationMission.sourceId||automationMission.phase!=='running'&&!automationMission.demo))return false;
  if(traceCall)traceCall('emitFeederPart');
  const model=QBitsCeilingFeeder,n=model.walls[f.mount],profile=unitProfile(f.shape);
  let p,lower,upper;
@@ -15138,7 +15204,9 @@ function emitFeederPart(f){
   upper=V(f.x+width,p.y+Math.max(...profile.vertices.map(v=>v.y))+.002,f.z+width);
  }
  if(feederVolumeOccupied(lower,upper,f.body))return false;
- const g=addQubit([p.x,p.y,p.z],1,f.shape);
+ const material=automationMission?missionProductForSource(f):null;
+ if(automationMission&&!material)return false;
+ const g=material?makeGroup([{...material,p,q:Q()}]):addQubit([p.x,p.y,p.z],1,f.shape);
  if(n)g.body.velocity.set(n.x*model.wallSpeed,model.wallVerticalSpeed,n.z*model.wallSpeed);
  feederDrops.set(g,{source:f.id,idle:f.idle,elapsed:0,grounded:false});
  redraw=true;return true;
@@ -15151,6 +15219,7 @@ function updateFeederDrops(dt){
  const selectedSet=multiSelection.length>1?new Set(multiSelection):null;
  let retired=0;
  for(const [g,p] of feederDrops){
+  if(g.parts.some(part=>part.mood.automation))continue;
   // A joined or adapted part becomes part of the player's inventory.
   if(!looseMaterialShape(g)||g.parts[0].mood.matter||(rotors.length&&rotorForGroup(g))){
    feederDrops.delete(g);continue;
@@ -15457,7 +15526,7 @@ function restoreContactState(saved){
 function persistWorkshop(){try{localStorage.setItem('qbits.workshop.v1',JSON.stringify(workshopProfile));return true;}catch{return false;}}
 // The wallet belongs to the player, outside rewindable scene/campaign saves.
 // Author-created scenes and Puzle 01 are finite even though they use the lab renderer.
-function dodecaSandbox(){return story.scene==='lab'&&!puzzle.active&&!sceneAuthoringActive;}
+function dodecaSandbox(){return story.scene==='lab'&&!puzzle.active&&!sceneAuthoringActive&&!automationMission;}
 function effectiveWorkshopProfile(){
  const sandbox=dodecaSandbox();
  if(effectiveWorkshopCache?.raw!==workshopProfile||effectiveWorkshopCache.sandbox!==sandbox)
@@ -15645,14 +15714,17 @@ function batteryWorkshopCheck(id,count){
  return '';
 }
 function createExternalBattery(id,count){
+ if(missionBlocked('fabricar baterías'))return false;
  const error=batteryWorkshopCheck(id,count);if(error){announce(error);return false;}
  const hit=rotorPart(id),parts=hit.g.parts,packId=Math.min(...parts.map(p=>p.id));
  for(const part of parts){const storedJ=part.mood.energy*gameBatteryCapacity(part);part.mood.externalBattery={version:1,ownerId:part.id,packId,enabled:false};delete part.mood.workshop;linkedSensorParts.delete(part);delete part.mood.sensorLink;part.mood.energy=clamp(storedJ/externalBatteryCapacity(part),0,1);Object.assign(part.mood,{state:'neutral',blend:[1,0,0],agitation:0,restLeft:0,reason:'',idle:0});}
  invalidatePowerSupplyCache();
  automationIntervention();clearRotorSelection();multiSelection=[];selected={g:hit.g,part:hit.part};redraw=true;
+ if(automationMission){automationMission.batteries.push(parts.map(p=>p.id));missionObserve();}
  announce('Batería '+['','I','II','III'][count]+' creada · conserva su carga · actívala después de acoplarla');return true;
 }
 function toggleExternalBattery(id,enabled){
+ if(missionBlocked('cambiar las baterías'))return false;
  const pack=externalBatteryPack(id);if(!pack||typeof enabled!=='boolean'||certifiedAutomation())return false;
  // Source changes are deliberate and stop the connected motors first.
  const component=rotorConnectedGroups([pack.g]);for(const r of rotors)if(rotorGroups(r).some(g=>component.includes(g)))configureRotor(r,{enabled:false});
@@ -16064,7 +16136,7 @@ function sensorGroupCommand(target,action){
  for(const belt of belts){
   if(action==='reverse'){
    const direction=belt.direction;
-   if(!apply(()=>configureConveyor(belt,{direction:-direction}),()=>configureConveyor(belt,{direction})))return false;
+   if(!apply(()=>configureConveyor(belt,{direction:-direction},true),()=>configureConveyor(belt,{direction},true)))return false;
   }else if(!belt.running&&!apply(()=>startConveyor(belt),()=>stopConveyor(belt)))return false;
  }
  for(const arm of arms)if(!arm.running&&!arm.jogging&&!apply(()=>startRobotArm(arm),()=>stopRobotArm(arm)))return false;
@@ -16082,7 +16154,7 @@ function sensorCommand(r,action){
  const arm=robotArmForRotor(r),belt=sensorBelt(r);
  if(action==='reverse'){
   if(!r.enabled||arm||r.servo)return false;
-  return belt?configureConveyor(belt,{direction:-belt.direction}):configureRotor(r,{direction:-r.direction},true);
+  return belt?configureConveyor(belt,{direction:-belt.direction},true):configureRotor(r,{direction:-r.direction},true);
  }
  const start=action==='start';
  if(arm)return start?startRobotArm(arm):stopRobotArm(arm);
@@ -16126,7 +16198,7 @@ function defaultCutterConfig(){return {version:2,face:unitProfile('cube').faceNo
 function validCutPasses(passes){return Array.isArray(passes)&&passes.length<=2&&passes.every(p=>p&&['origin','axis','normal'].every(k=>Array.isArray(p[k])&&p[k].length===3&&p[k].every(Number.isFinite))&&Math.abs(Math.hypot(...p.axis)-1)<1e-5&&Math.abs(Math.hypot(...p.normal)-1)<1e-5&&Math.abs(V(...p.axis).dot(V(...p.normal)))<1e-5);}
 function cutterBlueprintTemplate(){return {version:1,type:'cutter',name:'Láser de corte',groups:[{parts:[{key:0,shape:'cube',weight:1,p:[0,HALF,0],q:[0,0,0,1],cutter:defaultCutterConfig()}]}],joints:[]};}
 function canAdaptCutter(hit){
- const p=hit?.part;return story.scene==='lab'&&!puzzle.active&&groups.includes(hit?.g)&&p?.shape==='cube'&&!p.mood.gripper&&!p.mood.production&&!p.mood.externalBattery&&!QBitsWorkshop.hasAdaptation(p)&&!hit.g.robotHeld&&!hit.g.blueprintJob&&!held?.items?.some(i=>i.g===hit.g);
+ const p=hit?.part;return story.scene==='lab'&&!puzzle.active&&!missionGuideMember(hit?.g)&&groups.includes(hit?.g)&&p?.shape==='cube'&&!p.mood.gripper&&!p.mood.production&&!p.mood.externalBattery&&!QBitsWorkshop.hasAdaptation(p)&&!hit.g.robotHeld&&!hit.g.blueprintJob&&!held?.items?.some(i=>i.g===hit.g);
 }
 function adaptCutter(hit){
  if(!canAdaptCutter(hit)){announce('Usa un cubo libre, sin otras adaptaciones.');return false;}
@@ -16146,7 +16218,7 @@ function cutterEmitterBusy(g){
  return !!(g.robotHeld||g.blueprintJob||g.haulJob||g.pendingMoodOrder||g.storySocket||(held?.items||[]).some(i=>i.g===g));
 }
 function cutterMaterial(target){
- return !!target&&target.g.body.world===world&&target.g.parts.length===1&&['cube','pyramid','tetra'].includes(target.part.shape)&&!cutterBusy(target.g)&&!rotorForGroup(target.g)&&!target.part.mood.gripper&&!target.part.mood.externalBattery&&!target.part.mood.production&&!QBitsWorkshop.hasAdaptation(target.part);
+ return !!target&&!missionGuideMember(target.g)&&target.g.body.world===world&&target.g.parts.length===1&&['cube','pyramid','tetra'].includes(target.part.shape)&&!cutterBusy(target.g)&&!rotorForGroup(target.g)&&!target.part.mood.gripper&&!target.part.mood.externalBattery&&!target.part.mood.production&&!QBitsWorkshop.hasAdaptation(target.part);
 }
 function cutterBeam(hit,opposite=null){
  const frame=cutterPose(hit);
@@ -16393,6 +16465,7 @@ function certifiedAutomation(){return story.scene==='campaign'&&!!(story.campaig
 function finiteTorqueContext(){return story.scene==='campaign'||sceneAuthoringActive&&hubMode!=='setup';}
 function campaignTorqueCap(){return (story.campaign?.production?.goal?.maxTorque??story.campaign?.automation?.certified?.maxTorque)??QBitsProgression.capFor(QBitsProgression.effectiveTier(Number(story.progress.torqueTier||1),dodecaTorqueProgress()));}
 function automationIntervention(reason){
+ if(automationMission?.phase==='running'&&!missionInternal){automationMission.invalidated=true;for(const f of ceilingFeeders)f.enabled=false;missionMessage('La instalación cambió durante la prueba. Usa Detener y editar para recuperar el intento y corregirla.');}
  noteSaveActivity();
  productionIntervention(reason);
  const s=story.scene==='campaign'&&story.campaign?.automation;
@@ -17798,8 +17871,378 @@ touchNavigation=window.QBitsTouchNavigation.create(document,canvas,{
 });
 playBenchmark=window.QBitsPlayBenchmark.create(document,createBenchmarkRoom());
 
+// Guided automation missions own a save slot and finite physical inventory.
+// The normal bank/campaign snapshot and the player's durable wallet are separate.
+function missionReadStore(){try{const data=JSON.parse(localStorage.getItem(MISSION_STORAGE)||'{}');return data&&data.version===1&&data.slots&&typeof data.slots==='object'?data:{version:1,slots:{},graduated:false};}catch{return {version:1,slots:{},graduated:false};}}
+function missionMessage(text){const el=document.getElementById('mission-error');if(el)el.textContent=text||'';if(text)announce(text);}
+function missionDefinition(id){return id==='A'?MISSION_A:null;}
+function missionGuideMember(g){return !!automationMission&&!!g?.parts?.some(p=>p.id===automationMission.guideId);}
+function missionSecureGuide(){
+ const g=storyGuide();if(!missionGuideMember(g))return;
+ g.storyFloat=false;g.body.type=CANNON.Body.KINEMATIC;g.body.fixedRotation=true;
+ for(const v of [g.body.velocity,g.body.angularVelocity,g.body.force,g.body.torque])v.set(0,0,0);
+ g.body.updateMassProperties();g.body.aabbNeedsUpdate=true;
+}
+function missionNewPart(shape,role){const id=allocateUnitId(),mood=newMood(id);mood.automation={mission:automationMission.id,role,origin:id};return {id,shape,weight:1,mood};}
+function missionStockItem(part){return {version:1,groups:[{q:[0,0,0,1],parts:[{...part,p:[0,unitGroundHeight(part.shape),0],q:[0,0,0,1]}]}],joints:[]};}
+function missionInventory(){
+ if(!automationMission)return [];
+ const eligible=p=>p.mood?.automation?.mission===automationMission.id&&p.mood.automation.role==='construction'&&!QBitsWorkshop.hasAdaptation(p)&&!p.mood.externalBattery&&!p.mood.gripper&&!p.mood.flight&&!p.mood.cutter;
+ const items=[];
+ for(const g of groups)if(g.parts.length===1&&eligible(g.parts[0])&&!cubeIsHeld(g)&&!g.route&&!g.haulJob&&!g.blueprintJob&&!g.cooler&&!rotorForGroup(g))items.push({...g.parts[0],available:true,source:{kind:'group',g}});
+ for(const f of families)if(held?.family!==f)for(const item of f.items)if(item.groups.length===1&&item.groups[0].parts.length===1&&!(item.joints||[]).length){const p=item.groups[0].parts[0];if(eligible(p))items.push({...p,available:true,source:{kind:'family',f,item}});}
+ return items;
+}
+function missionTakeInventory(plan){
+ const available=new Map(missionInventory().map(p=>[p.id,p]));
+ if(plan.ids.some(id=>!available.has(id)))return null;
+ const parts=plan.ids.map(id=>available.get(id)),changed=new Set();
+ for(const p of parts){if(p.source.kind==='group')removeGroup(p.source.g);else{const {f,item}=p.source;f.items.splice(f.items.indexOf(item),1);changed.add(f);}}
+ for(const f of changed)if(f.items.length)familyRefresh(f);else removeFamily(f);
+ return parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,mood:copyMood(p.mood)}));
+}
+function missionMakeStock(parts,p=V(-2,.3,1.6)){
+ for(let i=0;i<parts.length;i+=50){const chunk=parts.slice(i,i+50);createFamily(chunk.map(missionStockItem),add(p,V((i/50%4)*.24,0,Math.floor(i/200)*.24)),{name:'Suministro · '+chunk.length+' piezas',color:'#89b7ac',trusted:true});}
+}
+function missionRequestMaterial(){
+ const m=automationMission;if(!m)return false;
+ if(!workshopBench){missionMessage('El Primordial te espera: coloca primero la mesa de trabajo.');return false;}
+ if(m.supplyRequested){missionMessage(m.supplyQueue.length?'La toma ya está entregando tu lote.':'El lote inicial ya fue entregado. Las piezas están en los contenedores de suministro.');return false;}
+ m.supplyRequested=true;m.supplyClock=0;missionMessage('La toma está entregando el lote en contenedores. La ficha de cada mecanismo mostrará qué piezas utiliza.');missionSave();return true;
+}
+function missionRecipe(id){
+ if(id==='workshop'||id==='shelf'||id==='power-reservoir')return {materialMode:'equipment',parts:[]};
+ if(id.startsWith('blueprint-'))return {materialMode:'knowledge',parts:[]};
+ if(id==='construction-cube'||id==='sensor')return {version:1,type:'coupler',name:id==='sensor'?'Sensor':'Cubo de construcción',groups:[{parts:[{key:0,shape:'cube',weight:1,p:[0,HALF,0],q:[0,0,0,1]}]}],joints:[]};
+ if(id.startsWith('conveyor-'))return conveyorBlueprintTemplate(id.slice(9));
+ if(id.startsWith('battery-'))return quickSingleRecord('battery',Number(id.slice(-1)));
+ if(id==='assembler')return assemblerBlueprintTemplate();
+ return automationMission?.plans?.find(p=>p.id===id)?.record||null;
+}
+function missionItems(){
+ const base=[{id:'workshop',title:'Mesa de trabajo',category:'equipment',kind:'equipment',description:'Tu estación de fabricación. La misión incluye una; puedes reubicarla.'},
+ {id:'construction-cube',title:'Cubo de construcción',category:'equipment',description:'Retira una pieza real del suministro. Colócala sobre la mesa para fabricar una batería.'},
+ ...['straight','left','right'].map((kind,i)=>({id:'conveyor-'+kind,title:['Cinta recta','Curva izquierda','Curva derecha'][i],category:'transport',description:'Examina las flechas de entrada y salida. Mantén Shift cerca del extremo de otra cinta para alinear la conexión.'})),
+ ...[1,2,3].map(n=>({id:'battery-'+n,title:'Batería '+['','I','II','III'][n],category:'energy',description:'Fabricación en mesa: coloca '+n+' cubo'+(n>1?'s unidos en barra':'')+' sobre la superficie y abre Baterías. Conserva la energía de las piezas.'})),
+ {id:'sensor',title:'Sensor de contacto',category:'production',description:'Adapta un cubo del suministro para iniciar o detener un mecanismo. Configúralo y enlázalo desde Mecanismos.'}];
+ if(automationMission?.id==='C')base.push({id:'assembler',title:'Acoplador',category:'production',description:'Combina productos de dos entradas. El paquete conserva las piezas originales.'},{id:'shelf',title:'Repisa de almacenamiento',category:'equipment',kind:'equipment',description:'Guarda mecanismos completos y libera capacidad activa sin perder sus piezas ni su carga.'},{id:'power-reservoir',title:'Depósito de energía',category:'energy',kind:'equipment',description:'Una reserva de 180000 J. Conecta cables hechos de cubos a los mecanismos que quieras alimentar.'});
+ for(const p of automationMission?.plans||[])base.push({id:p.id,title:p.record.name,category:'plans',description:'Blueprint guardado. Construye otra copia usando piezas existentes; no duplica el montaje guardado.'});
+ return base;
+}
+function missionCanPrepare(id){
+ const m=automationMission;if(!m)return 'Entra en una misión para utilizar su suministro.';
+ if(blueprints.some(bp=>bp.missionBuild))return 'Espera a que termine el montaje que está en curso.';
+ if(m.phase==='running'||m.demo)return 'Detén y edita el intento antes de modificar la instalación.';
+ if(id==='workshop')return '';
+ if(!workshopBench)return 'Coloca primero la mesa de trabajo.';
+ if(!m.supplyRequested||m.supplyQueue.length)return 'Pide el lote de construcción y espera su entrega.';
+ if(id.startsWith('battery-'))return 'Fabrica esta batería sobre la mesa: coloca los cubos y pulsa '+inputLabel('interact')+' → Baterías.';
+ if(!missionItems().some(p=>p.id===id))return 'Este plano no está disponible en esta misión.';
+ return '';
+}
+function missionInitShop(){
+ missionShop=QBitsMissionWorkshop.createSession({getRecipe:missionRecipe,getInventory:missionInventory,getBalance:()=>workshopProfile.credits,getPrice:()=>0,canPrepare:id=>{const reason=missionCanPrepare(id);return reason?{ok:false,reason}:{ok:true};},sessionId:automationMission.runId});
+ if(missionShopPanel)missionShopPanel.destroy();
+ missionShopPanel=QBitsMissionWorkshopPanel.create({root:document.getElementById('mission-workshop-root'),getProfile:unitProfile,
+ snapshot:()=>({items:missionItems(),matter:Math.max(0,missionInventory().reduce((n,p)=>n+p.weight,0)-(missionShop.snapshot().reservedMatter||0)),currency:workshopProfile.credits,reservedMatter:missionShop.snapshot().reservedMatter||0,reservedCurrency:0,missionLabel:'Misión '+automationMission.id,currencyVisible:automationMission.firstDelivery!==null}),
+ inspect:id=>{const record=missionRecipe(id),quote=missionShop.quote(id),item=missionItems().find(p=>p.id===id)||{},reason=missionCanPrepare(id);let preview;
+ if(id==='workshop')preview=QBitsMissionWorkshopPanel.meshFromBoxes(QBitsFurniture.desk().parts);
+ else if(record?.groups)preview=QBitsMissionWorkshopPanel.meshFromRecord(record,unitProfile);
+ return {...item,record,preview,needs:quote.needs,allowed:!reason&&quote.ok,reason:reason||quote.message||quote.reason||quote.error||'',price:quote.price||0,owned:true,help:'La compra utiliza piezas de tus contenedores o cubos sueltos. El plano se confirma en el piso.'};},prepare:missionPrepare,onHelp:()=>missionHelp('material')});
+}
+function missionPrepare(id){
+ const reason=missionCanPrepare(id);if(reason){missionMessage(reason);return {ok:false,error:reason};}
+ missionCancelPending();const result=missionShop.prepare(id);if(!result.ok){missionMessage(result.message||result.error||result.reason||'No hay material suficiente.');return result;}
+ refreshQuickEntries();let opened;
+ if(id==='workshop')opened=beginCreationPlacement('quick-workshop');
+ else if(id==='shelf')opened=beginShelfPlacement();
+ else if(id==='power-reservoir')opened=beginCreationPlacement('quick-power-reservoir');
+ else if(id==='construction-cube'||id==='sensor')opened=beginCreationPlacement('cube');
+ else opened=beginBlueprintPlacement(mechanismBlueprintShape(missionRecipe(id)));
+ if(!creationPreview&&!shelfPreview){missionShop.cancel(result.token);missionMessage('No se pudo preparar este diseño. Se liberaron las piezas reservadas.');return {ok:false,error:'No se pudo preparar la colocación.'};}
+ // Native placement cancels the previous tool; keep this reservation after it.
+ missionPending={token:result.token,id};
+ if(creationPreview)creationPreview.missionToken=result.token;
+ stowTablet();captureMouse();missionMessage('Plano preparado · confirma en una superficie libre. Esc cancela y libera las piezas.');return result;
+}
+function missionCancelPending(){if(missionPending&&missionShop)missionShop.cancel(missionPending.token);missionPending=null;}
+function missionConfirmPlacement(preview){
+ const pending=missionPending;if(!automationMission||!pending||preview.missionToken!==pending.token)return null;
+ let made=null;
+ if(!['workshop','shelf','power-reservoir','construction-cube','sensor'].includes(pending.id)&&JSON.stringify(preview.plan?.mechanism)!==JSON.stringify(mechanismBlueprintShape(missionRecipe(pending.id)).mechanism)){missionMessage('El plano cambió después de reservar las piezas. Cancela y prepara el diseño de nuevo.');return null;}
+ const result=missionShop.commit(pending.token,plan=>{
+  if(pending.id==='construction-cube'||pending.id==='sensor'){
+   const parts=missionTakeInventory(plan);if(!parts||parts.length!==1)return {ok:false,error:'La pieza reservada ya no está disponible.'};
+   try{const p=parts[0];made=makeGroup([{...p,p:preview.poses?.[0]?.p||add(preview.point,V(0,unitGroundHeight(p.shape),0)),q:preview.q}]);if(pending.id==='sensor')made.parts[0].mood.workshop={version:1,ownerId:p.id,sensor:true,battery:1,lightweight:1,movement:1,baseWeight:1,ballast:0};selected={g:made,part:made.parts[0]};multiSelection=[];return {ok:true};}
+   catch(error){if(made&&groups.includes(made))removeGroup(made);missionMakeStock(parts);return {ok:false,error:'Se conservó la pieza en el suministro. Vuelve a elegir su destino.'};}
+  }
+  if(pending.id==='workshop'){
+   packWorkshop();workshopPlacement={x:preview.point.x,z:preview.point.z,angle:2*Math.atan2(preview.q.y,preview.q.w)};made=setupWorkshop();return {ok:!!made};
+  }
+  if(pending.id==='power-reservoir'){made=createPowerReservoir(preview.point,{energy:1,enabled:false});return {ok:!!made};}
+  const bp=placeBlueprint(preview.plan,preview.point,{height:Math.max(0,preview.point.y),angle:2*Math.atan2(preview.q.y,preview.q.w)});if(!bp)return {ok:false,error:'El espacio del plano cambió. Mueve el plano y reintenta.'};
+  bp.conveyorLink=preview.link;const targets=blueprintTargets(bp),assignments=new Map(plan.assignments.map(a=>[a.key,a.id]));
+  if(targets.length!==plan.ids.length||assignments.size!==targets.length||targets.some(t=>!assignments.has(t.key))){cancelBlueprint(bp);return {ok:false,error:'El plano no coincide con las piezas reservadas.'};}
+  const parts=missionTakeInventory(plan);if(!parts){cancelBlueprint(bp);return {ok:false,error:'Una pieza reservada ya no está disponible.'};}
+  const byId=new Map(parts.map(p=>[p.id,p]));
+  try{for(let index=0;index<targets.length;index++){const t=targets[index],part=byId.get(assignments.get(t.key));const g=makeGroup([{...part,p:t.p,q:t.q}]);g.body.type=CANNON.Body.KINEMATIC;g.body.collisionResponse=false;g.body.updateMassProperties();g.blueprintJob={bp,index};bp.slots.push({g,index,ready:true});}}
+  catch(error){for(const slot of bp.slots)if(groups.includes(slot.g))removeGroup(slot.g);bp.slots=[];if(blueprints.includes(bp))cancelBlueprint(bp);missionMakeStock(parts);return {ok:false,error:'El montaje se interrumpió; se devolvieron todas sus piezas al suministro.'};}
+  bp.active=false;bp.missionBuild={left:.8,recipeId:pending.id};made=bp;automationMission.materialUsed+=parts.reduce((n,p)=>n+p.weight,0);return {ok:true};
+ });
+ if(!result.ok){missionMessage(result.error||'No se pudo iniciar el montaje. Tus piezas siguen reservadas.');return null;}
+ missionPending=null;cancelUnitCreation();missionObserve();missionRender();noteSaveActivity();return made;
+}
+function missionCompleteBuilds(dt){
+ for(const bp of [...blueprints])if(bp.missionBuild){bp.missionBuild.left-=dt;if(bp.missionBuild.left>0)continue;
+  const recipeId=bp.missionBuild.recipeId,ids=bp.slots.map(s=>s.g.parts[0].id),before=conveyors.length;
+  // Native assembly retains the selected real IDs, shape, mass, mood and joules.
+  const completed=completeMechanismBlueprint(bp,blueprintTargets(bp));
+  if(!completed){for(const s of bp.slots)releaseBlueprintSlot(s);cancelBlueprint(bp);missionMessage('El plano no pudo cerrarse. Sus piezas siguen disponibles; corrige el espacio.');continue;}
+  if(recipeId==='sensor'){const p=rotorPart(ids[0])?.part;if(p)p.mood.workshop={version:1,ownerId:p.id,sensor:true,battery:1,lightweight:1,movement:1,baseWeight:1,ballast:0};}
+  if(recipeId.startsWith('conveyor-')&&conveyors.length>before)missionEmit('conveyor_placed',{moduleId:conveyors.at(-1).id,kind:recipeId.slice(9)});
+  if(recipeId.startsWith('saved-'))missionEmit('blueprint_deployed',{blueprintId:recipeId});
+  missionCheckpoint('Último montaje');missionRender();
+ }
+}
+function missionEmit(type,payload={}){if(!automationMission||!missionMentor)return;missionMentor.event(type,payload);}
+function missionMentorChanged(state,effects){
+ if(!automationMission)return;automationMission.mentor=state;
+ for(const effect of effects||[]){if(effect.type==='checkpoint')missionCheckpoint(effect.checkpointId);if(effect.type==='restore_checkpoint')missionRestoreCheckpoint(effect.checkpointId==='start'?'Inicio':effect.checkpointId);}
+ missionRender(true);
+}
+function missionAttachMentor(state){
+ missionMentor?.destroy();missionDialogueId=null;
+ missionMentor=QBitsMentorTutorial.create({state,graduated:!state&&missionReadStore().graduated,labels:{tablet:inputLabel('tablet')||'P',interact:inputLabel('interact'),primary:inputLabel('primary'),secondary:inputLabel('secondary'),rotate:'Shift'},targets:{shop:'#mission-workshop-root',help:'#mission-help-text'},onChange:missionMentorChanged});
+ automationMission.mentor=missionMentor.snapshot();
+}
+function missionHelp(topic){
+ if(!automationMission)return;automationMission.helpRequests++;
+ if(topic)missionMentor.help(topic);else missionMentor.hint();
+ openPanel();switchPanelTab('mission');missionRender(true);
+}
+function missionReadDialogue(){
+ if(!automationMission)return;const v=missionMentor.view();if(!v.dialogue){hideStoryDialogue();return;}
+ missionDialogueId=v.dialogue.id;say(v.dialogue.text,{hold:true,after:()=>missionMentor.next()});
+}
+function missionObserve(){
+ const m=automationMission;if(!m||!missionMentor)return;
+ const v=missionMentor.view(),f=missionMentor.snapshot().facts;
+ if(workshopBench)missionEmit('table_placed',{tableId:'workbench'});
+ if(m.supplyRequested&&!m.supplyQueue.length)missionEmit('material_received',{count:m.initialConstruction});
+ if(['first_conveyor','left_conveyor','right_conveyor'].includes(v.stepId))for(const c of conveyors)missionEmit('conveyor_placed',{moduleId:c.id,kind:c.kind});
+ if(v.stepId==='battery_one'||v.stepId==='battery_two')for(const ids of m.batteries)if(ids.every(id=>isExternalBattery(rotorPart(id)?.part)))missionEmit('battery_created',{partIds:ids});
+ const batteryIds=[...(f.batteryOne||[]),...(f.batteryTwo||[])],hits=batteryIds.map(id=>rotorPart(id));
+ if(batteryIds.length===2&&hits.every(Boolean)){
+  if(hits.every(h=>h.g===hits[0].g))missionEmit('batteries_joined',{partIds:batteryIds});
+  const belt=conveyors.find(c=>c.id===f.firstBelt),base=rotorPart(belt?.baseId);
+  if(base){const component=rotorConnectedGroups([base.g]),connected=hits.every(h=>component.includes(h.g));
+   if(connected)missionEmit('battery_connected',{partIds:batteryIds,targetId:belt.id});
+   else if(f.powerTarget&&hits.every(h=>!component.includes(h.g)))missionEmit('battery_disconnected',{partIds:batteryIds,targetId:f.powerTarget});}
+ }
+ for(const c of conveyors){const line=conveyorLine(c);if(line.length>1)missionEmit('conveyors_connected',{moduleIds:line.map(c=>c.id)});if(conveyorWholeLineSelected(c))missionEmit('line_selected',{moduleIds:line.map(c=>c.id),arrowsVisible:true});}
+ const tray=hubTrays.find(t=>t.id===m.openedByButton);if(tray?.phase==='open')missionEmit('hub_opened',{trayId:tray.id,open:true});
+}
+function missionSnapshot(){
+ if(!automationMission)return null;
+ return {version:1,state:JSON.parse(JSON.stringify({...automationMission,mentor:missionMentor.snapshot(),checkpoints:undefined,demo:undefined,demoCheckpoint:undefined})),world:saveLab({passive:true})};
+}
+function missionCheckpoint(name){
+ const m=automationMission;if(!m||m.demo||held||blueprints.some(bp=>bp.missionBuild)||missionRestoring)return false;
+ const snap=missionSnapshot();m.checkpoints=m.checkpoints||{};m.checkpoints[name]=snap;
+ // Keep the start and independent attempt, plus the most recent teaching steps.
+ const names=Object.keys(m.checkpoints).filter(k=>!['Inicio','Prueba independiente'].includes(k));while(names.length>7)delete m.checkpoints[names.shift()];
+ missionSave();return true;
+}
+function missionSave(){
+ const m=automationMission;if(!m)return {ok:false};
+ if(m.demo||held||blueprints.some(bp=>bp.missionBuild)||missionPending)return {ok:false,deferred:true,error:'Termina la colocación o suelta las piezas antes de guardar.'};
+ try{const data=missionReadStore(),snapshot=missionSnapshot();hydrateLabSnapshot(snapshot.world);const names=Object.keys(m.checkpoints||{}),keep=new Set(['Inicio',m.seenSolo?'Inicio independiente':'table_ready',names.at(-1)]);if(m.phase==='running')keep.add('Prueba independiente');const checkpoints=Object.fromEntries(names.filter(k=>keep.has(k)).map(k=>[k,m.checkpoints[k]]));data.slots[m.id]={...snapshot,checkpoints};data.graduated=data.graduated||missionMentor.view().learningComplete;localStorage.setItem(MISSION_STORAGE,JSON.stringify(data));saveActivity=false;return {ok:true};}
+ catch(error){const message='No se pudo guardar esta misión. La partida anterior se conserva. '+error.message;missionMessage(message);return {ok:false,error:message};}
+}
+function missionRestoreSnapshot(snapshot,checkpoints){
+ const saved=hydrateLabSnapshot(snapshot.world),state=JSON.parse(JSON.stringify(snapshot.state));
+ if(!state||state.version!==1||!missionDefinition(state.id)||!QBitsMentorTutorial.validState(state.mentor)||!Array.isArray(state.production)||!Array.isArray(state.supplyQueue))throw Error('La misión guardada no es válida.');
+ const guide=saved.groups.find(g=>g.parts.some(p=>p.id===state.guideId));if(!guide||guide.parts.length!==1)throw Error('El Primordial no está disponible en esa copia de la misión.');
+ const physical=new Set();const scan=value=>{if(!value||typeof value!=='object')return;if(Number.isSafeInteger(value.id)&&typeof value.shape==='string'&&Number.isFinite(value.weight))physical.add(value.id);for(const [key,item]of Object.entries(value))if(key!=='mood')if(Array.isArray(item))item.forEach(scan);else scan(item);};scan(saved);
+ for(const p of [...state.production,...state.supplyQueue]){if(!Number.isSafeInteger(p.id)||physical.has(p.id)||!['cube','coupler','pyramid','tetra'].includes(p.shape)||!Number.isFinite(p.weight)||p.weight<=0||!Number.isFinite(p.mood?.energy)||p.mood.energy<0||p.mood.energy>1)throw Error('La reserva contiene piezas repetidas o inválidas.');physical.add(p.id);}
+ missionRestoring=true;try{
+  clearNarrativeScene();automationMission={...state,checkpoints:checkpoints||{}};gameScene('lab');gameMode('playing');story.started=true;story.phase='automation-mission';setRoom(saved.room);workshopPlacement=saved.workshop;
+  Object.assign(settings,saved.settings);Object.assign(moodSettings,saved.moodSettings||{});position.splice(0,3,...saved.position);yaw=saved.yaw;pitch=saved.pitch;camera.splice(0,3,...position);
+  for(const g of saved.groups)makeGroup(g.parts,g.q,g.v,g.w);restoreLabMechanisms(saved);for(const c of saved.cargos)restoreLabCargo(c);restoreAlphaScene(saved.alphaScene);setupWorkshop();if(saved.runtime)restoreLabRuntime(saved.runtime);
+  story.guideId=state.guideId;missionSecureGuide();for(const id of physical)serial=Math.max(serial,id);world.gravity.y=-settings.gravity;world.broadphase.dirty=true;
+  missionAttachMentor(state.mentor);missionInitShop();missionRender(true);return true;
+ }finally{missionRestoring=false;}
+}
+function missionRestoreCheckpoint(name){
+ const m=automationMission,snap=m?.checkpoints?.[name];if(!snap){missionMessage('Ese punto de control todavía no está disponible.');return false;}
+ const checkpoints=m.checkpoints,retries=m.retries+1,help=m.helpRequests,elapsed=m.elapsed,stalls=m.stalls;
+ try{missionRestoreSnapshot(snap,checkpoints);automationMission.retries=retries;automationMission.helpRequests=help;automationMission.elapsed=elapsed;automationMission.stalls=stalls;missionMessage('Punto recuperado: '+name+'. Conservas los pasos anteriores.');missionSave();return true;}catch(error){missionMessage(error.message);return false;}
+}
+function missionDeactivate(){
+ if(!automationMission)return;
+ if(!missionRestoring)missionSave();missionCancelPending();missionMentor?.destroy();missionMentor=null;missionShopPanel?.destroy();missionShopPanel=null;missionShop=null;automationMission=null;document.getElementById('mission-hud').hidden=true;document.body.dataset.missionActive='false';
+}
+function enterAutomationMission(id,options={}){
+ const def=missionDefinition(id);if(!def){missionMessage('La misión C continúa en la siguiente entrega de esta serie.');return false;}
+ const stored=missionReadStore().slots[id];saveCurrentGame();
+ if(stored&&!options.fresh){try{return missionRestoreSnapshot(stored,stored.checkpoints);}catch(error){missionMessage('La copia guardada no se reemplazó. '+error.message);return false;}}
+ if(automationMission)missionDeactivate();clearNarrativeScene();gameScene('lab');gameMode('playing');story.started=true;story.phase='automation-mission';setRoom(def.room);workshopPlacement=null;Object.assign(settings,{mass:1,gravity:9.8,bounce:.12,force:60,friction:.38,damping:.12,speed:.32,maxCarry:MAX_QUBITS,maxSelect:MAX_QUBITS});world.defaultContactMaterial.friction=settings.friction;world.defaultContactMaterial.restitution=settings.bounce;
+ automationMission={version:1,id,runId:'ac-'+id+'-'+Date.now().toString(36),phase:'building',guideId:null,supplyRequested:false,supplyQueue:[],supplyClock:0,production:[],initialConstruction:0,contract:0,issued:0,delivered:0,elapsed:0,firstDelivery:null,retries:0,helpRequests:0,materialUsed:0,stalls:{},batteries:[],plans:[],completed:false,checkpoints:{},seenSolo:false};
+ const m=automationMission;for(const [shape,n]of Object.entries(def.construction))for(let i=0;i<n;i++)m.supplyQueue.push(missionNewPart(shape,'construction'));m.initialConstruction=m.supplyQueue.length;
+ for(let i=0;i<def.production;i++)m.production.push(missionNewPart('cube','product'));
+ const guide=spawnGuide(false);guide.parts[0].mood.name='Primordial';guide.body.position.set(-1.3,HALF+.004,1.1);m.guideId=story.guideId;missionSecureGuide();
+ const source=createCeilingFeeder(V(...def.source));configureFeeder(source,{height:def.source[1],shape:source.shape,rate:30,idle:source.idle,enabled:false});m.sourceId=source.id;
+ const supply=createCeilingFeeder(V(-2,2,1.6));configureFeeder(supply,{height:2,shape:supply.shape,rate:supply.rate,idle:supply.idle,enabled:false});m.supplySourceId=supply.id;
+ newHubTray({...def.hub,id:1,rows:[{kind:'cube',count:5,repeat:4}],done:0,open:false});hubOrderId='automation-A';hubMode='setup';
+ position.splice(0,3,-1.8,1.6,3);yaw=.25;pitch=-.2;camera.splice(0,3,...position);world.gravity.y=-settings.gravity;world.broadphase.dirty=true;ui.veil.style.opacity='0';panel.hidden=true;
+ missionAttachMentor();missionInitShop();missionCheckpoint('Inicio');missionRender(true);return true;
+}
+function missionStartAttempt(){
+ const m=automationMission;if(!m||m.phase==='running')return false;
+ if(!m.seenSolo){missionMessage('Completa la demostración del Primordial; después elige Repetir por mi cuenta.');return false;}
+ if(!workshopBench||!m.supplyRequested||m.supplyQueue.length){missionMessage('Coloca la mesa y recibe el lote antes de iniciar.');return false;}
+ if(held||missionPending||blueprints.some(bp=>bp.missionBuild)){missionMessage('Suelta las piezas y termina o cancela la colocación antes de iniciar.');return false;}
+ const tray=hubTrays[0];if(tray.phase!=='open'){missionMessage('Abre la bandeja con su botón físico antes de iniciar.');return false;}
+ if(!conveyors.some(c=>c.running)){missionMessage('Enciende las baterías y la línea con '+inputLabel('interact')+' antes de iniciar la toma.');return false;}
+ missionCheckpoint('Prueba independiente');m.phase='running';m.invalidated=false;m.stallHint=false;m.attempt=(m.attempt||0)+1;m.issued=0;m.batchSent=0;hubMode='running';m.lastDeliveryAt=m.elapsed;
+ for(const f of ceilingFeeders)f.enabled=f.id===m.sourceId;missionMessage('Prueba en marcha. Observa y consulta ayuda; para modificar algo, detén y edita.');missionRender();return true;
+}
+function missionStopAttempt(){
+ if(!automationMission)return false;
+ const name=automationMission.checkpoints['Prueba independiente']?'Prueba independiente':Object.keys(automationMission.checkpoints).at(-1);
+ return missionRestoreCheckpoint(name);
+}
+function missionRepeatSolo(){
+ const m=automationMission;if(!m||!missionMentor.view().canSolo){missionMessage('Primero completa la práctica con el Primordial.');return false;}
+ const mentor=missionMentor.snapshot(),initial=m.checkpoints.Inicio,elapsed=m.elapsed,help=m.helpRequests;
+ missionRestoreSnapshot(initial,m.checkpoints);automationMission.seenSolo=true;automationMission.elapsed=elapsed;automationMission.helpRequests=help;
+ missionAttachMentor(mentor);missionMentor.solo();missionCheckpoint('Inicio independiente');missionMessage('Ahora repite por tu cuenta: mesa, suministro, construcción, energía y entrega. El Primordial sigue disponible en Ayuda.');return true;
+}
+function missionBlocked(reason='modificar la instalación'){
+ if(!automationMission||missionInternal)return false;
+ if(automationMission.phase!=='running'&&!automationMission.demo)return false;
+ missionMessage('Para '+reason+', usa Detener y editar. La entrega autónoma debe terminar sin intervención.');return true;
+}
+function missionMarkManual(members){
+ if(!automationMission||missionInternal)return;
+ for(const g of members||[])for(const p of g?.parts||[])if(p.mood.automation?.role==='product'){p.mood.automation={...p.mood.automation,touched:true};p.mood.hubManual=true;}
+}
+function missionProductForSource(f){
+ const m=automationMission;if(!m||f.id!==m.sourceId||m.phase!=='running'&&!m.demo)return null;
+ const limit=m.demo?1:5;if(m.issued>=limit||!m.production.length){f.enabled=false;return null;}
+ const part=m.production.shift();part.mood.automation={...part.mood.automation,attempt:m.attempt||0,demo:!!m.demo,touched:false};m.issued++;return part;
+}
+function missionHubIssue(t,load){
+ if(!automationMission)return '';
+ if(automationMission.invalidated)return 'La instalación cambió durante la prueba. Recupera el intento antes de repetir.';
+ const parts=load.items.flatMap(item=>(item.members||[]).flatMap(g=>g.parts));
+ if(parts.some(p=>p.mood.automation?.mission!==automationMission.id||p.mood.automation.role!=='product'))return 'Este pedido sólo acepta la reserva emitida por su toma.';
+ if(parts.some(p=>p.mood.automation.touched))return 'Entrega manual: este producto fue tocado. Detén y edita para recuperar el intento.';
+ return '';
+}
+function missionReward(t,load,matter,origin){
+ const m=automationMission;if(!m)return null;
+ if(m.demo)return {ok:true,duplicate:true,added:0};
+ const key='automation:'+m.id+':contract:'+m.contract+(m.challenge?':challenge:'+m.challenge:'');
+ const finishing=t.done+1===hub.total(t.rows);
+ return awardDodecaDelivery(key,t.done+1,matter,origin,finishing?key:null);
+}
+function missionDelivered(t,load){
+ const m=automationMission;if(!m)return;
+ if(m.demo){missionDemoAccepted();return;}
+ m.delivered++;m.issued=0;m.lastDeliveryAt=m.elapsed;
+ if(m.firstDelivery===null){m.firstDelivery=m.elapsed;missionEmit('solo_delivery',{autonomous:true,demo:false,deliveryId:'A:'+t.done,attemptId:String(m.attempt)});}
+ if(t.done===hub.total(t.rows)){
+  m.phase='complete';m.completed=true;for(const f of ceilingFeeders)f.enabled=false;hubVictoryPending=false;missionEmit('order_completed',{missionId:m.id,orderId:'automation-'+m.id,autonomous:true});missionCheckpoint('Misión completada');
+ }else{const source=ceilingFeeders.find(f=>f.id===m.sourceId);if(source){source.enabled=false;source.wait=60/source.rate;m.batchDelay=hub.timings.slide+hub.timings.rest+hub.timings.slide+.4;}}
+ missionSave();missionRender();
+}
+function missionStartDemo(){
+ const m=automationMission,v=missionMentor?.view();if(!m||!['bad_demo','good_demo','autonomy_demo'].includes(v?.stepId)||m.demo)return false;
+ if(!m.production.length)return false;
+ if(!m.demoCheckpoint)m.demoCheckpoint=missionSnapshot();
+ const tray=hubTrays[0];tray.rows=[{kind:'cube',count:1,repeat:1}];tray.done=0;hubMode='running';hubPhase(tray,'opening');m.issued=0;
+ m.demo={kind:v.stepId,time:0,stage:'waiting',partId:null};missionInternal=true;
+ try{for(const c of conveyors){const base=rotorPart(c.baseId);if(base)setMechanismPower(base.g,true);}}finally{missionInternal=false;}
+ if(v.stepId==='bad_demo'){
+  const part=m.production.shift(),p=hubVec(hub.at(tray,room,0,.6,1));part.mood.automation={...part.mood.automation,demo:true,touched:true};part.mood.hubManual=true;
+  const g=makeGroup([{...part,p:V(.41,1.4,.99),q:Q()}]);g.body.type=CANNON.Body.KINEMATIC;g.body.collisionResponse=false;g.body.updateMassProperties();m.demo.partId=part.id;m.demo.start=g.body.position.clone();m.demo.end=p;
+ }else{const source=ceilingFeeders.find(f=>f.id===m.sourceId);source.enabled=true;source.wait=1;}
+ stowTablet();hideStoryDialogue();missionMessage('Demostración del Primordial · observa el producto y las luces de la bandeja.');return true;
+}
+function missionDemoRejected(t,reason){
+ const m=automationMission;if(!m?.demo||m.demo.kind!=='bad_demo'||!/manual|tocad/i.test(reason))return;
+ if(!m.demo.finishLeft)m.demo.finishLeft=1.5;
+}
+function missionDemoAccepted(){
+ const kind=automationMission.demo.kind;
+ automationMission.demo.finishLeft=1.7;automationMission.demo.accepted=true;hubVictoryPending=false;
+}
+function missionFinishDemo(){
+ const m=automationMission,mentor=missionMentor.snapshot(),snapshot=m.demoCheckpoint,checkpoints=m.checkpoints;
+ missionRestoreSnapshot(snapshot,checkpoints);missionAttachMentor(mentor);automationMission.demoCheckpoint=null;missionMessage('Demostración terminada. Continúa con el Primordial.');missionRender(true);
+}
+function missionTick(dt){
+ const m=automationMission;if(!m)return;
+ if(story.mode==='playing'&&!story.dialogue&&!modalReadingActive())m.elapsed+=dt;
+ if(m.batchDelay>0){m.batchDelay=Math.max(0,m.batchDelay-dt);if(m.batchDelay===0&&m.phase==='running'){const source=ceilingFeeders.find(f=>f.id===m.sourceId);if(source)source.enabled=true;}}
+ if(m.supplyRequested&&m.supplyQueue.length){m.supplyClock-=dt;if(m.supplyClock<=0){const parts=m.supplyQueue.splice(0,50),batch=Math.ceil((m.initialConstruction-m.supplyQueue.length)/50)-1;missionMakeStock(parts,V(-2+(batch%4)*.24,.7,1.6+Math.floor(batch/4)*.24));m.supplyClock=.6;}}
+ if(m.demo?.finishLeft>0){m.demo.finishLeft-=dt;if(m.demo.finishLeft<=0){const demo=m.demo;missionEmit(demo.kind==='bad_demo'?'demo_manual_rejected':demo.kind==='good_demo'?'demo_autonomous_accepted':'autonomy_demonstrated',demo.kind==='bad_demo'?{reason:'manual',demo:true}:{autonomous:true,demo:true});missionFinishDemo();return;}}
+ if(m.demo?.kind==='bad_demo'){const d=m.demo,g=rotorPart(d.partId)?.g;if(g){d.time+=dt;if(d.time<3){const u=Math.min(1,d.time/3),smooth=u*u*(3-2*u);g.body.position.copy(add(mul(d.start,1-smooth),mul(d.end,smooth)));g.body.aabbNeedsUpdate=true;}else if(g.body.type===CANNON.Body.KINEMATIC){g.body.type=CANNON.Body.DYNAMIC;g.body.collisionResponse=true;g.body.updateMassProperties();g.body.wakeUp();}}}
+ missionCompleteBuilds(dt);missionObserve();
+ missionMentor.tick(dt,{active:story.mode==='playing',reading:!!story.dialogue||!panel.hidden,busy:!!held||editableTarget(document.activeElement)||radialOpen()||!commandMenu.hidden});
+ if(m.phase==='running'&&m.elapsed-(m.lastDeliveryAt||0)>45&&!m.stallHint){m.stallHint=true;m.stalls.no_delivery=(m.stalls.no_delivery||0)+1;missionMessage('¿Atascado? Llama al Primordial. Podemos revisar energía, dirección y la bandeja sin reiniciar la misión.');}
+ missionRender();
+}
+function conveyorWholeLineSelected(c){
+ const base=rotorPart(c?.baseId);if(!base)return false;
+ const component=rotorConnectedGroups([base.g]),selection=new Set(multiSelection.length?multiSelection:selected?[selected.g]:[]);
+ return component.length>0&&component.every(g=>selection.has(g));
+}
+function selectConveyorLine(c){const base=rotorPart(c?.baseId);if(!base)return false;clearSelection();multiSelection=rotorConnectedGroups([base.g]);selected={g:base.g,part:base.part};redraw=true;missionObserve();return true;}
+function drawSelectedConveyorArrows(c){
+ if(!conveyorWholeLineSelected(c))return;
+ for(const pose of conveyorSurfacePoses(c)){if(pose.surface.junction)continue;const q=pose.q,p=add(pose.p,q.vmult(V(0,pose.size.y/2+.0018,0))),sign=c.direction===-1?-1:1,color=[.82,.98,.84,1];
+  drawBox(p,q,V(.095,.0015,.009),color);for(const side of [-1,1]){const turn=Q();turn.setFromAxisAngle(V(0,1,0),side*sign*Math.PI/4);drawBox(add(p,q.vmult(V(sign*.035,0,side*.013))),q.mult(turn),V(.038,.0015,.009),color);}
+ }
+}
+function missionRender(force=false){
+ const m=automationMission;if(!m)return;const v=missionMentor.view(),stamp=JSON.stringify([v.stepId,v.dialogue?.id,m.phase,m.supplyQueue.length,m.delivered,m.firstDelivery,Object.keys(m.checkpoints||{}),Math.floor(m.elapsed/5)]);
+ if(!force&&stamp===missionUiStamp)return;missionUiStamp=stamp;document.body.dataset.missionActive='true';
+ const set=(id,text)=>{const el=document.getElementById(id);if(el)el.textContent=text;};
+ document.getElementById('mission-hud').hidden=story.mode!=='playing';set('mission-hud-title','Misión '+m.id+' · '+(m.phase==='running'?'Entrega autónoma':m.completed?'Pedido completado':'Taller'));set('mission-hud-objective',m.seenSolo?'Construye tu instalación y completa las tandas del HUB.':v.objective);
+ set('mission-status','Misión '+m.id+' · '+missionDefinition(m.id).name+'\n'+m.delivered+' / 4 tandas · '+missionInventory().length+' piezas disponibles · '+m.production.length+' cubos en la reserva del pedido.\n'+hubTrays.map(t=>'HUB '+t.id+' · '+hubStatus(t)).join('\n'));
+ set('mission-help-text',v.dialogue?.text||v.objective+' Puedes pedirme una pista en cualquier momento.');
+ set('mission-target-note',v.stepId==='place_table'?'Mesa: deja libre el recorrido y coloca el taller a un costado.':v.stepId==='first_conveyor'?'La marca sobre el piso indica la recta bajo la toma. Las curvas completan el recorrido hacia la bandeja.':'Selecciona toda la línea para ver sus flechas. El HUB verifica producto, cantidad y autonomía.');
+ document.getElementById('mission-talk').disabled=!v.canContinue;document.getElementById('mission-demo').hidden=!['bad_demo','good_demo','autonomy_demo'].includes(v.stepId);document.getElementById('mission-repeat-solo').hidden=!v.canSolo||m.seenSolo;
+ document.getElementById('mission-test').disabled=!m.seenSolo||m.phase==='running'||m.completed;document.getElementById('mission-stop').disabled=m.phase!=='running'&&!m.demo;document.getElementById('mission-material').disabled=m.supplyRequested||!workshopBench;
+ document.getElementById('mission-challenges').hidden=!m.completed||!window.QBitsAutomationMissions;
+ set('mission-telemetry','Primera entrega: '+(m.firstDelivery===null?'pendiente':m.firstDelivery.toFixed(1)+' s')+' · Ayudas: '+m.helpRequests+' · Reintentos: '+m.retries+' · Material utilizado: '+m.materialUsed+' u · Atascos: '+Object.entries(m.stalls).map(([k,n])=>k+' '+n).join(', '));
+ const box=document.getElementById('mission-checkpoints');box.replaceChildren();for(const name of Object.keys(m.checkpoints||{})){const b=document.createElement('button');b.type='button';b.textContent=name;b.addEventListener('click',()=>missionRestoreCheckpoint(name));box.append(b);}
+ const glossary=document.getElementById('mission-glossary');glossary.replaceChildren();for(const entry of v.manual){const details=document.createElement('details'),summary=document.createElement('summary'),p=document.createElement('p');summary.textContent=entry.title;p.textContent=entry.lines.join('\n');details.append(summary,p);glossary.append(details);}
+ document.body.dataset.missionCurrency=String(m.firstDelivery!==null);
+ for(const id of ['dodeca-wallet','tablet-dodeca'])document.getElementById(id)?.setAttribute('data-locked',String(m.firstDelivery===null));
+ missionShopPanel?.refresh();
+ if(force&&panel.hidden){if(v.dialogue&&v.dialogue.id!==missionDialogueId)missionReadDialogue();else if(!v.dialogue)hideStoryDialogue();}
+}
+function missionDrawGuide(){
+ const m=automationMission;if(!m||m.phase==='running'||m.seenSolo)return;
+ if(m.demo?.kind==='bad_demo'){const h=rotorPart(m.demo.partId);if(h){drawRing(add(h.p,V(0,.13,0)),.09,.9,[1,.55,.25]);drawWideLines([h.p,add(h.p,V(0,.35,0))],[1,.55,.25,1],2);}}
+ const step=missionMentor.view().stepId,id={first_conveyor:'conveyor-straight',left_conveyor:'conveyor-left',right_conveyor:'conveyor-right'}[step],pose=missionDefinition(m.id).recommended[id];
+ if(!pose)return;const q=Q();q.setFromAxisAngle(V(0,1,0),pose[3]);const p=V(pose[0],.004,pose[2]);for(const sign of [-1,1]){drawBox(add(p,q.vmult(V(0,0,sign*.28))),q,V(.65,.003,.01),[.35,.85,.75,1]);drawBox(add(p,q.vmult(V(sign*.325,0,0))),q,V(.01,.003,.56),[.35,.85,.75,1]);}
+}
+function missionInitUI(){
+ const click=(id,fn)=>document.getElementById(id)?.addEventListener('click',fn);
+ click('main-missions',()=>{openPanel();switchPanelTab('mission');});
+ click('mission-enter-a',()=>{enterAutomationMission('A');stowTablet();missionRender(true);});click('mission-enter-c',()=>enterAutomationMission('C'));
+ click('mission-call',()=>missionHelp());click('mission-hint',()=>missionHelp());click('mission-read',()=>{missionMentor?.help();missionRender(true);});click('mission-talk',()=>{hideStoryDialogue();missionMentor?.next();missionRender(true);});
+ click('mission-material',missionRequestMaterial);click('mission-test',missionStartAttempt);click('mission-stop',missionStopAttempt);click('mission-repeat-solo',missionRepeatSolo);click('mission-demo',missionStartDemo);
+ click('mission-save',()=>{const r=missionSave();missionMessage(r.ok?'Misión guardada.':r.error);});click('mission-exit',()=>{missionSave();missionDeactivate();clearNarrativeScene();gameScene('intro');story.started=false;showMain();});
+}
+
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 window.QBitsGame={
+  missions:{enter:enterAutomationMission,snapshot:missionSnapshot,requestMaterial:missionRequestMaterial,prepare:missionPrepare,start:missionStartAttempt,stop:missionStopAttempt,help:missionHelp,restore:missionRestoreCheckpoint,repeatSolo:missionRepeatSolo,demo:missionStartDemo},
   sceneEditor:Object.freeze({open:openAuthoringScene,hubExample:openHubExample,capture:captureAuthoringScene,catalog:()=>SCENE_AUTHORING_CATALOG.map(entry=>({...entry})),beginPlacement:beginSceneAuthoringPlacement,cancelPlacement:cancelSceneAuthoringPlacement,placement:()=>sceneAuthoringPlacement?{...sceneAuthoringPlacement,valid:!!creationPreview?.valid,reason:creationPreview?.reason}:null,beginMarker:beginSceneAuthoringMarker,cancelMarker:cancelSceneAuthoringMarker,setMarkers:setSceneAuthoringMarkers,suspendInput:()=>{if(!sceneAuthoringActive)return false;story.intentionalUnlock=true;if(document.pointerLockElement===canvas)document.exitPointerLock();return true;},resumeInput:()=>{if(!sceneAuthoringActive)return false;captureMouse();return true;},spawn:spawnSceneAuthoringItem,isActive:()=>sceneAuthoringActive,exit:()=>{if(!sceneAuthoringActive)return false;showMain();return true;}}),
   culling:{toggle:toggleCulling,toggleObserver:toggleCullingObserver,toggleStats:toggleCullingStats,benchmark:startCullingBenchmark,cancel:cancelCullingBenchmark,snapshot:()=>({enabled:visuals.culling!==false,observer:cullingLab.observer,stats:cullingLab.stats,benchmark:!!cullingLab.benchmark,last:cullingLab.last,result:cullingLab.result})},
   openBenchmark:()=>playBenchmark.open(),
