@@ -20,6 +20,10 @@ Comprueba la rama, el estado local y la revisión remota. El juego es estático.
 
 **HUB de entregas, 1 de diciembre.** Las escenas admiten seis bandejas de pared con pedidos independientes. El envío requiere productos completos, apoyados y transportados de forma autónoma. El editor incluye una escena jugable con una toma y un acoplador cargado. Los receptores del puzle 01 y de las misiones de producción 19 y 20 verifican la carga antes de acreditarla. [Montaje y uso del HUB](EDITOR_ESCENAS.md#hub-de-entregas-autónomas).
 
+**Dodecaedros, 1 de diciembre.** La moneda global reúne las investigaciones, licencias de mecanismos, torque y colores de neón en la tableta. Una unidad de materia aceptada produce un Dodecaedro; las fracciones se acumulan y la primera finalización de una misión añade 12. Las bandejas disuelven su carga y emiten cristales calipso de doce caras con reflejos blancos que siguen al jugador. El banco y Benchmark tienen saldo infinito y todas las mejoras, sin modificar el monedero finito de campaña, Puzle 01 y misiones del editor. La materia blanca sigue siendo un recurso físico. [Reglas, costes, guardado y comprobaciones](DODECAEDROS.md).
+
+**Verificación de Dodecaedros.** La suite completa ejecutó 2.009 pruebas: 2.004 aprobadas, cero fallos y los cinco pendientes previos de colisiones rápidas. Los shaders y fixtures de enfoque pasan en GLES. Tres fotogramas del motor real verifican disolución, caras calipso, reflejos y vuelo, sin añadir cuerpos físicos. El navegador de revisión no pudo iniciar WebGL incluso con la versión publicada anterior; la partida visual y la disposición de la tableta en escritorio/móvil siguen pendientes de un navegador con WebGL. Las pruebas con DOM simulado no sustituyen esa revisión.
+
 ## Estado vigente
 
 - **Banco.** La sala inicial mide 28 × 28 × 14 m y admite 2.000 piezas. El jugador puede construir por caras, editar cubos de un conjunto, configurar tomas de pared o techo y conectar acopladores. F2 muestra materia y contactos. F3 cuenta procesos. La tableta y el menú contextual permiten operar la simulación en marcha. [Manual del banco](MANUAL_BANCO_PRUEBAS.md).
@@ -39,6 +43,7 @@ Comprueba la rama, el estado local y la revisión remota. El juego es estático.
 - Torque I/II/III es una selección explícita con límites provisionales de 0,40/0,65/1,00 N·m. No aumenta automáticamente el ajuste de un mecanismo existente. La energía sigue calculándose físicamente.
 - Los ejercicios comparables fijan equipamiento. El banco de pruebas mantiene el rango libre hasta 4 N·m.
 - El taller añade estructura ligera con reserva de materia ligada a cada pieza y contrapartidas de agarre/carga. La coordinación avanzada sigue pendiente. Las correcciones de choques y rutas nunca se bloquean detrás de progreso.
+- El Dodecaedro es la moneda de mejoras y desbloqueos. La materia entregada y la primera finalización de una misión generan recibos persistentes; rebobinar o repetir un pedido no vuelve a pagarlo. Una entrega guarda su recibo antes de consumir la carga y conserva los originales si falla la escritura. El saldo infinito y las mejoras del banco son temporales. El montaje inicial del editor puede preparar mecanismos sin conceder licencias al perfil del jugador.
 - Potencia disipada no equivale a temperatura: todavía no existe un modelo temporal de sobrecalentamiento.
 - Los materiales A/B son recursos inertes, separados del equipo Q-bit. Dos medias unidades forman un paquete conservando identidades y masa.
 - Cada pedido utiliza una reserva finita. Reiniciar prepara un único lote de prueba y elimina sus entregas previas. El reloj no premia esperar ante una salida obstruida.

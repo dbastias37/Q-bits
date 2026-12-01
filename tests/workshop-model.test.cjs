@@ -23,9 +23,9 @@ test('legacy campaign completion earns bounded credits once and replay does not 
  const inherited=Object.create({level4:true});assert.equal(model.awardCompleted(first.profile,inherited).added,0);
  const rest=model.awardCompleted(first.profile,progress(20));assert.equal(rest.added,216);assert.equal(rest.profile.credits,240);assert.equal(rest.profile.claimed.length,20);
 });
-test('research purchase validates bench, completion gates, prerequisites and balance without repeat charges',()=>{
+test('research purchase validates bench, prerequisites and balance without repeat charges',()=>{
  let profile=model.awardCompleted(null,progress(1)).profile;
- const before=JSON.stringify(profile),tooEarly=model.purchase(profile,'bench2');assert(!tooEarly.ok);assert.match(tooEarly.error,/nivel 8/);assert.equal(JSON.stringify(profile),before);
+ const before=JSON.stringify(profile),tooEarly=model.purchase(profile,'bench2');assert(!tooEarly.ok);assert.match(tooEarly.error,/Dodecaedros/);assert.equal(JSON.stringify(profile),before);
  const sensor=model.purchase(profile,'sensor');assert(sensor.ok);profile=sensor.profile;assert.equal(profile.credits,4);
  assert(!model.purchase(profile,'sensor').ok);assert.equal(model.purchase(profile,'sensor').profile.credits,4);
  assert(!model.purchase(profile,'battery2').ok);assert(!model.purchase(profile,'unknown').ok);

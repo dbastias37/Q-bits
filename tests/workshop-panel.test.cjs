@@ -30,8 +30,8 @@ test('a different bench target requires a new confirmation and non-cube previews
 });
 
 test('research and fitting remain separate explicit operations with real credit and availability checks',()=>{
- const game=lab(),{t,sandbox}=game,g=bar(t,1);t.openWorkshopPanel('upgrades');assert.equal(node(game,'apply').disabled,true);assert.match(node(game,'reason').textContent,/Investiga/);
- t.getWorkshopPanel().setMode('research');assert.equal(node(game,'apply').disabled,true);assert.match(node(game,'reason').textContent,/créditos/);t.story.progress.level1=true;t.closeWorkshopPanel(false);t.openWorkshopPanel('upgrades');const p=t.getWorkshopPanel();p.setMode('research');
+ const game=lab(),{t,sandbox}=game,g=bar(t,1);t.setSceneAuthoringActive(true);t.openWorkshopPanel('upgrades');assert.equal(node(game,'apply').disabled,true);assert.match(node(game,'reason').textContent,/Investiga/);
+ t.getWorkshopPanel().setMode('research');assert.equal(node(game,'apply').disabled,true);assert.match(node(game,'reason').textContent,/Dodecaedros/);t.story.progress.level1=true;t.closeWorkshopPanel(false);t.openWorkshopPanel('upgrades');const p=t.getWorkshopPanel();p.setMode('research');
  assert.equal(node(game,'apply').disabled,false);click(node(game,'apply'));assert(t.getWorkshopProfile().research.includes('sensor'));assert.equal(t.getWorkshopProfile().credits,4);assert.equal(sandbox.QBitsWorkshop.partState(t.rotorPart(g.parts[0].id).part).sensor,false);
  p.setMode('adapt');click(node(game,'apply'));assert(sandbox.QBitsWorkshop.partState(t.rotorPart(g.parts[0].id).part).sensor);assert.equal(t.getWorkshopProfile().credits,4);
 });

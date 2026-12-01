@@ -325,6 +325,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
 <link rel="stylesheet" href="assets/css/subtitles.css?v=20261116-robot-arm-1">
 <link rel="stylesheet" href="assets/css/glass-panels.css?v=20261116-robot-arm-1">
 <link rel="stylesheet" href="assets/css/workshop-panel.css?v=20261116-robot-arm-1">
+<link rel="stylesheet" href="assets/css/dodecaedro.css?v=20261201-dodeca-1">
 <link rel="stylesheet" href="assets/css/trajectory-panel.css?v=20261123-trajectory-circuits-1">
 <link rel="stylesheet" href="assets/css/robot-arm-panel.css?v=20261119-drone-routes">
 <link rel="stylesheet" href="assets/css/conveyor-panel.css?v=20261128-acoplador-1">
@@ -506,11 +507,13 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <div id="puzzle-status" hidden></div><div id="alpha-census"><span class="mini-cube" aria-hidden="true"><i class="front"></i><i class="back"></i><i class="right"></i><i class="left"></i><i class="top"></i><i class="bottom"></i></span><span id="alpha-census-text"></span></div>
   <section id="completion-panel" hidden role="dialog" aria-modal="true" aria-labelledby="completion-title"><h2 id="completion-title">Puzle 01 completado</h2><p>Buen trabajo, equipo.</p><p id="completion-detail"></p><div><button id="completion-continue" type="button">Seguir en la sala</button><button id="completion-restart" type="button">Reintentar</button><button id="completion-lab" type="button">Volver al banco</button></div></section>
   <div id="target"></div><div id="notice" role="status"></div>
+  <button id="dodeca-wallet" type="button" aria-label="Dodecaedros · mejoras y desbloqueos"><img class="dodeca-icon" src="assets/dodecaedro.svg" alt=""><span id="dodeca-balance">0</span><small>Dodecaedros</small></button>
+  <div id="dodeca-reward" hidden role="status" aria-live="polite" aria-atomic="true"><span id="dodeca-reward-value"></span><small id="dodeca-reward-detail"></small></div>
   <section id="panel" class="tablet" hidden aria-label="Tableta Q-bits" data-mode="bank" data-group="bodies">
     <div class="tablet-projection">
       <header class="tablet-header">
         <div class="tablet-brand" id="tablet-grip" title="Arrastrar para mover la tableta"><i aria-hidden="true"></i> Q-bits</div>
-        <nav aria-label="Entorno de trabajo"><button id="tablet-bank" aria-pressed="true">Banco</button><button id="tablet-workshop" aria-pressed="false" disabled>Mesa</button></nav>
+        <nav aria-label="Entorno de trabajo"><button id="tablet-bank" aria-pressed="true">Banco</button><button id="tablet-workshop" aria-pressed="false" disabled>Mesa</button><button id="tablet-dodeca" type="button" aria-pressed="false" title="Mejoras y desbloqueos"><img class="dodeca-icon" src="assets/dodecaedro.svg" alt=""><span id="tablet-dodeca-balance">0</span><small>Dodecaedros</small></button></nav>
         <button id="tablet-hand" title="Cambiar de mano" aria-label="Cambiar de mano">⇄</button>
         <button id="resume" aria-label="Guardar tableta" title="Guardar tableta">×</button>
       </header>
@@ -876,7 +879,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <li>Usa <strong>Aterrizar</strong> antes de quedarte sin batería. Una vez apoyado, apaga la batería para recargarla.</li>
         <li>Montaje manual: toma un triangular, mantén Shift y acerca una punta a la del enganche; suelta cuando aparezca «Pala alineada». Repite con otro triangular en el lado libre. La base y los costados cuadrados del enganche reciben chasis y batería.</li>
         <li>Une de 1 a 4 hélices completas al mismo chasis, orientadas hacia arriba y con espacio libre entre palas. Una quinta impide arrancar hasta separarla. El peso de baterías, chasis, sensores, brazos y carga se suma.</li></ol>
-        <p>Material por hélice: 1 enganche + 2 triangulares existentes. No hay un cobro adicional en créditos. El plano usa tus piezas; Banco rápido crea copias de prueba. Q-bits usa estabilización asistida y límites de vuelo calibrados para el juego.</p>
+        <p>Material por hélice: 1 enganche + 2 triangulares existentes. No hay un cobro adicional en Dodecaedros. El plano usa tus piezas; Banco rápido crea copias de prueba. Q-bits usa estabilización asistida y límites de vuelo calibrados para el juego.</p>
       </details>
       <details id="manual-arm" open><summary>1 · Mi primera entrega con el brazo</summary>
         <p>El brazo repite dos posturas que tú guardas: <strong>A para tomar</strong> y <strong>B para soltar</strong>. Unirlo a una cinta no le enseña esas posiciones.</p>
@@ -929,6 +932,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <p><strong>Rotor:</strong> dos enganches unidos forman un eje. Fija una mitad al soporte y la otra a la pieza que girará. En P → Mecanismos revisa rpm, sentido, torque y capacidad. En un brazo, usa los controles del brazo para mover sus ejes.</p>
         <p><strong>Qué significa cada ajuste:</strong> rpm controla velocidad; torque limita fuerza de giro; capacidad limita la carga. En un brazo se aplica al objeto sostenido. Los rotores ordinarios cuentan el peso de la red conectada.</p>
         <p><strong>Taller:</strong> deja la pieza sobre la mesa, suéltala, apunta a la mesa y pulsa E. Lee el efecto y el coste de la mejora antes de aplicarla. La investigación disponible se conserva en el navegador.</p>
+        <p><strong>Dodecaedros:</strong> abre el cristal de la tableta para investigar mejoras y desbloquear capacidades o colores. Cada unidad de materia entregada al HUB y aprobada se transforma en una unidad de esencia; las fracciones se acumulan. Completar una misión concede 12 Dodecaedros una sola vez. La materia blanca sigue siendo un recurso físico. El banco de pruebas y Benchmark tienen saldo infinito y todas las mejoras; las misiones tienen saldo finito.</p>
         <p><strong>Sensor configurable.</strong> Elige un sensor en Banco rápido o adáptalo en el taller. Clic derecho → Configurar sensor. Selecciona contacto, movimiento, láser o peso, elige el mecanismo y la acción. El alcance del láser y del movimiento se ajusta entre 25 cm y 2 m. Mantén Alt para ver el haz. El enlace admite hasta 3 m. Para que una pieza en movimiento arranque un móvil, selecciona Movimiento cercano, el conjunto o el mecanismo del móvil e Iniciar. Para controlar un eje individual, elige Rotor.</p>
       </details>
       <details><summary>6 · Planos, guardado y repisas</summary>
@@ -987,8 +991,8 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/opening.js?v=20261116-block-joins-1" defer></script>
   <script src="assets/js/servo-panel.js?v=20261119-marcha-2" defer></script>
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
-  <script src="assets/js/scene-files.js?v=20261201-hub-1" defer></script>
-  <script src="assets/js/scene-editor-ui.js?v=20261201-hub-1" defer></script>
-  <script src="assets/js/boot.js?v=20261201-hub-1" defer></script>
+  <script src="assets/js/scene-files.js?v=20261201-dodeca-1" defer></script>
+  <script src="assets/js/scene-editor-ui.js?v=20261201-dodeca-1" defer></script>
+  <script src="assets/js/boot.js?v=20261201-dodeca-1" defer></script>
 </body>
 </html>

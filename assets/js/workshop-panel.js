@@ -16,6 +16,25 @@
    if(charge>0)vessel(sx,sy*charge,sz,['rgba(41,184,111,.67)','rgba(23,148,88,.70)','rgba(99,234,155,.80)']);
    vessel(sx,sy,sz,['rgba(220,247,236,.15)','rgba(189,226,211,.18)','rgba(249,255,252,.34)']);
    ctx.strokeStyle='rgba(250,255,252,.88)';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(...P(0,0,sz));ctx.lineTo(...P(0,sy,sz));ctx.lineTo(...P(sx,sy,sz));ctx.stroke();
+  }else if(preview.kind==='currency'&&preview.mesh?.vertices?.length&&preview.mesh?.faces?.length){
+   // Use the same twelve pentagons as the world reward, with flat jewel facets.
+   const mesh=preview.mesh,flat=mesh.vertices.map(([x,y,z])=>[(x-z)*.86,(x+z)*.34-y]),minX=Math.min(...flat.map(p=>p[0])),maxX=Math.max(...flat.map(p=>p[0])),minY=Math.min(...flat.map(p=>p[1])),maxY=Math.max(...flat.map(p=>p[1]));
+   const fit=Math.min((width-150)/Math.max(.01,maxX-minX),(height-80)/Math.max(.01,maxY-minY)),vertices=flat.map(([x,y])=>[width/2+(x-(minX+maxX)/2)*fit,(height-46)/2+(y-(minY+maxY)/2)*fit]);
+   const swatch=typeof preview.swatch==='string'&&/^#[0-9a-f]{6}$/i.test(preview.swatch)?preview.swatch:'#20d4d0',rgb=[1,3,5].map(i=>parseInt(swatch.slice(i,i+2),16)),faces=[];
+   for(const face of mesh.faces){
+    const [a,b,c]=face.slice(0,3).map(i=>mesh.vertices[i]),u=b.map((n,i)=>n-a[i]),v=c.map((n,i)=>n-a[i]),normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],length=Math.hypot(...normal);
+    if(length<1e-9)continue;const n=normal.map(value=>value/length);if(n[0]+.68*n[1]+n[2]<=0)continue;
+    const points=face.map(i=>vertices[i]),light=-.48*n[0]+.8*n[1]+.36*n[2],shade=light<-.12?.56:light<.45?.87:1.18;
+    const area=Math.abs(points.reduce((sum,p,i)=>{const q=points[(i+1)%points.length];return sum+p[0]*q[1]-p[1]*q[0];},0));
+    faces.push({points,area,fill:'rgba('+rgb.map(channel=>Math.round(Math.min(255,channel*shade))).join(',')+',.76)',depth:face.reduce((sum,i)=>sum+mesh.vertices[i].reduce((a,b)=>a+b,0),0)/face.length});
+   }
+   faces.sort((a,b)=>a.depth-b.depth);for(const face of faces)polygon(face.points,face.fill,'rgba(211,255,251,.65)');
+   const face=faces.reduce((largest,item)=>!largest||item.area>largest.area?item:largest,null);
+   if(face){
+    const points=face.points,cx=points.reduce((sum,p)=>sum+p[0],0)/points.length,cy=points.reduce((sum,p)=>sum+p[1],0)/points.length,w=Math.max(...points.map(p=>p[0]))-Math.min(...points.map(p=>p[0])),h=Math.max(...points.map(p=>p[1]))-Math.min(...points.map(p=>p[1]));
+    ctx.strokeStyle='rgba(255,255,255,.98)';ctx.lineWidth=3.4;ctx.lineCap='round';
+    for(const [ax,ay,bx,by]of [[-.08,-.2,-.23,.07],[.1,-.13,.03,0]]){ctx.beginPath();ctx.moveTo(cx+ax*w,cy+ay*h);ctx.lineTo(cx+bx*w,cy+by*h);ctx.stroke();}
+   }
   }else if(preview.mesh?.vertices?.length&&preview.mesh?.faces?.length){
    const vertices=preview.mesh.vertices.map(([x,y,z])=>project(x,y,z)),faces=preview.mesh.faces.map(face=>({face,depth:face.reduce((n,i)=>n+preview.mesh.vertices[i].reduce((a,b)=>a+b,0),0)/face.length})).sort((a,b)=>a.depth-b.depth);
    for(const {face}of faces){const points=face.map(i=>vertices[i]);polygon(points,['#717d77','#4f5e56','#a1afa6'][face.length%3]);}
@@ -47,8 +66,8 @@
   }
   function render(keepFields=false){
    if(!opened)return;const snapshot=hooks.snapshot(),model=inspect(snapshot);lastModel=model;
-   get('target').textContent=snapshot.target?.summary||'Mesa vacía · coloca una pieza para trabajar';get('credits').textContent=(snapshot.credits??0)+' créditos';
-   for(const tab of TABS){const button=get('tab-'+tab);button.setAttribute('aria-selected',String(tab===draft.tab));button.tabIndex=tab===draft.tab?0:-1;}
+   get('target').textContent=snapshot.researchOnly?'Moneda global · mejoras y desbloqueos':snapshot.target?.summary||'Mesa vacía · coloca una pieza para trabajar';get('credits').textContent=snapshot.infinite?'∞ Dodecaedros · banco libre':(root.QBitsWorkshop?.formatCurrency(snapshot.dodecahedra??snapshot.credits??0)??String(snapshot.dodecahedra??snapshot.credits??0))+' Dodecaedros';
+   for(const tab of TABS){const button=get('tab-'+tab);button.hidden=!!snapshot.researchOnly&&tab!=='upgrades';button.setAttribute('aria-selected',String(tab===draft.tab));button.tabIndex=tab===draft.tab?0:-1;}
    get('content').setAttribute('aria-labelledby','workshop-tab-'+draft.tab);
    const modes=get('modes');modes.replaceChildren();for(const mode of model.modes||[]){const button=element('button','workshop-mode',mode.label);button.type='button';button.setAttribute('aria-pressed',String(draft.mode===mode.id));button.addEventListener('click',()=>{get('feedback').textContent='';setMode(mode.id);});modes.append(button);}
    get('intro').textContent=model.intro||'';
@@ -73,14 +92,14 @@
   for(const tab of TABS)get('tab-'+tab).addEventListener('click',()=>open(tab));
   get('apply').addEventListener('click',()=>{
    if(busy||!opened||!lastModel?.allowed)return;busy=true;
-   const current=inspect(hooks.snapshot());if(!current.allowed||current.action?.kind!=='research'&&current.targetId!==lastModel.targetId){busy=false;render();get('feedback').textContent=current.error||'La pieza de la mesa cambió. Revisa el resultado antes de aplicar.';return;}
+   const current=inspect(hooks.snapshot());if(!current.allowed||!['research','unlock','neon'].includes(current.action?.kind)&&current.targetId!==lastModel.targetId){busy=false;render();get('feedback').textContent=current.error||'La pieza de la mesa cambió. Revisa el resultado antes de aplicar.';return;}
    let result;try{result=hooks.apply(JSON.parse(JSON.stringify(draft)),current);}catch(error){result={ok:false,message:'No se pudo aplicar. Revisa la pieza e inténtalo de nuevo.'};}
    busy=false;if(result?.choice)draft.choice=result.choice;render();get('feedback').dataset.error=String(!result?.ok);get('feedback').textContent=result?.message||(result?.ok?'Aplicado · el resultado queda sobre la mesa.':'No se pudo aplicar el cambio.');
   });
   screen.addEventListener('keydown',event=>{
    if(!opened)return;
    if(event.code==='Tab'){const scope=screen.closest?.('#panel')||screen,nodes=Array.from(scope.querySelectorAll('button,input,select')).filter(el=>!el.disabled&&!el.hidden&&el.getClientRects?.().length);if(!nodes.length)return;const at=nodes.indexOf(document.activeElement);if(event.shiftKey&&at<=0){event.preventDefault();nodes.at(-1).focus();}else if(!event.shiftKey&&at===nodes.length-1){event.preventDefault();nodes[0].focus();}}
-   const tab=TABS.find(id=>get('tab-'+id)===event.target);if(tab&&['ArrowLeft','ArrowRight'].includes(event.code)){event.preventDefault();const next=TABS[(TABS.indexOf(tab)+(event.code==='ArrowRight'?1:2))%TABS.length];open(next);}
+   const tabs=TABS.filter(id=>!get('tab-'+id).hidden),tab=tabs.find(id=>get('tab-'+id)===event.target);if(tab&&['ArrowLeft','ArrowRight'].includes(event.code)){event.preventDefault();const next=tabs[(tabs.indexOf(tab)+(event.code==='ArrowRight'?1:tabs.length-1))%tabs.length];open(next);}
   });
   function setMode(mode){needsTrajectoryChoice=false;draft.mode=mode==='research'?'research':'adapt';draft.choice=draft.mode==='research'?'research:sensor':'upgrade:sensor';render();}
   return {open,close,refresh:render,choose,setMode,get isOpen(){return opened;},get draft(){return JSON.parse(JSON.stringify(draft));},get model(){return lastModel;}};

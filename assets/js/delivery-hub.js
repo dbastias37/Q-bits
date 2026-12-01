@@ -11,6 +11,15 @@
  const walls=Object.freeze({north:[0,1],south:[0,-1],west:[1,0],east:[-1,0]});
  const timings=Object.freeze({verify:2,pulse:.8,error:1,slide:.8,rest:.55});
  const integer=(n,max)=>Number.isInteger(n)&&n>=1&&n<=max;
+ const validOrderId=id=>typeof id==='string'&&/^[A-Za-z0-9:_-]{1,96}$/.test(id);
+ // A legacy scene keeps the same contract identity across loads and resets.
+ function legacyOrderId(data){
+  const rows=(data?.trays||[]).slice().sort((a,b)=>a.id-b.id).map(t=>[t.id,t.wall,t.u,t.v,
+   t.rows.map(r=>[r.kind,r.count,r.repeat,r.name||'',r.signature||''])]);
+  const text=JSON.stringify(rows);let a=2166136261,b=2246822507;
+  for(let i=0;i<text.length;i++){a=Math.imul(a^text.charCodeAt(i),16777619);b=Math.imul(b^text.charCodeAt(i),3266489909);}
+  return 'legacy-'+(a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0');
+ }
  function makeRows(){return [{kind:'cube',count:1,repeat:1}];}
  function validRows(rows){
   return Array.isArray(rows)&&rows.length>0&&rows.length<=limits.rows&&rows.every(r=>r&&integer(r.count,limits.count)&&
@@ -51,6 +60,7 @@
  function validSnapshot(data,room){
   if(!room||!data||data.version!==1||!['setup','running','complete'].includes(data.mode)||
      !Array.isArray(data.trays)||!integer(data.trays.length,limits.trays))return false;
+  if(data.orderId!==undefined&&!validOrderId(data.orderId))return false;
   const ids=new Set(),boxes=[];
   for(const t of data.trays){
    if(!fits(t,room)||!integer(t.id,limits.trays)||ids.has(t.id)||!validRows(t.rows)||
@@ -74,5 +84,5 @@
   if(phase==='verify')return {lit:Math.min(4,1+Math.floor(time/(timings.verify/4))),red:false};
   return {lit:0,red:false};
  }
- return Object.freeze({size,limits,shapes,walls,timings,makeRows,validRows,total,current,origin,at,box,envelope,volume,overlaps,fits,snap,validSnapshot,cycle,lamps});
+ return Object.freeze({size,limits,shapes,walls,timings,makeRows,validRows,total,current,origin,at,box,envelope,volume,overlaps,fits,snap,validSnapshot,validOrderId,legacyOrderId,cycle,lamps});
 });

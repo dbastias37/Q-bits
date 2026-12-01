@@ -99,7 +99,7 @@ module.exports = function createGame(options = {}) {
   } else {
     scripts = [...fs.readFileSync(path.join(root, 'index.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   }
-  if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['campaign-supply','factory-passage','lab-room','ceiling-feeder','delivery-hub','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
+  if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['campaign-supply','factory-passage','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
   const hook = `window.__testGame={
     room,configureRoom,roomWalls,
     ...(typeof hubTrays==='undefined'?{}:{hubTrays,createHubTray,updateHubPlacement,startHubOrder,resetHubOrder,hubLoad,hubInspect,toggleHubTray,tickDeliveryHub,drawDeliveryHub,aimHub,openHubMenu,hubProducts,hubRecordSignature,hubLiveSignature,restoreDeliveryHub,serializeDeliveryHub}),
@@ -142,6 +142,7 @@ module.exports = function createGame(options = {}) {
     updateBatteryLiquids,resetBatteryLiquids,batteryLiquidDebug,
     ...(typeof livePartSelection==='function'?{livePartSelection,markAssemblyPart,editMarkedParts}:{}),
     selectionHudSnapshot,selectFromHud,initSelectionHud,updateSelectionHud,onPhysicalKeyDown,onPhysicalKeyUp,keyboardInput,dispatchControlAction,pollGamepadInput,resetGameInputs,gameInputActive,getInputState:()=>({gamepadActive,hudInputActive,gamepadMove:[...gamepadMove]}),setMultiSelection:value=>{multiSelection=value},selectionGroups,drawSelectionMarker,drawWideLines,visualResolution,visualFrameDue,applyPreferences,renderSettingsPreview,initSettingsScreen,getVisuals:()=>visuals,getSettingsScreen:()=>settingsScreen,
+    setSceneAuthoringActive:value=>{sceneAuthoringActive=!!value},dodecaSandbox,effectiveWorkshopProfile,awardDodecaDelivery,awardDodecaMission,updateDodecaWallet,purchaseDodecaUnlock,selectDodecaNeon,dodecaTorqueProgress,showWorkshopResearch,getDodecaFX:()=>dodecaFX,
     getWorkshopProfile:()=>workshopProfile,setWorkshopProfile:value=>{workshopProfile=value},getWorkshopBench:()=>workshopBench,contactStates,
     awardWorkshopCredits,setupWorkshop,openWorkshopMenu,applyWorkshopUpgrade,purchaseWorkshopResearch,linkContactSensor,unlinkContactSensor,tickContactSensors,sensorContactActive,sensorConfig,sensorReading,sensorBeam,showSensorMenu,workshopTarget,drawWorkshop,
     setupProduction,tickProduction,productionForces,productionIntervention,productionObjective,startProduction,resetProduction,openProductionMenu,

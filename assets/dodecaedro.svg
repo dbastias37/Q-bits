@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" role="img" aria-labelledby="title">
+  <title id="title">Dodecaedro · esencia</title>
+  <!-- Orthographic projection of the same regular dodecahedron used by dodecahedron-fx.js. -->
+  <polygon points="7.08,26.27 16.73,11.46 29.61,8.61 46.01,10.59 54.45,24.85 56.92,37.73 47.27,52.54 34.39,55.39 17.99,53.41 9.55,39.15" fill="#37bdc4" fill-opacity=".50"/>
+  <polygon points="20.74,49.34 17.99,53.41 34.39,55.39 47.27,52.54 38.84,48.79" fill="#066b78" fill-opacity=".78" stroke="#0e7883" stroke-opacity=".72" stroke-width=".75" stroke-linejoin="round"/>
+  <polygon points="9.55,39.15 17.99,53.41 20.74,49.34 14.00,32.56 7.08,26.27" fill="#0bb5bd" fill-opacity=".78" stroke="#0e7883" stroke-opacity=".72" stroke-width=".75" stroke-linejoin="round"/>
+  <polygon points="38.84,48.79 47.27,52.54 56.92,37.73 54.45,24.85 43.27,31.68" fill="#066b78" fill-opacity=".78" stroke="#0e7883" stroke-opacity=".72" stroke-width=".75" stroke-linejoin="round"/>
+  <polygon points="7.08,26.27 14.00,32.56 27.92,21.65 29.61,8.61 16.73,11.46" fill="#62e8de" fill-opacity=".78" stroke="#0e7883" stroke-opacity=".72" stroke-width=".75" stroke-linejoin="round"/>
+  <polygon points="29.61,8.61 27.92,21.65 43.27,31.68 54.45,24.85 46.01,10.59" fill="#62e8de" fill-opacity=".78" stroke="#0e7883" stroke-opacity=".72" stroke-width=".75" stroke-linejoin="round"/>
+  <polygon points="20.74,49.34 38.84,48.79 43.27,31.68 27.92,21.65 14.00,32.56" fill="#0bb5bd" fill-opacity=".78" stroke="#0e7883" stroke-opacity=".72" stroke-width=".75" stroke-linejoin="round"/>
+  <polygon points="7.08,26.27 16.73,11.46 29.61,8.61 46.01,10.59 54.45,24.85 56.92,37.73 47.27,52.54 34.39,55.39 17.99,53.41 9.55,39.15" stroke="#0a6573" stroke-width="1.55" stroke-linejoin="round"/>
+  <path d="M31.46,31.14 34.28,40.69 M35.16,32.19 36.57,36.96" stroke="#fff" stroke-opacity=".96" stroke-width="2.0" stroke-linecap="round"/>
+</svg>
