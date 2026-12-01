@@ -141,6 +141,24 @@ for(const hz of [60,120,240])test('five ores arrive after a full minute of activ
  t.advanceSimulation(1/hz);
  assert.equal(t.getFarm().round,1);assert.equal(t.cargos.length,5);
 });
+test('a ten-FPS display still harvests in one active minute and respects pause and the fixed physics budget',()=>{
+ const g=planted(),{t,sandbox}=g,f=t.getFarm();
+ t.applyPreferences({physicsHz:60});
+ t.advanceSimulation(2);
+ assert.equal(f.time,0,'a slow frame cannot charge a crew that is still walking');
+ advance(g,()=>f.phase==='charging');
+ const before=t.world.stepnumber;
+ for(let i=0;i<300;i++)t.advanceSimulation(.1);
+ assert.ok(Math.abs(f.time-30)<1e-7);
+ t.story.mode='pause';t.advanceSimulation(90);t.story.mode='playing';
+ sandbox.document.hidden=true;t.advanceSimulation(90);sandbox.document.hidden=false;
+ assert.ok(Math.abs(f.time-30)<1e-7);
+ for(let i=0;i<299;i++)t.advanceSimulation(.1);
+ assert.ok(Math.abs(f.time-59.9)<1e-7);assert.equal(t.cargos.length,0);
+ t.advanceSimulation(.1);
+ assert.equal(t.world.stepnumber-before,1800,'each slow frame still gives Cannon only three fixed steps');
+ assert.equal(f.round,1);assert.equal(t.cargos.length,5);
+});
 test('a saved eight-second cycle keeps its fraction and draw, and a ready crop still releases only once',()=>{
  const g=planted(),{t}=g;
  advance(g,()=>t.getFarm().phase==='charging');

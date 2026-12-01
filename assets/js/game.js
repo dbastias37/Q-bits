@@ -8721,11 +8721,11 @@ function stepLogic(dt){
  updateSpeechLogic();
 }
 // Atomic explicit substep. Tests may pass a controlled dt without subdividing it.
-function stepSimulation(dt){
+function stepSimulation(dt,farmExtraSeconds=0){
  if(traceCall)traceCall('stepSimulation');
  if(!Number.isFinite(dt)||dt<=0)return;
  if(dodecaFX.count&&!simulationSuspended()){dodecaFX.tick(dt,add(V(...camera),mul(direction(),.24)));redraw=true;}
- if(mineralFarm)farmTick(dt);
+ if(mineralFarm)farmTick(dt,farmExtraSeconds);
  stepPhysics(dt);tickStats.physics++;
  logicAccumulator+=dt;
  while(logicAccumulator+TICK_EPS>=LOGIC_DT){
@@ -8739,6 +8739,9 @@ function advanceSimulation(dt){
  if(!Number.isFinite(dt)||dt<=0)return 0;
  const accepted=Math.min(dt,MAX_FRAME_DT);
  tickStats.droppedSeconds+=dt-accepted;
+ // The ritual counts time spent playing, including the part of a slow
+ // frame that Cannon cannot safely simulate. Credit it on one substep.
+ let farmExtraSeconds=dt-accepted;
  accumulator+=accepted;
  let simulatedDt=0,steps=0;
  if(accumulator+TICK_EPS>=FIXED_STEP)beginIdleMoodBatch(accumulator);
@@ -8747,7 +8750,7 @@ function advanceSimulation(dt){
   const step=FIXED_STEP;
   // Consume first: a domain callback may reset clocks or change the scene.
   accumulator=Math.max(0,accumulator-step);
-  stepSimulation(step);simulatedDt+=step;steps++;
+  stepSimulation(step,farmExtraSeconds);farmExtraSeconds=0;simulatedDt+=step;steps++;
   if(simulationSuspended()){accumulator=0;break;}
  }
  if(accumulator+TICK_EPS>=FIXED_STEP){
@@ -18196,7 +18199,7 @@ function farmHeldPose(){
  const p=add(eye,mul(dir,Math.max(.18,reach)));p.y=Math.max(HALF+farmRampHeight(p),p.y);
  if(inRoomXZ(p.x,p.z,HALF)&&!farmInside(p)){farmHand.body.position.copy(p);farmHand.body.aabbNeedsUpdate=true;}
 }
-function farmTick(dt){
+function farmTick(dt,extraSeconds=0){
  const f=mineralFarm;if(!f||!farmAvailable()||simulationSuspended())return;
  if(farmOutro>0){farmOutro=Math.max(0,farmOutro-dt);if(!farmOutro)farmCinema=false;}
  farmHeldPose();farmClock-=dt;
@@ -18213,10 +18216,10 @@ function farmTick(dt){
  }else if(f.phase==='charging'){
   if(!farmFormation.length){f.phase='forming';farmForm();return;}
   if(farmFormation.some(s=>!groups.includes(s.g))){f.phase='forming';farmForm();return;}
-  f.time+=dt;
+  f.time+=dt+extraSeconds;
   if(minerals.duration-f.time<=1e-8){f.time=minerals.duration;farmHoldTime=0;farmEject();}
  }else if(f.phase==='waiting'){
-  farmHoldTime+=dt;
+  farmHoldTime+=dt+extraSeconds;
   if(inspect&&cargos.length+5<=room.cargoLimit)farmEject();
  }else if(f.phase==='harvest'){
   if(farmWork){
