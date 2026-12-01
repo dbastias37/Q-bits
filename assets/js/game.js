@@ -1342,7 +1342,9 @@ let multiSelection=[],marquee=null,hoverPointer=null,detachChoice=null;
 let partSelection=null,lastBrushDirection=null;
 const menu=document.querySelector('#detach-menu'),selectionRect=document.querySelector('#selection-rect');
 const hub=QBitsDeliveryHub,hubTrays=[];
-let hubMode='setup',hubMenuTray=null,hubInitialScene=null,hubVictoryPending=false;
+let hubMode='setup',hubMenuTray=null,hubInitialScene=null,hubVictoryPending=false,hubOrderId=null;
+const dodecaFX=QBDodecahedronFX.create();
+let dodecaGeometry=null,dodecaRewardTimer=null,dodecaUiProfile=null,dodecaUiMode=null,workshopResearchRemote=false,sandboxNeon='default',effectiveWorkshopCache=null;
 const ceilingFeeders=[],feederDrops=new Map(),feederGeometryCache=new Map();
 let feederCursor=0,inspectedFeeder=null;
 let serial=0, held=null, selected=null, snap=null, accumulator=0, simTime=0, noticeTimer;
@@ -2349,11 +2351,11 @@ function validPose(g,pos,quat,exclude=[],joiningFrames=null){
   return collisionEntriesOverlap(sourceEntries,physicalCollisionParts(other,!seam));
  });
 }
-function mechanismsUnlocked(){return Object.keys(story.progress).some(key=>/^level\d+$/.test(key)&&Number(key.slice(5))>=5&&story.progress[key]);}
-function mechanismsAvailable(){return !openingProtected()&&!certifiedAutomation()&&!puzzle.active&&(story.scene==='lab'||story.scene==='campaign'&&mechanismsUnlocked());}
+function mechanismsUnlocked(){return QBitsWorkshop.hasUnlock(workshopProfile,'mechanisms',story.progress);}
+function mechanismsAvailable(){return !openingProtected()&&!certifiedAutomation()&&!puzzle.active&&(dodecaSandbox()||sceneAuthoringActive&&hubMode==='setup'||['lab','campaign'].includes(story.scene)&&mechanismsUnlocked());}
 function isMechanismChoice(id){return id==='coupler'||id==='rotor';}
 function normalizeCreationChoice(id){return id==='rotor'?'rotor':normalizeUnitShape(id);}
-function creationChoiceAllowed(id){if(typeof id==='string'&&id.startsWith('quick-'))return story.scene==='lab'&&!puzzle.active&&quickEntries.has(id);return ['cube','tetra','pyramid','coupler','rotor'].includes(id)&&(isMechanismChoice(id)?mechanismsAvailable():story.scene==='lab'&&!puzzle.active);}
+function creationChoiceAllowed(id){if(typeof id==='string'&&id.startsWith('quick-'))return story.scene==='lab'&&!puzzle.active&&quickEntries.has(id)&&(dodecaSandbox()||(id==='quick-sensor'?effectiveWorkshopProfile().research.includes('sensor'):!['Máquinas','Guardados'].includes(catalogCategory(id))||mechanismsAvailable()));return ['cube','tetra','pyramid','coupler','rotor'].includes(id)&&(isMechanismChoice(id)?mechanismsAvailable():story.scene==='lab'&&!puzzle.active);}
 function creationTitle(id){if(quickEntries.has(id))return quickEntries.get(id).title;return {cube:'Q-bit',tetra:'T-bit triangular',pyramid:'T-bit de base cuadrada',coupler:'Enganche',rotor:'Rotor'}[id]||'Q-bit';}
 function creationShape(){const id=normalizeCreationChoice(settings.unitShape);return creationChoiceAllowed(id)?id:'cube';}
 function unitLabel(part){if(part?.mood?.trajectory)return part.mood.trajectory.role==='receiver'?'Receptor de trayectoria':'Cubo de trayectoria';if(part?.mood?.production)return part.mood.production.role==='package'?'Paquete':'Materia';if(isExternalBattery(part))return 'Batería';return unitShape(part)==='coupler'?'Enganche':isTBit(part)?'T-bit':'Q-bit';}
@@ -2751,7 +2753,7 @@ function initUnitRadial(){
    vertices=vertices.map(v=>[v[0],v[1]-tip,v[2]]).concat(vertices.map(v=>[v[0],tip-v[1],-v[2]]));
    faces=faces.concat(faces.map(f=>f.map(i=>i+half)));
   }
-  return {...entry,vertices,faces,locked,lockedDescription:isMechanismChoice(entry.id)?'Se desbloquea al completar el nivel 5: La primera unión. Disponible desde el inicio en el banco de pruebas.':'Las piezas de la campaña se obtienen dentro del nivel.'};
+  return {...entry,vertices,faces,locked,lockedDescription:isMechanismChoice(entry.id)?'Tableta → Dodecaedros → Licencia de mecanismos. El progreso anterior se conserva; el banco de pruebas tiene acceso completo.':'Las piezas de la campaña se obtienen dentro del nivel.'};
  }).concat(catalogue.map(quickProfile))});
 }
 function unitRadialAllowed(){
@@ -2793,7 +2795,7 @@ function spawnQubit(){
  if(creationPreview)return confirmCreationPlacement();
  if(pendingUnitCreation?.startsWith('quick-'))return spawnQuickElement(pendingUnitCreation);
  const shape=creationShape();if(puzzleBlockedEdit(isMechanismChoice(shape)?'mechanism':'qubit'))return;
- if(isMechanismChoice(shape)&&!mechanismsAvailable()){announce('Completa La primera unión para desbloquear los mecanismos.');return;}
+ if(isMechanismChoice(shape)&&!mechanismsAvailable()){announce('Tableta → Dodecaedros → Licencia de mecanismos para desbloquearlos.');return;}
  if(shape==='rotor'){
   const rotor=spawnRotor(undefined,{...mechanismDefaults,enabled:false});if(!rotor){announce('No hay espacio libre para el rotor.');return;}
   const g=rotorGroups(rotor)[0];cancelUnitCreation();selected={g,part:g.parts[0]};multiSelection=[];announce('Rotor creado · clic derecho → Rotación');return g;
@@ -6340,7 +6342,7 @@ function connectServoTips(aId,bId,options={}){
  if(!servoConfigValid(s)||!servoTipsCompatible(a,b,s)||rigidGroupsOverlap(a.g,b.g))return null;
  const rotor={driveRating:2,id:++rotorSerial,aId,bId,rpm:Math.max(1,s.speed/6),direction:1,moving:'b',mount:'wheel',maxTorque:clamp(options.maxTorque??3.2,.02,32),capacity:clamp(options.capacity??256,2,QBitsRotorPower.LIMITS.capacity[1]),enabled:false,constraint:null,pin:null,servo:s};
  if(!Number.isFinite(rotor.maxTorque)||!Number.isFinite(rotor.capacity))return null;
- if(story.scene==='campaign')rotor.maxTorque=Math.min(rotor.maxTorque,campaignTorqueCap());
+ if(finiteTorqueContext())rotor.maxTorque=Math.min(rotor.maxTorque,campaignTorqueCap());
  for(const g of [a.g,b.g]){stopRoute(g);leaveHaul(g);}invalidateMechanicalIndex();rotors.push(rotor);invalidateMechanicalIndex();refreshRotors();return rotor;
 }
 function servoAngle(rotor){
@@ -6496,7 +6498,7 @@ function configureRotorSet(set,patch={}){
  for(const arm of arms)if(arm.running||arm.jogging)stopRobotArm(arm,'Detenido para ajustar el conjunto');
  const plans=members.map(rotor=>{
   const next={};for(const key of ['rpm','maxTorque','capacity'])if(patch[key]!==undefined){const limits=QBitsRotorPower.LIMITS[key];next[key]=clamp(patch[key],limits[0],limits[1]);}
-  if(next.maxTorque!==undefined&&story.scene==='campaign')next.maxTorque=Math.min(next.maxTorque,campaignTorqueCap());
+  if(next.maxTorque!==undefined&&finiteTorqueContext())next.maxTorque=Math.min(next.maxTorque,campaignTorqueCap());
   if(patch.enabled!==undefined)next.enabled=patch.enabled;
   if(patch.invert)next.direction=-rotor.direction;
   return {rotor,next,proposed:{...rotor,...next}};
@@ -6549,7 +6551,7 @@ function connectRotorTips(aId,bId,options={}){
  if(aId===bId||rotorForPart(aId)||rotorForPart(bId)||propellerHasBlade(aId)||propellerHasBlade(bId)||!rotorTipsCompatible(a,b)||rotorConnectedGroups([a.g]).includes(b.g))return null;
  if(poses(a.g).some(pa=>poses(b.g).some(pb=>obbOverlap(pa,pb,.000001))))return null;
  if(options.rpm!==undefined&&!Number.isFinite(options.rpm)||options.direction!==undefined&&![1,-1].includes(options.direction)||options.moving!==undefined&&!['a','b'].includes(options.moving)||options.mount!==undefined&&!['wheel','fixed'].includes(options.mount)||options.maxTorque!==undefined&&!Number.isFinite(options.maxTorque)||options.capacity!==undefined&&!Number.isFinite(options.capacity))return null;
- if(story.scene==='campaign')options={...options,maxTorque:Math.min(options.maxTorque??.4,campaignTorqueCap())};
+ if(finiteTorqueContext())options={...options,maxTorque:Math.min(options.maxTorque??.4,campaignTorqueCap())};
  const rotor={driveRating:2,id:++rotorSerial,aId,bId,rpm:clamp(options.rpm??30,1,360),direction:options.direction??1,moving:options.moving??'b',mount:options.mount??'wheel',maxTorque:clamp(options.maxTorque??3.2,.02,32),capacity:clamp(options.capacity??(story.scene==='lab'?256:128),2,QBitsRotorPower.LIMITS.capacity[1]),enabled:false,constraint:null,pin:null};
  stopRoute(a.g);stopRoute(b.g);leaveHaul(a.g);leaveHaul(b.g);invalidateMechanicalIndex();rotors.push(rotor);invalidateMechanicalIndex();for(const [part,label]of [[a.part,'A'],[b.part,'B']])if(/^Enganche (?:\d+|[AB] · \d+)$/.test(part.mood.name))part.mood.name='Enganche '+label+' · '+part.id;refreshRotors();
  if(options.enabled)configureRotor(rotor,{enabled:true});return rotor;
@@ -6594,7 +6596,7 @@ function configureRotor(rotor,patch={},automatic=false){
  if(rotor.servo&&!automatic&&patch.enabled===true)return startServo(rotor);
  if(!automatic){const conveyor=conveyors.find(c=>c.joints.some(j=>j.aId===rotor.aId&&j.bId===rotor.bId));if(conveyor){if(patch.enabled===true){announce('Usa Iniciar cinta en Mecanismos.');return false;}if(conveyor.running)stopConveyor(conveyor,'Detenida para ajustar');}}
  if(!automatic){const arm=robotArmForRotor(rotor);if(arm){if(patch.enabled===true){announce('Usa Ajustar ejes o Iniciar secuencia del brazo.');return false;}if(arm.running||arm.jogging)stopRobotArm(arm,'Detenido para ajustar');}}
- patch={...patch};if(story.scene==='campaign')patch.maxTorque=Math.min(patch.maxTorque??rotor.maxTorque,campaignTorqueCap());
+ patch={...patch};if(story.scene==='campaign'||finiteTorqueContext()&&!automatic&&patch.maxTorque!==undefined)patch.maxTorque=Math.min(patch.maxTorque??rotor.maxTorque,campaignTorqueCap());
  if(!rotors.includes(rotor)||patch.rpm!==undefined&&!Number.isFinite(patch.rpm)||patch.direction!==undefined&&![1,-1].includes(patch.direction)||patch.moving!==undefined&&!['a','b'].includes(patch.moving)||patch.mount!==undefined&&!['wheel','fixed'].includes(patch.mount)||patch.maxTorque!==undefined&&!Number.isFinite(patch.maxTorque)||patch.capacity!==undefined&&!Number.isFinite(patch.capacity))return false;
  if(rotor.virtualConveyor&&patch.moving&&patch.moving!==rotor.moving)materializeConveyor(rotor.virtualConveyor);
  refreshRotors();if(!rotors.includes(rotor))return false;
@@ -8544,6 +8546,7 @@ function stepLogic(dt){
 function stepSimulation(dt){
  if(traceCall)traceCall('stepSimulation');
  if(!Number.isFinite(dt)||dt<=0)return;
+ if(dodecaFX.count&&!simulationSuspended()){dodecaFX.tick(dt,add(V(...camera),mul(direction(),.24)));redraw=true;}
  stepPhysics(dt);tickStats.physics++;
  logicAccumulator+=dt;
  while(logicAccumulator+TICK_EPS>=LOGIC_DT){
@@ -10880,7 +10883,7 @@ function updateMechanismPanel(){
  refreshSensorPanel();updateRobotArmPanel();updateConveyorPanel();updateAssemblerPanel();updateFlightFleet();updateFlightPanel();updateServoPanel();
  const targets=controlRotors(),rotor=targets[0]||selectedRotor(),set=activeRotorSet(),available=mechanismsAvailable(),rpm=rotor?.rpm??mechanismDefaults.rpm;
  const common=(field,format)=>targets.length>1&&targets.some(r=>r[field]!==targets[0][field])?'Varios':format(rotor?.[field]??mechanismDefaults[field]);
- document.querySelector('#mechanism-unlock').textContent=story.scene==='lab'?'Disponibles en el banco. En campaña: completa el nivel 5, La primera unión.':mechanismsUnlocked()?'Enganche y Rotor desbloqueados.':'Completa el nivel 5, La primera unión, para desbloquearlos en campaña.';
+ document.querySelector('#mechanism-unlock').textContent=dodecaSandbox()?'Banco libre · todos los mecanismos disponibles.':sceneAuthoringActive&&hubMode==='setup'?'Editor · prepara los mecanismos iniciales. Las mejoras y el saldo de la misión son finitos.':mechanismsUnlocked()?'Mecanismos desbloqueados · tus planos utilizan piezas existentes.':'Tableta → Dodecaedros → Licencia de mecanismos · 24 Dodecaedros.';
  document.querySelector('#rotor-status').textContent=targets.length?(set?.name||'Selección')+' · '+targets.length+' rotor'+(targets.length===1?'':'es')+' · '+targets.filter(r=>r.enabled).length+' en marcha'+(targets.some(r=>r.stalled)?' · revisa los rotores atascados':''):'Ctrl + clic sobre cada rotor para añadirlo o quitarlo. También puedes usar '+inputLabel('select')+'.';
  const nameInput=document.querySelector('#rotor-set-name');if(document.activeElement!==nameInput)nameInput.value=set?.name||'';
  document.querySelector('#rotor-set-create').disabled=!targets.length;document.querySelector('#rotor-set-create').textContent=set?'Renombrar conjunto':'Crear conjunto';
@@ -10891,13 +10894,13 @@ function updateMechanismPanel(){
  document.querySelector('#rotor-side').value=rotor?.moving??mechanismDefaults.moving;
  document.querySelector('#rotor-mount').value=rotor?.mount??mechanismDefaults.mount;
  const torque=rotor?.maxTorque??mechanismDefaults.maxTorque,capacity=rotor?.capacity??mechanismDefaults.capacity;
- const tier=QBitsProgression.effectiveTier(Number(story.progress.torqueTier||1),story.progress),availableTier=QBitsProgression.availableTier(story.progress);
- document.querySelector('#rotor-tier-row').hidden=story.scene==='lab';document.querySelector('#rotor-tier').value=certifiedAutomation()?1:tier;document.querySelector('#rotor-tier').disabled=certifiedAutomation();
+ const tier=QBitsProgression.effectiveTier(Number(story.progress.torqueTier||1),dodecaTorqueProgress()),availableTier=QBitsProgression.availableTier(dodecaTorqueProgress());
+ document.querySelector('#rotor-tier-row').hidden=!finiteTorqueContext();document.querySelector('#rotor-tier').value=certifiedAutomation()?1:tier;document.querySelector('#rotor-tier').disabled=certifiedAutomation();
  for(const option of document.querySelector('#rotor-tier').children)option.disabled=Number(option.value)>availableTier;
- document.querySelector('#rotor-tier-status').textContent=story.scene==='lab'?'Banco libre · fuerza hasta 3200':certifiedAutomation()?'Ensayo certificado · fuerza máxima 40':'Certificación '+tier+' · fuerza máxima '+Math.round(campaignTorqueCap()*100)+'. II: nivel 16; III: nivel 18.';
- document.querySelector('#rotor-force').max=Math.round((story.scene==='campaign'?campaignTorqueCap():32)*100);
+ document.querySelector('#rotor-tier-status').textContent=!finiteTorqueContext()?(dodecaSandbox()?'Banco libre':'Montaje inicial del editor')+' · fuerza hasta 3200':certifiedAutomation()?'Ensayo certificado · fuerza máxima 40':'Torque '+tier+' · fuerza máxima '+Math.round(campaignTorqueCap()*100)+'. Desbloquea II y III con Dodecaedros; se conserva tu progreso anterior.';
+ document.querySelector('#rotor-force').max=Math.round((finiteTorqueContext()?campaignTorqueCap():32)*100);
  document.querySelector('#rotor-force').value=Math.round(torque*100);document.querySelector('#rotor-force-value').textContent=common('maxTorque',v=>String(Math.round(v*100)));
- document.querySelector('#rotor-torque').max=story.scene==='campaign'?campaignTorqueCap():32;
+ document.querySelector('#rotor-torque').max=finiteTorqueContext()?campaignTorqueCap():32;
  document.querySelector('#rotor-torque').value=torque;document.querySelector('#rotor-torque-value').textContent=torque.toFixed(2)+' N·m';
  document.querySelector('#rotor-capacity').value=capacity;document.querySelector('#rotor-capacity-value').textContent=common('capacity',v=>String(Math.round(v)));
  const component=targets.length?rotorConnectedGroups(rotorGroups(targets[0])):[],sameMechanism=targets.every(r=>rotorGroups(r).every(g=>component.includes(g)));
@@ -10941,9 +10944,9 @@ function updateMechanismPanel(){
 function createMechanismChoice(kind){if(!mechanismsAvailable())return;clearRotorSelection();settings.unitShape=kind;startCreationTool(kind);}
 document.querySelector('#create-coupler').addEventListener('click',()=>createMechanismChoice('coupler'));
 document.querySelector('#create-rotor').addEventListener('click',()=>createMechanismChoice('rotor'));
-document.querySelector('#rotor-tier').addEventListener('change',event=>{if(certifiedAutomation()){updateMechanismPanel();return;}const tier=QBitsProgression.effectiveTier(Number(event.target.value),story.progress);story.progress.torqueTier=tier;try{localStorage.setItem('qbits.campaign.v1',JSON.stringify(story.progress));}catch{}if(story.scene==='campaign'){for(const r of rotors)if(r.maxTorque>campaignTorqueCap())configureRotor(r,{maxTorque:campaignTorqueCap()});mechanismDefaults.maxTorque=Math.min(mechanismDefaults.maxTorque,campaignTorqueCap());}updateMechanismPanel();});
+document.querySelector('#rotor-tier').addEventListener('change',event=>{if(certifiedAutomation()){updateMechanismPanel();return;}const tier=QBitsProgression.effectiveTier(Number(event.target.value),dodecaTorqueProgress());story.progress.torqueTier=tier;try{localStorage.setItem('qbits.campaign.v1',JSON.stringify(story.progress));}catch{}if(finiteTorqueContext()){for(const r of rotors)if(r.maxTorque>campaignTorqueCap())configureRotor(r,{maxTorque:campaignTorqueCap()});mechanismDefaults.maxTorque=Math.min(mechanismDefaults.maxTorque,campaignTorqueCap());}updateMechanismPanel();});
 document.querySelector('#rotor-rpm').addEventListener('input',event=>{const value=Number(event.target.value);if(!Number.isFinite(value))return;mechanismDefaults.rpm=clamp(Math.round(value),1,360);if(controlRotors().length)runRotorControls({rpm:mechanismDefaults.rpm});updateMechanismPanel();});
-document.querySelector('#rotor-force').addEventListener('input',event=>{const value=Number(event.target.value);if(!Number.isFinite(value))return;mechanismDefaults.maxTorque=clamp(Math.round(value)/100,.02,story.scene==='campaign'?campaignTorqueCap():32);if(controlRotors().length)runRotorControls({maxTorque:mechanismDefaults.maxTorque});updateMechanismPanel();});
+document.querySelector('#rotor-force').addEventListener('input',event=>{const value=Number(event.target.value);if(!Number.isFinite(value))return;mechanismDefaults.maxTorque=clamp(Math.round(value)/100,.02,finiteTorqueContext()?campaignTorqueCap():32);if(controlRotors().length)runRotorControls({maxTorque:mechanismDefaults.maxTorque});updateMechanismPanel();});
 document.querySelector('#rotor-side').addEventListener('change',event=>{if(!['a','b'].includes(event.target.value)||controlRotors().length>1)return;mechanismDefaults.moving=event.target.value;const rotor=individualControlRotor();if(rotor)configureRotor(rotor,{moving:mechanismDefaults.moving});updateMechanismPanel();});
 document.querySelector('#rotor-mount').addEventListener('change',event=>{if(!['wheel','fixed'].includes(event.target.value)||controlRotors().length>1)return;mechanismDefaults.mount=event.target.value;const rotor=individualControlRotor();if(rotor)configureRotor(rotor,{mount:mechanismDefaults.mount});updateMechanismPanel();});
 for(const [id,field,min,max]of [['rotor-torque','maxTorque',.02,32],['rotor-capacity','capacity',2,QBitsRotorPower.LIMITS.capacity[1]]])document.querySelector('#'+id).addEventListener('input',event=>{const value=Number(event.target.value);if(!Number.isFinite(value))return;mechanismDefaults[field]=clamp(field==='capacity'?Math.round(value):value,min,max);if(controlRotors().length)runRotorControls({[field]:mechanismDefaults[field]});updateMechanismPanel();});
@@ -11061,8 +11064,9 @@ function syncTabletMode(){
  const workshop=!!workshopPanel?.isOpen,near=tabletNearBench();
  panel.dataset.mode=workshop?'workshop':'bank';
  tabletEl('tablet-bank').setAttribute('aria-pressed',String(!workshop));
+ tabletEl('tablet-dodeca').setAttribute('aria-pressed',String(workshop&&workshopResearchRemote));
  const button=tabletEl('tablet-workshop');button.disabled=!near;button.title=near?'Trabajar en la mesa':'Acércate a una mesa desplegada';
- button.setAttribute('aria-pressed',String(workshop));
+ button.setAttribute('aria-pressed',String(workshop&&!workshopResearchRemote));
 }
 function tabletAcceptsSelection(){return !panel.hidden&&story.mode==='playing'&&!story.transition;}
 function tabletCanInspect(hit){return !!hit&&(hit.distance<=4||isExternalBattery(hit.part)||!!tabletMechanism(hit));}
@@ -11339,6 +11343,8 @@ function tabletWheel(event){
 }
 for(const id of Object.keys(tabletSections))tabletEl('wheel-'+id).addEventListener('click',()=>selectTabletGroup(id));
 tabletEl('tablet-workshop').addEventListener('click',()=>{if(tabletNearBench())openWorkshopPanel();});
+tabletEl('tablet-dodeca').addEventListener('click',showWorkshopResearch);
+document.getElementById('dodeca-wallet').addEventListener('click',showWorkshopResearch);
 tabletEl('tablet-bank').addEventListener('click',()=>{closeWorkshopPanel(false);switchPanelTab(tabletTab);});
 function saveTabletPosition(){
  try{window.localStorage.setItem(preferences.KEY,JSON.stringify(savedPreferences));}
@@ -11914,6 +11920,9 @@ function abortPortalIntake(){
 }
 function finishPortalIntake(d){
  if(puzzle.delivery!==d||d.run!==puzzle.run||d.p.completed)return;
+ const essenceMatter=dodecaCargoMatter(d.c),essenceOrigin=d.c.body.position.clone();
+ const reward=awardDodecaDelivery('puzzle01',puzzle.stage+1,essenceMatter,essenceOrigin,puzzle.stage===2?'puzzle01':null);
+ if(!reward.ok){abortPortalIntake();announce(reward.error);return;}
  d.p.completed=true;d.p.trayState={phase:'rest',time:0};d.p.material=null;puzzle.delivery=null;deleteCargo(d.c,true);puzzle.stage++;puzzle.earned+=4;puzzle.pendingRewards+=4;puzzle.complete=puzzle.stage===3;
  announce(puzzle.complete?'Puzle completado · cuatro nuevos Q-bits':'Material recibido · cuatro nuevos Q-bits');updatePuzzlePanel();if(puzzle.complete)showPuzzleComplete();
 }
@@ -12971,7 +12980,7 @@ function showHubComplete(){
 function showPuzzleComplete(){
  document.querySelector('#completion-panel').dataset.kind='portal';document.querySelector('#completion-title').textContent='Puzle 01 completado';
  document.querySelector('#completion-restart').textContent='Reintentar';document.querySelector('#completion-lab').hidden=false;
- pause();panel.hidden=true;document.querySelector('#completion-panel').hidden=false;document.querySelector('#completion-detail').textContent='Tres materiales entregados · '+puzzle.earned+' nuevos Q-bits. La última recompensa te espera al volver a la sala.';
+ pause();panel.hidden=true;document.querySelector('#completion-panel').hidden=false;document.querySelector('#completion-detail').textContent='Tres materiales entregados · '+puzzle.earned+' nuevos Q-bits. La esencia de las entregas y la bonificación de misión quedan en tu saldo de Dodecaedros. Los últimos compañeros te esperan al volver a la sala.';
 }
 function currentMaterialCensus(){
  if(materialCensus&&robotArms.length===materialCensus.arms.length&&conveyors.length===materialCensus.belts.length&&
@@ -13033,7 +13042,7 @@ function drawAlphaButtons(buttons=puzzle.buttons){
 }
 function renderRouteMetrics(g){if(g.renderRouteCache?.route===g.route&&simTime<g.renderRouteCache.until)return g.renderRouteCache.info;const info=groupRouteMetrics(g);g.renderRouteCache={route:g.route,until:simTime+.18,info};return info;}
 function drawNeonPath(points,color=[.28,.68,.73]){
- color=visualRGB('pathColor');
+ color=dodecaNeonColor()||visualRGB('pathColor');
  if(!points.length)return;gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  for(let i=0;i+1<points.length;i+=2){const a=points[i],b=points[i+1],d=sub(b,a),length=Math.hypot(d.x,d.z);if(length<.001)continue;const q=Q();q.setFromAxisAngle(V(0,1,0),Math.atan2(d.x,d.z));const center=mul(add(a,b),.5);center.y=Math.max(.006,center.y);
   bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,8);setPose(center,q,V(.025*visuals.pathWidth,.001,length));tint(...color,.22*alphaSettings.glow);submitDraw(gl.TRIANGLES,0,36);drawBox(add(center,V(0,.001,0)),q,V(.0015*visuals.pathWidth,.001,length),[...color,.8]);
@@ -13443,6 +13452,7 @@ function drawStoryGlass(){
 const storyTargetMesh=buildLathe([[.88,.006],[1,.006]],72);
 function clearNarrativeScene(){
  quietCanvas=null;
+ dodecaFX.clear();clearTimeout(dodecaRewardTimer);document.getElementById('dodeca-reward').hidden=true;
  while(restPages.length)releaseRestPage(restPages.pop());
  restSelection=null;
  clearOpeningScene();
@@ -13701,7 +13711,7 @@ function savedGameStatus(message){
 function normalizedCampaignProgress(value){
  const progress={};if(!value||typeof value!=='object'||Array.isArray(value))return progress;
  for(const [key,entry] of Object.entries(value))if((key==='intro'||/^level(?:[1-9]|1\d|20)$/.test(key)||/^lore\.[a-zA-Z0-9_-]+$/.test(key))&&entry===true)progress[key]=true;
- if(Number.isInteger(value.torqueTier))progress.torqueTier=QBitsProgression.effectiveTier(value.torqueTier,progress);
+ if(Number.isInteger(value.torqueTier))progress.torqueTier=QBitsProgression.effectiveTier(value.torqueTier,dodecaTorqueProgress(progress));
  return progress;
 }
 function writeLegacyCampaignProgress(){
@@ -13892,7 +13902,7 @@ function newSavedGame(mode,options={}){
  // including when the page closes during the subsequent scene fade.
  if(mode==='campaign'){
   const previous=workshopProfile,earned=QBitsWorkshop.awardCompleted(previous,story.progress);
-  if(earned.added){workshopProfile=earned.profile;if(!persistWorkshop()){workshopProfile=previous;savedGameStatus('No se pudieron conservar los créditos del taller. La campaña anterior se mantiene.');return false;}}
+  if(earned.added){workshopProfile=earned.profile;if(!persistWorkshop()){workshopProfile=previous;savedGameStatus('No se pudieron conservar los Dodecaedros. La campaña anterior se mantiene.');return false;}}
  }
  const data=mode==='lab'?freshSavedLab():{checkpoint:{scene:'intro',level:0,completed:false},progress:{}};
  const result=saveStore.write(mode,data,{replace:true});
@@ -14158,8 +14168,8 @@ function finishCampaignLevel(){
  story.phase='finishing';sceneFade(showCampaignResults,{out:2.1,black:.65,inTime:.9,loading:false,kind:'results'});
 }
 function showCampaignResults(){
- const n=story.level;saveStoryProgress('level'+n);awardWorkshopCredits();story.phase='complete';hideStoryDialogue();storyObjective('');gameMode('complete');pause(false);
- document.querySelector('#complete-eyebrow').textContent=String(n).padStart(2,'0')+' / '+chapters[n][1].toUpperCase();document.querySelector('#complete-title').textContent=n===12?'Cada pieza cuenta.':n===8?'Salimos juntos.':'Una puerta más.';document.querySelector('#complete-description').textContent=n===12?'Dos bloques completos. Todos los compañeros han cruzado contigo.':n===8?'Primer bloque completado. Al otro lado te espera el equipo.':'Nivel '+n+' completado. El siguiente encuentro te espera.';if(n===5)document.querySelector('#complete-description').textContent+=' Mecanismo desbloqueado: Enganche y Rotor. Mantén Q para encontrarlos.';if(n===12)document.querySelector('#complete-description').textContent='Dos bloques completos. Al otro lado empieza la reconfiguración.';if(n>=13&&n<=15){document.querySelector('#complete-title').textContent=n===15?'Seguimos siendo nosotros.':'La materia recuerda.';document.querySelector('#complete-description').textContent=n===15?'Has recuperado las dos escalas de división y su recomposición. Tus descubrimientos y planos quedan en el catálogo.':'Descubrimiento registrado. J abre el catálogo durante la partida.';}if(n>=16&&n<=18){document.querySelector('#complete-title').textContent=n===18?'La primera entrega autónoma.':'Una máquina, un acuerdo.';document.querySelector('#complete-description').textContent='Ensayo certificado con torque I · '+(story.campaign?.automation?.run.joules||0).toFixed(2)+' J consumidos.'+(n===16?' Torque II desbloqueado para tus mecanismos.':n===18?' Torque III desbloqueado. Has completado el bloque de automatización inicial.':'');}if(n>=19){const s=story.campaign?.production;document.querySelector('#complete-title').textContent=n===20?'Los primeros seis paquetes.':'Cada unidad cuenta.';document.querySelector('#complete-description').textContent=(s?.ledger.accepted.length||0)+' entregas correctas · '+(s?.joules||0).toFixed(2)+' J · '+(s?.autonomy||0).toFixed(1)+' s de trabajo útil sin intervenir. El catálogo guarda lo aprendido.';}document.querySelector('#complete-next').hidden=n===LEVELS.length-1;document.querySelector(n===LEVELS.length-1?'#complete-repeat':'#complete-next').focus({preventScroll:true});
+ const n=story.level;saveStoryProgress('level'+n);const reward=awardWorkshopCredits();story.phase='complete';hideStoryDialogue();storyObjective('');gameMode('complete');pause(false);
+ document.querySelector('#complete-eyebrow').textContent=String(n).padStart(2,'0')+' / '+chapters[n][1].toUpperCase();document.querySelector('#complete-title').textContent=n===12?'Cada pieza cuenta.':n===8?'Salimos juntos.':'Una puerta más.';document.querySelector('#complete-description').textContent=n===12?'Dos bloques completos. Todos los compañeros han cruzado contigo.':n===8?'Primer bloque completado. Al otro lado te espera el equipo.':'Nivel '+n+' completado. El siguiente encuentro te espera.';if(n===5)document.querySelector('#complete-description').textContent+=' Mecanismo desbloqueado: Enganche y Rotor. Mantén Q para encontrarlos.';if(n===12)document.querySelector('#complete-description').textContent='Dos bloques completos. Al otro lado empieza la reconfiguración.';if(n>=13&&n<=15){document.querySelector('#complete-title').textContent=n===15?'Seguimos siendo nosotros.':'La materia recuerda.';document.querySelector('#complete-description').textContent=n===15?'Has recuperado las dos escalas de división y su recomposición. Tus descubrimientos y planos quedan en el catálogo.':'Descubrimiento registrado. J abre el catálogo durante la partida.';}if(n>=16&&n<=18){document.querySelector('#complete-title').textContent=n===18?'La primera entrega autónoma.':'Una máquina, un acuerdo.';document.querySelector('#complete-description').textContent='Ensayo certificado con torque I · '+(story.campaign?.automation?.run.joules||0).toFixed(2)+' J consumidos.'+(n===16?' Torque II desbloqueado para tus mecanismos.':n===18?' Torque III desbloqueado. Has completado el bloque de automatización inicial.':'');}if(n>=19){const s=story.campaign?.production;document.querySelector('#complete-title').textContent=n===20?'Los primeros seis paquetes.':'Cada unidad cuenta.';document.querySelector('#complete-description').textContent=(s?.ledger.accepted.length||0)+' entregas correctas · '+(s?.joules||0).toFixed(2)+' J · '+(s?.autonomy||0).toFixed(1)+' s de trabajo útil sin intervenir. El catálogo guarda lo aprendido.';}document.querySelector('#complete-next').hidden=n===LEVELS.length-1;document.querySelector('#complete-description').textContent+=(reward.added?' +'+reward.added+' Dodecaedros.':' Recompensa de Dodecaedros ya recibida.');document.querySelector(n===LEVELS.length-1?'#complete-repeat':'#complete-next').focus({preventScroll:true});
 }
 function drawCampaignOpaque(){
  const c=story.campaign;if(!c)return;drawSourcesOpaque();drawReconfiguration();drawAutomation();drawProduction();gl.uniform1f(uniforms.uTime,simTime);drawAlphaButtons(storyWorld.buttons);
@@ -14457,20 +14467,21 @@ function unmountHub(t){
 function clearDeliveryHub(){
  if(hubMenuTray)closeCommandMenu(false);
  for(const t of hubTrays)unmountHub(t);
- hubTrays.length=0;hubMode='setup';hubInitialScene=null;hubVictoryPending=false;
+ hubTrays.length=0;hubMode='setup';hubInitialScene=null;hubVictoryPending=false;hubOrderId=null;
 }
 function newHubTray(f){
  const t={...f,phase:f.open?'open':'closed',time:0,scan:0,observed:null,failedLoad:null,receipt:null,drawLoad:null,message:''};
  mountHub(t);hubTrays.push(t);return t;
 }
 function serializeDeliveryHub(){
- return {version:1,mode:hubMode,trays:hubTrays.map(t=>({wall:t.wall,u:t.u,v:t.v,id:t.id,rows:t.rows.map(r=>({...r})),done:t.done,
+ return {version:1,orderId:hubOrderId||(hubOrderId=newHubOrderId()),mode:hubMode,trays:hubTrays.map(t=>({wall:t.wall,u:t.u,v:t.v,id:t.id,rows:t.rows.map(r=>({...r})),done:t.done,
   open:!['closed','closing'].includes(t.phase)}))};
 }
 function restoreDeliveryHub(data){
  clearDeliveryHub();if(!data||!hub.validSnapshot(data,room))return;
- hubMode=data.mode;for(const f of data.trays)newHubTray({...f,rows:f.rows.map(r=>({...r}))});
+ hubOrderId=data.orderId||hub.legacyOrderId(data);hubMode=data.mode;for(const f of data.trays)newHubTray({...f,rows:f.rows.map(r=>({...r}))});
 }
+function newHubOrderId(){return globalThis.crypto?.randomUUID?.()||'hub-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,14);}
 function hubPlacementIssue(f){
  if(story.scene!=='lab'||puzzle.active||hubMode!=='setup')return 'Termina el pedido para editar el HUB.';
  if(hubTrays.length>=hub.limits.trays)return 'La escena ya tiene seis bandejas.';
@@ -14484,6 +14495,7 @@ function hubPlacementIssue(f){
 function createHubTray(f){
  if(hubPlacementIssue(f))return null;
  let id=1;while(hubTrays.some(t=>t.id===id))id++;
+ if(!hubOrderId)hubOrderId=newHubOrderId();
  noteSaveActivity();return newHubTray({...f,id,rows:hub.makeRows(),done:0,open:false});
 }
 function updateHubPlacement(preview,hit){
@@ -14532,7 +14544,15 @@ function drawDeliveryHub(){
   drawHubModule(t.point,t.q,hub.size.width,hub.size.depth,hub.size.height,hubTravel(t),t.phase,t.time);
   if(t.phase==='sending'&&t.drawLoad){
    const n=hub.walls[t.wall],d=(1-hubTravel(t))*hub.size.depth,delta=V(-n[0]*d,0,-n[1]*d);
-   for(const o of t.drawLoad){const p=add(o.p,delta);if(o.dimensions)drawBox(p,o.q,o.dimensions,o.color);else drawUnitMesh({...o,p},o.shape==='cube'?[.15,.18,.19,1]:null);}
+   const dissolve=clamp(t.time/.52,0,1),scale=1-.9*dissolve,alpha=(1-dissolve)**2;
+   if(alpha>.003){
+    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+    for(const o of t.drawLoad){const p=add(o.p,delta),base=o.color||[.15,.18,.19],color=base.slice(0,3).map((v,i)=>v*(1-dissolve)+[.10,.78,.80][i]*dissolve).concat(alpha);
+     if(o.dimensions)drawBox(p,o.q,mul(o.dimensions,scale),color);
+     else drawAsset(unitMeshes[o.shape]||unitMeshes.cube,p,o.q,V(CUBE_SIZE*scale,CUBE_SIZE*scale,CUBE_SIZE*scale),color,3);
+    }
+    gl.depthMask(true);gl.disable(gl.BLEND);
+   }
   }
  }
 }
@@ -14742,6 +14762,10 @@ function dispatchHubLoad(t,load){
   if(item.cargo){const c=item.cargo;cargo.push(c);draw.push({...cargoPose(c),dimensions:mul(cargoPose(c).half,2),color:[1,3,5].map(k=>parseInt(c.color.slice(k,k+2),16)/255).concat(1)});}
   else for(const g of item.members){members.push(g);for(const o of poses(g))draw.push({p:o.p,q:o.q,shape:o.part.shape});}
  }
+ const matter=members.reduce((sum,g)=>sum+g.parts.reduce((n,p)=>n+p.weight+QBitsWorkshop.partState(p).ballast,0),0)+cargo.reduce((sum,c)=>sum+dodecaCargoMatter(c),0);
+ const origin=hub.at(t,room,0,.16,.7),finishing=hubTrays.every(f=>f.done+(f===t?1:0)===hub.total(f.rows));
+ const reward=awardDodecaDelivery('hub:'+hubOrderId+':tray:'+t.id,t.done+1,matter,origin,finishing?'hub:'+hubOrderId:null);
+ if(!reward.ok){rejectHubTray(t,reward.error,load.key);return false;}
  if(members.length)retireAssemblyGroups(members);
  for(const c of cargo)deleteCargo(c,true);
  t.done++;t.drawLoad=draw;t.receipt=null;t.message='Tanda enviada';t.observed=null;t.failedLoad=null;hubPhase(t,'sending');
@@ -14818,7 +14842,9 @@ function openHubMenu(hit){
  field('status').textContent=hubStatus(t);
  function apply(){
   if(hubMode!=='setup'||!hub.validRows(rows)){field('status').textContent='Revisa el producto y las cantidades enteras de cada tanda.';return false;}
-  for(const f of field('scope').value==='all'?hubTrays:[t])f.rows=rows.map(r=>({...r}));
+  const targets=field('scope').value==='all'?hubTrays:[t];
+  if(targets.some(f=>JSON.stringify(f.rows)!==JSON.stringify(rows)))hubOrderId=newHubOrderId();
+  for(const f of targets)f.rows=rows.map(r=>({...r}));
   noteSaveActivity();return true;
  }
  form.onsubmit=event=>{event.preventDefault();if(apply()){closeCommandMenu(true);announce('Pedidos de bandeja guardados');}};
@@ -15357,8 +15383,108 @@ function restoreContactState(saved){
  for(const entry of Array.isArray(saved?.rotors)?saved.rotors:[])if(valid(entry)&&linked.has(entry.key))rotorContactStates.set(entry.key,copy(entry));
 }
 function persistWorkshop(){try{localStorage.setItem('qbits.workshop.v1',JSON.stringify(workshopProfile));return true;}catch{return false;}}
-function awardWorkshopCredits(){const result=QBitsWorkshop.awardCompleted(workshopProfile,story.progress);workshopProfile=result.profile;persistWorkshop();return result;}
-function purchaseWorkshopResearch(key){awardWorkshopCredits();const result=QBitsWorkshop.purchase(workshopProfile,key,story.progress);if(!result.ok){announce(result.error);return false;}workshopProfile=result.profile;const saved=persistWorkshop();announce('Investigado · '+QBitsWorkshop.RESEARCH.find(item=>item.id===key).label+(saved?'':' · solo en esta sesión; no se pudo guardar'));return true;}
+// The wallet belongs to the player, outside rewindable scene/campaign saves.
+// Author-created scenes and Puzle 01 are finite even though they use the lab renderer.
+function dodecaSandbox(){return story.scene==='lab'&&!puzzle.active&&!sceneAuthoringActive;}
+function effectiveWorkshopProfile(){
+ const sandbox=dodecaSandbox();
+ if(effectiveWorkshopCache?.raw!==workshopProfile||effectiveWorkshopCache.sandbox!==sandbox)
+  effectiveWorkshopCache={raw:workshopProfile,sandbox,profile:QBitsWorkshop.effectiveProfile(workshopProfile,{sandbox})};
+ return effectiveWorkshopCache.profile;
+}
+function updateDodecaWallet(){
+ const profile=effectiveWorkshopProfile(),value=QBitsWorkshop.formatCurrency(profile.credits);
+ for(const id of ['dodeca-balance','tablet-dodeca-balance']){const el=document.getElementById(id);if(el&&el.textContent!==value)el.textContent=value;}
+ const label=profile.infinite?'Dodecaedros infinitos · banco de pruebas':value+' Dodecaedros · abrir mejoras y desbloqueos';
+ const wallet=document.getElementById('dodeca-wallet');if(wallet&&wallet.getAttribute('aria-label')!==label){wallet.setAttribute('aria-label',label);wallet.title=label;}
+ const mode=profile.infinite?'infinite':'finite';if(document.body.dataset.dodecaMode!==mode)document.body.dataset.dodecaMode=mode;
+ if(dodecaUiProfile!==workshopProfile||dodecaUiMode!==mode){dodecaUiProfile=workshopProfile;dodecaUiMode=mode;if(workshopPanel?.isOpen)workshopPanel.refresh();}
+}
+let dodecaToastAt=-Infinity,dodecaToastAmount=0;
+function dodecaReward(result,origin,matter=0,label='Entrega aprobada'){
+ if(!result.ok||result.duplicate)return;
+ const target=origin||add(V(...camera),mul(direction(),1.4));
+ dodecaFX.emit(target,Math.max(matter,result.added||0,1));redraw=true;updateDodecaWallet();
+ const now=performance.now();dodecaToastAmount=(now-dodecaToastAt<250?dodecaToastAmount:0)+(result.added||0);dodecaToastAt=now;
+ document.getElementById('dodeca-reward-value').textContent=dodecaSandbox()?'∞ Dodecaedros':dodecaToastAmount?'+'+dodecaToastAmount+' Dodecaedros':'Esencia recibida';
+ document.getElementById('dodeca-reward-detail').textContent=dodecaSandbox()?'Banco libre · todas las mejoras disponibles':label+(result.added?'': ' · '+formatWeight(workshopProfile.matterRemainder)+' / 1 de esencia acumulada');
+ const toast=document.getElementById('dodeca-reward');toast.hidden=false;
+ clearTimeout(dodecaRewardTimer);dodecaRewardTimer=setTimeout(()=>{toast.hidden=true;},3200);
+}
+function dodecaCargoMatter(c){return c.units??c.required;}
+function commitDodecaReward(result){
+ if(!result.ok||result.sandbox||result.duplicate)return result;
+ const previous=workshopProfile;workshopProfile=result.profile;
+ if(persistWorkshop())return result;
+ workshopProfile=previous;
+ const error='No se pudo guardar la esencia. La carga se conserva; libera espacio en el navegador y reintenta la entrega.';
+ announce(error);return {...result,ok:false,profile:previous,added:0,error};
+}
+function awardDodecaDelivery(key,ordinal,matter,origin,missionKey=null){
+ const options={sandbox:dodecaSandbox()};
+ let result=QBitsWorkshop.awardDelivery(workshopProfile,{key,ordinal,matter},options);
+ // Shipment and final mission bonus share one durable transaction. A failed
+ // storage write leaves both the original matter and the previous wallet intact.
+ if(result.ok&&missionKey){
+  const mission=QBitsWorkshop.awardMission(result.profile,missionKey,options);
+  result=mission.ok?{...result,profile:mission.profile,added:result.added+mission.added,duplicate:result.duplicate&&mission.duplicate}:mission;
+ }
+ result=commitDodecaReward(result);
+ if(!result.ok){announce(result.error);return result;}
+ dodecaReward(result,origin,matter,missionKey?'Entrega y misión completadas':'Entrega aprobada');return result;
+}
+function awardDodecaMission(key,origin){
+ const result=commitDodecaReward(QBitsWorkshop.awardMission(workshopProfile,key,{sandbox:dodecaSandbox()}));
+ if(!result.ok){announce(result.error);return result;}
+ dodecaReward(result,origin,0,'Misión completada');return result;
+}
+function awardWorkshopCredits(){
+ if(dodecaSandbox())return {profile:workshopProfile,added:0,awardedLevels:[]};
+ const result=QBitsWorkshop.awardCompleted(workshopProfile,story.progress);workshopProfile=result.profile;
+ if(result.added){const saved=persistWorkshop();dodecaReward({...result,ok:true},null,0,'Misión completada');if(!saved)announce('Recompensa recibida en esta sesión; el navegador no pudo guardar el saldo.');}
+ updateDodecaWallet();return result;
+}
+function purchaseWorkshopResearch(key){
+ if(dodecaSandbox()){announce('Banco libre · todas las investigaciones están disponibles.');return true;}
+ awardWorkshopCredits();const result=QBitsWorkshop.purchase(workshopProfile,key,story.progress);
+ if(!result.ok){announce(result.error);return false;}
+ workshopProfile=result.profile;const saved=persistWorkshop();updateDodecaWallet();
+ announce('Investigado · '+QBitsWorkshop.RESEARCH.find(item=>item.id===key).label+' · '+result.cost+' Dodecaedros'+(saved?'':' · solo en esta sesión; no se pudo guardar'));return true;
+}
+function purchaseDodecaUnlock(key){
+ if(dodecaSandbox()){announce('Banco libre · este desbloqueo está disponible.');return true;}
+ awardWorkshopCredits();const result=QBitsWorkshop.purchaseUnlock(workshopProfile,key,story.progress);
+ if(!result.ok){announce(result.error);return false;}
+ workshopProfile=result.profile;const saved=persistWorkshop();updateDodecaWallet();syncUnitControls();
+ announce('Desbloqueado · '+QBitsWorkshop.UNLOCKS.find(item=>item.id===key).label+' · '+result.cost+' Dodecaedros'+(saved?'':' · solo en esta sesión; no se pudo guardar'));return true;
+}
+function selectDodecaNeon(key){
+ if(dodecaSandbox()){
+  if(key!=='default'&&!QBitsWorkshop.UNLOCKS.some(item=>item.id===key&&item.rgb))return false;
+  sandboxNeon=key;
+ }else{
+  const result=QBitsWorkshop.selectNeon(workshopProfile,key);if(!result.ok){announce(result.error);return false;}
+  workshopProfile=result.profile;if(!persistWorkshop())announce('Color aplicado solo en esta sesión.');
+ }
+ redraw=true;announce(key==='default'?'Color original de las rutas':QBitsWorkshop.UNLOCKS.find(item=>item.id===key).label+' aplicado a las rutas');return true;
+}
+function dodecaNeonColor(){const key=dodecaSandbox()?sandboxNeon:workshopProfile.neon;return QBitsWorkshop.UNLOCKS.find(item=>item.id===key)?.rgb||null;}
+function dodecaTorqueProgress(source=story.progress){
+ const progress={...source};
+ if(QBitsWorkshop.hasUnlock(workshopProfile,'torque2',progress))progress.level16=true;
+ if(QBitsWorkshop.hasUnlock(workshopProfile,'torque3',progress))progress.level18=true;
+ return progress;
+}
+function drawDodecahedra(){
+ if(!dodecaFX.count)return;
+ const frame=dodecaFX.batches(cullingLab.renderView?.eye||camera);dodecaGeometry||=gl.createBuffer();
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ for(const batch of frame.triangles){
+  if(!batch.count)continue;bindGeometry(dodecaGeometry);gl.bufferData(gl.ARRAY_BUFFER,batch.data.subarray(0,batch.count*6),gl.DYNAMIC_DRAW);
+  gl.uniform1f(uniforms.uKind,3);setPose(V(),Q(),V(1,1,1));tint(...batch.color);submitDraw(gl.TRIANGLES,0,batch.count);
+ }
+ drawWideLines(frame.glints,frame.glintColor,1.4);gl.depthMask(true);gl.disable(gl.BLEND);
+}
 function setupWorkshop(){
  if(story.scene!=='lab'||puzzle.active)return null;
  if(!workshopPlacement)return null;
@@ -15499,14 +15625,15 @@ function showExternalBatteryMenu(id){
 }
 function workshopPanelSnapshot(){
  const hit=workshopTarget(),counts=hit?.g.block?.counts||[hit?.g.parts.length||1,1,1];
- return {credits:workshopProfile.credits,bench:workshopProfile.bench,target:hit?{id:hit.part.id,count:hit.g.parts.length,battery:isExternalBattery(hit.part),name:hit.part.mood.name,summary:hit.part.mood.name+' · '+hit.g.parts.length+' pieza'+(hit.g.parts.length===1?'':'s')+' sobre la mesa',dimensions:{x:counts[0],y:counts[1],z:counts[2]}}:null};
+ const profile=effectiveWorkshopProfile();
+ return {credits:profile.credits,dodecahedra:profile.dodecahedra,infinite:!!profile.infinite,researchOnly:workshopResearchRemote,bench:profile.bench,target:hit?{id:hit.part.id,count:hit.g.parts.length,battery:isExternalBattery(hit.part),name:hit.part.mood.name,summary:hit.part.mood.name+' · '+hit.g.parts.length+' pieza'+(hit.g.parts.length===1?'':'s')+' sobre la mesa',dimensions:{x:counts[0],y:counts[1],z:counts[2]}}:null};
 }
 function workshopUpgradePreview(hit,patch){
  if(!hit)return {error:'Deja una pieza sobre la mesa para adaptarla.'};
  if(isExternalBattery(hit.part))return {error:'Restaura primero los cubos de la batería desde la pestaña Baterías.'};
  if(!onWorkshop(hit.p)||(held?.items||(held?[held]:[])).some(item=>item.g===hit.g))return {error:'Deja la pieza sobre la mesa y suéltala.'};
  const component=rotorConnectedGroups([hit.g]);if(component.some(g=>g.route||g.pendingMoodOrder||g.haulJob||g.blueprintJob)||rotors.some(r=>r.enabled&&rotorGroups(r).some(g=>component.includes(g))))return {error:'Detén el mecanismo antes de adaptarlo.'};
- return QBitsWorkshop.planPartUpgrade(hit.part,patch,workshopProfile);
+ return QBitsWorkshop.planPartUpgrade(hit.part,patch,effectiveWorkshopProfile());
 }
 function workshopPanelInspect(draft,snapshot=workshopPanelSnapshot()){
  const hit=snapshot.target&&rotorPart(snapshot.target.id),model={title:'Resultado',description:'',intro:'',options:[],fields:[],facts:[],preview:{kind:'piece',size:[1,1,1]},allowed:false,error:'',applyLabel:'Aplicar',action:null,targetId:hit?.part.id};
@@ -15516,10 +15643,23 @@ function workshopPanelInspect(draft,snapshot=workshopPanelSnapshot()){
   model.facts=[['En la mesa',snapshot.target?.count||0],['Necesarios',dimensions.x*dimensions.y*dimensions.z],['Resultado',dimensions.x+' × '+dimensions.z+' × '+dimensions.y]];model.error=plan.error||'';model.allowed=!!plan.ok;model.applyLabel='Formar cuerpo';model.action={kind:'body',dimensions};return model;
  }
  if(draft.tab==='upgrades'){
-  model.modes=[{id:'adapt',label:'Adaptaciones'},{id:'research',label:'Investigaciones'}];
-  if(draft.mode==='research'){
-   const entries=QBitsWorkshop.availableResearch(workshopProfile,story.progress);model.intro='Investiga una vez. Después puedes aplicar esa mejora sin volver a pagar.';model.options=entries.map(item=>({id:'research:'+item.id,title:item.label,subtitle:item.owned?'Investigado':item.cost+' créditos',note:!item.owned&&!item.available?item.reason:''}));
-   const item=entries.find(item=>'research:'+item.id===draft.choice)||entries[0];model.title=item.label;model.description='Desbloquea una opción del taller';model.preview={kind:'research',size:[1,1,1],caption:'La investigación desbloquea la mejora; no modifica la pieza'};model.facts=[['Costo',item.cost+' créditos'],['Disponibles',snapshot.credits],['Estado',item.owned?'Investigado':item.available?'Disponible':'Bloqueado']];model.allowed=item.available;model.error=item.owned?'':item.reason;model.note=item.owned?'Esta investigación ya está disponible.':'';model.applyLabel=item.owned?'Investigado':'Investigar · '+item.cost+' créditos';model.action={kind:'research',key:item.id};return model;
+  model.modes=workshopResearchRemote?[]:[{id:'adapt',label:'Adaptaciones'},{id:'research',label:'Mejoras y desbloqueos'}];
+  if(workshopResearchRemote||draft.mode==='research'){
+   const profile=effectiveWorkshopProfile(),selectedNeon=dodecaSandbox()?sandboxNeon:workshopProfile.neon;
+   const entries=[...QBitsWorkshop.availableResearch(profile).map(item=>({...item,type:'research'})),
+    ...QBitsWorkshop.availableUnlocks(profile,story.progress).map(item=>({...item,type:'unlock'})),
+    {id:'default',type:'neon',label:'Color original de las rutas',cost:0,owned:true,available:true,description:'Usa el color que elegiste en Configuración.'}];
+   model.intro=profile.infinite?'Banco de pruebas: todas las mejoras están disponibles. Puedes probar cualquier color.':'La materia aprobada se transforma en esencia. Invierte Dodecaedros una vez; las mejoras quedan disponibles en tus misiones.';
+   model.options=entries.map(item=>({id:item.type+':'+item.id,title:item.label,subtitle:item.owned?(item.rgb||item.type==='neon'?selectedNeon===item.id?'En uso':'Disponible':'Desbloqueado'):item.cost+' Dodecaedros',note:!item.owned&&!item.available?item.reason:''}));
+   const item=entries.find(item=>item.type+':'+item.id===draft.choice)||entries[0],cosmetic=!!item.rgb||item.type==='neon',equipped=cosmetic&&selectedNeon===item.id;
+   model.title=item.label;model.description=item.description||'Capacidad del taller disponible para tus piezas';
+   model.preview={kind:'currency',mesh:QBDodecahedronFX.geometry,swatch:item.swatch,caption:'Dodecaedro · esencia para mejorar y desbloquear'};
+   model.facts=[['Costo',item.cost+' Dodecaedros'],['Saldo',QBitsWorkshop.formatCurrency(profile.credits)],['Estado',equipped?'En uso':item.owned?'Desbloqueado':item.available?'Disponible':'Bloqueado']];
+   model.allowed=cosmetic&&item.owned?!equipped:item.available;model.error=item.owned?'':item.reason;
+   model.note=profile.infinite?'Saldo infinito exclusivo del banco de pruebas.':item.owned?'Este desbloqueo ya pertenece a tu progreso.':'';
+   model.help='1 unidad de materia aprobada = 1 Dodecaedro. Las fracciones se acumulan. Misión completada: +12 una sola vez. La materia blanca se conserva como recurso físico; las mejoras se aplican sobre una pieza existente en la mesa.';
+   model.applyLabel=cosmetic&&item.owned?(equipped?'En uso':'Usar color'):item.owned?'Desbloqueado':(item.type==='research'?'Investigar':'Desbloquear')+' · '+item.cost+' Dodecaedros';
+   model.action={kind:cosmetic&&item.owned?'neon':item.type,key:item.id};return model;
   }
   const labels={sensor:'Sensor configurable',trajectory:'Cubo de trayectoria',receiver:'Receptor de trayectoria',battery:'Reserva interna',lightweight:'Estructura ligera',movement:'Movimiento',restore:'Restaurar pieza'};
   model.intro='Elige una adaptación y revisa el resultado antes de aplicarla.';model.options=Object.entries(labels).map(([key,title])=>({id:'upgrade:'+key,title,subtitle:{sensor:'Contacto, movimiento, láser o peso',trajectory:'Dos caras iguales marcan inicio y final',receiver:'El mecanismo reconoce una ruta asignada',battery:'Más autonomía en la misma pieza',lightweight:'Menos peso; también menos agarre',movement:'Más velocidad; mayor consumo',restore:'Retira las adaptaciones y desvincula su ruta'}[key]}));
@@ -15546,10 +15686,12 @@ function workshopPanelInspect(draft,snapshot=workshopPanelSnapshot()){
  model.error=batteryWorkshopCheck(hit?.part.id,count);model.allowed=!model.error;model.applyLabel='Crear batería '+['','I','II','III'][count];model.action={kind:'battery',count};return model;
 }
 function workshopPanelApply(draft,model){
- if(!tabletNearBench())return {ok:false,message:'Acércate a la mesa para aplicar el cambio.'};
  let ok=false;const action=model.action;if(!action)return {ok:false,message:'Elige una operación disponible.'};
+ if(!['research','unlock','neon'].includes(action.kind)&&!tabletNearBench())return {ok:false,message:'Acércate a la mesa para aplicar el cambio.'};
  if(action.kind==='body')ok=workshopBodyApply(model.targetId,action.dimensions);
  else if(action.kind==='research')ok=purchaseWorkshopResearch(action.key);
+ else if(action.kind==='unlock')ok=purchaseDodecaUnlock(action.key);
+ else if(action.kind==='neon')ok=selectDodecaNeon(action.key);
  else if(action.kind==='upgrade')ok=applyWorkshopUpgrade(model.targetId,action.patch);
  else if(action.kind==='restore-battery')ok=restoreExternalBattery(model.targetId);
  else if(action.kind==='battery')ok=createExternalBattery(model.targetId,action.count);
@@ -15557,19 +15699,20 @@ function workshopPanelApply(draft,model){
 }
 function initWorkshopPanel(){if(!workshopPanel&&window.QBitsWorkshopPanel)workshopPanel=window.QBitsWorkshopPanel.create({snapshot:workshopPanelSnapshot,inspect:workshopPanelInspect,apply:workshopPanelApply,onClose:()=>closeWorkshopPanel(true)});return workshopPanel;}
 function openWorkshopPanel(tab='batteries'){
+ workshopResearchRemote=false;
  if(story.scene!=='lab'||puzzle.active||story.mode!=='playing'||story.transition)return false;
  if(!setupWorkshop()){announce('Coloca la mesa desde Q → Equipo.');return false;}
  if(!tabletNearBench()){announce('Acércate a la mesa para trabajar.');return false;}
  if(!initWorkshopPanel())return false;awardWorkshopCredits();closeCommandMenu(false);closeDetachMenu(false);if(panel.hidden)releaseForTablet();workshopPanel.open(tab);showTablet();return true;
 }
-function closeWorkshopPanel(resume=true){if(!workshopPanel?.isOpen)return;workshopPanel.close();syncTabletMode();if(resume)stowTablet();}
+function closeWorkshopPanel(resume=true){workshopResearchRemote=false;if(!workshopPanel?.isOpen)return;workshopPanel.close();syncTabletMode();if(resume)stowTablet();}
 function showWorkshopBatteries(){return openWorkshopPanel('batteries');}
 function applyWorkshopUpgrade(id,patch){
  if(story.scene!=='lab'||puzzle.active||!workshopBench){announce('Las adaptaciones se preparan en la mesa del banco de pruebas.');return false;}
  const hit=rotorPart(id);if(!hit||!onWorkshop(hit.p)||held?.items?.some(item=>item.g===hit.g)){announce('Deja la pieza sobre la mesa y suéltala.');return false;}
  const component=rotorConnectedGroups([hit.g]);if(component.some(g=>g.route||g.pendingMoodOrder||g.haulJob||g.blueprintJob)||rotors.some(r=>r.enabled&&rotorGroups(r).some(g=>component.includes(g)))){announce('Detén el mecanismo antes de adaptarlo.');return false;}
  if([...flightStates.values()].some(f=>f.enabled&&f.component?.includes(hit.g))){announce('Aterriza y detén el mecanismo antes de adaptarlo.');return false;}
- awardWorkshopCredits();const parts=worldParts(hit.g),at=parts.findIndex(p=>p.id===id),plan=QBitsWorkshop.planPartUpgrade(parts[at],patch,workshopProfile);
+ awardWorkshopCredits();const parts=worldParts(hit.g),at=parts.findIndex(p=>p.id===id),plan=QBitsWorkshop.planPartUpgrade(parts[at],patch,effectiveWorkshopProfile());
  if(plan.error){announce(plan.error);return false;}
  const trajectoryChange=Object.prototype.hasOwnProperty.call(patch,'trajectory'),oldCapacity=QBitsWorkshop.batteryCapacity(hit.part);
  if(trajectoryChange&&patch.trajectory===null&&hit.part.mood.trajectory!==undefined){
@@ -15597,7 +15740,9 @@ function openWorkshopMenu(dir=direction()){
  return openWorkshopPanel('batteries');
 }
 function showWorkshopResearch(){
- if(!openWorkshopPanel('upgrades'))return false;workshopPanel.setMode('research');return true;
+ if(story.mode!=='playing'||story.transition||!initWorkshopPanel())return false;
+ awardWorkshopCredits();closeCommandMenu(false);closeDetachMenu(false);if(panel.hidden)releaseForTablet();
+ workshopResearchRemote=true;workshopPanel.open('upgrades');workshopPanel.setMode('research');showTablet();return true;
 }
 function sensorMotorKey(r){return r.aId+'-'+r.bId;}
 function sensorGroup(kind,name,members){
@@ -16170,7 +16315,8 @@ LEVELS.push(...QBitsReconfiguration.levels);
 chapters.push(...QBitsAutomation.chapters);
 LEVELS.push(...QBitsAutomation.levels);
 function certifiedAutomation(){return story.scene==='campaign'&&!!(story.campaign?.automation||story.campaign?.production);}
-function campaignTorqueCap(){return (story.campaign?.production?.goal?.maxTorque??story.campaign?.automation?.certified?.maxTorque)??QBitsProgression.capFor(QBitsProgression.effectiveTier(Number(story.progress.torqueTier||1),story.progress));}
+function finiteTorqueContext(){return story.scene==='campaign'||sceneAuthoringActive&&hubMode!=='setup';}
+function campaignTorqueCap(){return (story.campaign?.production?.goal?.maxTorque??story.campaign?.automation?.certified?.maxTorque)??QBitsProgression.capFor(QBitsProgression.effectiveTier(Number(story.progress.torqueTier||1),dodecaTorqueProgress()));}
 function automationIntervention(reason){
  noteSaveActivity();
  productionIntervention(reason);
@@ -16310,9 +16456,10 @@ function productionTrayItem(s,g){
 }
 function productionTrayIssue(s){
  const loads=s.tray.loads,expected=s.goal.packages?s.goal.target:1;
+ const travel=s.tray.phase==='sending'?(1-hubTravel(s.tray))*.52:0;
  if(loads.length!==expected)return 'La bandeja no contiene la tanda completa.';
  for(const g of loads){
-  if(!liveGroups.has(g)||g.robotHeld||held?.items?.some(i=>i.g===g)||g.body.position.distanceTo(g.deliverySlot)>.015)return 'La carga cambió durante la verificación.';
+  if(!liveGroups.has(g)||!g.deliverySlot||g.robotHeld||held?.items?.some(i=>i.g===g)||Math.hypot(g.body.position.x-g.deliverySlot.x-travel,g.body.position.y-g.deliverySlot.y,g.body.position.z-g.deliverySlot.z)>.015)return 'La carga cambió durante la verificación.';
   const item=productionTrayItem(s,g);
   if(s.goal.packages){
    if(g.parts.some(p=>p.mood.production?.role!=='package')||!s.ledger.packed.some(p=>p.ids.length===item.ids.length&&p.ids.every(id=>item.ids.includes(id)&&s.ledger.status[id]==='packed')))return 'El HUB requiere paquetes A + B de este lote.';
@@ -16348,10 +16495,14 @@ function receiveProductionTray(s,dt){
   const distance=(1-hubTravel(t))*.52;
   for(const g of t.loads){g.body.position.x=g.deliverySlot.x+distance;g.body.aabbNeedsUpdate=true;}
   if(t.time<hub.timings.slide)return false;
-  for(const g of t.loads){
-   if(!QBitsProduction.accept(s.ledger,productionTrayItem(s,g))){hubPhase(t,'error');productionFail(s,'El HUB rechazó el lote.');return false;}
-   removeGroup(g);
-  }
+  const issue=productionTrayIssue(s);if(issue){hubPhase(t,'error');productionFail(s,issue);return false;}
+  const accepted={...s.ledger,status:{...s.ledger.status},accepted:s.ledger.accepted.slice()};
+  for(const g of t.loads)if(!QBitsProduction.accept(accepted,productionTrayItem(s,g))){hubPhase(t,'error');productionFail(s,'El HUB rechazó el lote.');return false;}
+  const essenceMatter=t.loads.reduce((sum,g)=>sum+g.parts.reduce((n,p)=>n+p.weight,0),0),essenceOrigin=V(1.55,s.surface+.16,s.z);
+  const reward=awardDodecaDelivery('production:'+story.level,s.goal.packages?1:accepted.accepted.length,essenceMatter,essenceOrigin);
+  if(!reward.ok){hubPhase(t,'error');productionFail(s,reward.error);return false;}
+  Object.assign(s.ledger,{status:accepted.status,accepted:accepted.accepted});
+  for(const g of t.loads)removeGroup(g);
   t.loads=[];hubPhase(t,'rest');return true;
  }
  if(t.phase==='rest'&&t.time>=hub.timings.rest)hubPhase(t,'opening');
@@ -16927,6 +17078,7 @@ for(const [id,action]of [['culling-toggle',toggleCulling],['culling-observer',()
 // matches the frame presented. Input, HUD, simulation and its clocks keep ticking.
 let quietCanvas=null;
 function quietLab(){
+ if(dodecaFX.count)return false;
  return story.scene==='lab'&&story.mode==='playing'&&!story.transition&&!story.passage&&!story.firstCycle&&!story.campaign&&
   groups.length>=128&&groups.length<=MAX_QUBITS&&!awakeGroups.size&&!puzzle.active&&
   !cullingLab.stats&&!cullingLab.observer&&!cullingLab.benchmark&&!held&&!snap&&!heldFocus.amount&&
@@ -17043,7 +17195,7 @@ function renderScene(time=performance.now(),quietState=null){
   bindGeometry(geometry);
   gl.uniform1f(uniforms.uKind,0);
   submitDraw(gl.TRIANGLES,0,36);
-  drawStoryWorld();drawQubits(quietState);drawStoryGlass();
+  drawStoryWorld();drawQubits(quietState);drawStoryGlass();drawDodecahedra();
   if(cullingLab.renderView)drawCullingObserver();
   if(focused)compositeHeldFocus(destination);
   if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();if(measured){const passes=visuals.bloom&&visuals.bloomStrength>0?3:1;renderCounts.calls+=passes;renderCounts.triangles+=passes*2;}}
@@ -17177,12 +17329,12 @@ function frame(time=performance.now()) {
     requestAnimationFrame(nextFrame);return;
   }
   tickStory(dt,false);
-  refreshTabletCharge(time);
+  refreshTabletCharge(time);updateDodecaWallet();
   liveMechanismPanel(time);
   const frozen=storySuspended()||!!story.transition;
   if(tabletVisible()){
    const near=tabletNearBench();
-   if(workshopPanel?.isOpen&&!near){closeWorkshopPanel(false);switchPanelTab(tabletTab);}
+   if(workshopPanel?.isOpen&&!workshopResearchRemote&&!near){closeWorkshopPanel(false);switchPanelTab(tabletTab);}
    if(tabletEl('tablet-workshop').disabled===near)syncTabletMode();
   }
   const active=(gameInputActive()||tabletVisible())&&!document.hidden&&!frozen;

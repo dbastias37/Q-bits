@@ -1,0 +1,56 @@
+/* Essence uses the same twelve-faced jewel in the world, HUD and tablet. */
+.dodeca-icon {display:block;flex:none;width:26px;height:26px;object-fit:contain;pointer-events:none}
+#dodeca-wallet {
+ position:fixed;top:max(12px,env(safe-area-inset-top));right:max(110px,env(safe-area-inset-right));z-index:25;
+ display:flex;align-items:center;gap:6px;box-sizing:border-box;min-height:34px;max-width:calc(100vw - 132px);
+ margin:0;padding:2px 10px 2px 5px;border:1px solid #bdceca;border-radius:5px;
+ background:#f7fcfaed;color:#174f52;box-shadow:0 2px 9px #153a3510;
+ font:600 13px/1.2 var(--font-info,system-ui),sans-serif;font-variant-numeric:tabular-nums;
+ letter-spacing:0;text-transform:none;cursor:pointer;touch-action:manipulation;
+}
+#dodeca-wallet:hover {background:#fff;border-color:#6faaa4}
+#dodeca-wallet:focus-visible {outline:2px solid #147f84;outline-offset:3px}
+#dodeca-wallet small {font:10px/1.3 var(--font-info,system-ui),sans-serif;color:#527b78;white-space:nowrap}
+#dodeca-balance {min-width:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body[data-dodeca-mode='infinite'] #dodeca-balance {font-size:20px;font-weight:500;line-height:1}
+#dodeca-reward {
+ position:fixed;top:max(62px,calc(env(safe-area-inset-top) + 50px));right:max(26px,env(safe-area-inset-right));z-index:24;
+ display:grid;gap:4px;box-sizing:border-box;width:max-content;max-width:min(280px,calc(100vw - 36px));
+ padding:10px 13px;border:1px solid #bdd9d1;border-left:3px solid #33aaa7;border-radius:5px;
+ background:#f2fcf8f2;color:#165c59;box-shadow:0 4px 15px #113d2c14;pointer-events:none;
+ font:600 15px/1.25 var(--font-info,system-ui),sans-serif;font-variant-numeric:tabular-nums;letter-spacing:0;
+}
+#dodeca-reward-value {display:block}
+#dodeca-reward-detail {display:block;max-width:100%;font:12px/1.45 var(--font-info,system-ui),sans-serif;color:#466a62;overflow-wrap:anywhere}
+#panel.tablet #tablet-dodeca {
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:0 1 auto;
+ padding:3px 6px;min-height:28px;max-width:100%;white-space:nowrap;color:var(--aqua);
+}
+#tablet-dodeca .dodeca-icon {width:21px;height:21px;filter:drop-shadow(0 0 2px #8cf4ec38)}
+#tablet-dodeca-balance {min-width:8px;max-width:80px;overflow:hidden;text-overflow:ellipsis;font:600 11px/1.2 var(--font-info,system-ui),sans-serif;font-variant-numeric:tabular-nums}
+#panel.tablet #tablet-dodeca small,#tablet-dodeca .dodeca-name {font:9px/1.2 var(--font-info,system-ui),sans-serif;color:inherit}
+#dodeca-wallet[hidden],#dodeca-reward[hidden],#tablet-dodeca[hidden],
+body:not([data-game-mode='playing']) :is(#dodeca-wallet,#dodeca-reward),
+body[data-booting='true'] :is(#dodeca-wallet,#dodeca-reward),
+body[data-transitioning='true'] :is(#dodeca-wallet,#dodeca-reward),
+body:has(#culling-hud:not([hidden])) #dodeca-reward {display:none!important}
+@media (max-width:680px) {
+ #dodeca-wallet {gap:4px;max-width:112px;min-height:36px;padding:2px 7px 2px 4px;font-size:12px}
+ #dodeca-wallet small {display:none}
+ #dodeca-wallet .dodeca-icon {width:24px;height:24px}
+ #dodeca-reward {right:12px;max-width:230px;padding:8px 10px;font-size:14px}
+ #dodeca-reward-detail {font-size:11px}
+ body[data-benchmark='true'] #dodeca-wallet {right:max(12px,env(safe-area-inset-right));max-width:72px}
+ body:has(#matter-monitor:not([hidden])) #dodeca-wallet {right:max(12px,env(safe-area-inset-right));top:max(56px,calc(env(safe-area-inset-top) + 44px));max-width:94px}
+ body:has(#matter-monitor:not([hidden])) #dodeca-reward,body[data-benchmark='true'] #dodeca-reward {display:none!important}
+}
+@container tablet (max-width:450px) {
+ #panel.tablet #tablet-dodeca {gap:3px;padding:3px 5px}
+ #tablet-dodeca .dodeca-icon {width:18px;height:18px}
+ #panel.tablet #tablet-dodeca small,#tablet-dodeca .dodeca-name {display:none}
+ #tablet-dodeca-balance {max-width:70px}
+}
+@media (prefers-reduced-motion:no-preference) {
+ #dodeca-reward:not([hidden]) {animation:dodeca-arrival .24s ease-out both}
+}
+@keyframes dodeca-arrival {from {opacity:0;transform:translateY(-5px)} to {opacity:1;transform:translateY(0)}}
