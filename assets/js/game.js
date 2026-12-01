@@ -8261,6 +8261,77 @@ function isExternalBattery(part){return !!externalBatteryState(part);}
 function batterySceneScale(){return story.scene==='lab'?30:15;}
 function externalBatteryCapacity(part){const reservoir=powerReservoirCell(part);return reservoir?reservoir.capacity:isExternalBattery(part)?60*batterySceneScale():0;}
 function externalBatteryComponent(subject){return rotorConnectedGroups(powerSubjectGroups(subject));}
+// A power command owns the selected mechanical assembly, never every consumer
+// of a shared cable. Merely resting on another machine does not join its scope.
+function mechanismPowerScope(subject){
+ const seeds=[];
+ function collect(value){
+  if(Array.isArray(value)){for(const item of value)collect(item);return;}
+  if(Number.isSafeInteger(value)){collect(rotorPart(value));return;}
+  if(value?.g){collect(value.g);return;}
+  if(value?.rotorIds){for(const rotor of rotorSetMembers(value))collect(rotor);return;}
+  for(const g of powerSubjectGroups(value))if(liveGroups.has(g))seeds.push(g);
+ }
+ collect(subject);
+ const component=rotorConnectedGroups(seeds),members=new Set(component);
+ const batteries=component.flatMap(g=>g.parts.filter(isExternalBattery));
+ const motors=rotors.filter(r=>rotorGroups(r).some(g=>members.has(g)));
+ const belts=conveyors.filter(c=>members.has(rotorPart(c.baseId)?.g));
+ const arms=robotArms.filter(a=>members.has(rotorPart(a.baseId)?.g));
+ const flights=[...new Set(component.map(flightForGroup).filter(Boolean))];
+ const cutters=component.flatMap(g=>g.parts.filter(p=>validCutterConfig(p.mood.cutter)));
+ const ordinary=motors.filter(r=>!robotArmForRotor(r)&&!sensorBelt(r));
+ const controllerStates=[...ordinary.map(r=>r.enabled),...belts.map(c=>c.running),...arms.map(a=>a.running||a.jogging),...flights.map(f=>f.enabled),...cutters.map(p=>!!cutterRuns.get(p.id)?.enabled)];
+ const batteryStates=batteries.map(p=>externalBatteryState(p).enabled),states=[...controllerStates,...batteryStates];
+ return {groups:component,batteries,motors,belts,arms,flights,cutters,controllerStates,
+  active:states.length>0&&states.every(Boolean),batteriesActive:batteryStates.length>0&&batteryStates.every(Boolean),
+  available:states.length>0};
+}
+function setMechanismPower(subject,enabled,options={}){
+ if(typeof enabled!=='boolean'||certifiedAutomation())return false;
+ const scope=mechanismPowerScope(subject),batteriesOnly=options.batteriesOnly===true;
+ if(!scope.available||batteriesOnly&&!scope.batteries.length)return false;
+ if(enabled&&!batteriesOnly&&(held?.items||(held?[held]:[])).some(item=>scope.groups.includes(item.g))){announce('Suelta el mecanismo antes de iniciar.');return false;}
+ const setBatteries=()=>{
+  for(const part of scope.batteries)part.mood.externalBattery={...externalBatteryState(part),enabled};
+  invalidatePowerSupplyCache();
+ };
+ // A battery-only command changes the switch, not the controller's orders.
+ // The normal power step handles empty cells and loss of electrical supply.
+ if(batteriesOnly){setBatteries();automationIntervention();noteSaveActivity();redraw=true;return true;}
+ trajectoryStopForGroups(scope.groups);
+ automationIntervention('Energía del conjunto ajustada: ensayo reiniciado.');
+ let ok=true;
+ if(enabled){
+  setBatteries();
+  // Takeoff owns its chassis anchors; a carried arm/belt must start afterward.
+  for(const flight of scope.flights)if(!flight.enabled&&!startFlight(flight))ok=false;
+  if(scope.motors.length&&!sensorGroupCommand({members:scope.motors},'start'))ok=false;
+  for(const part of scope.cutters)if(!setCutterEnabled(part.id,true,{groups:scope.groups}))ok=false;
+ }else{
+  if(scope.motors.length&&!sensorGroupCommand({members:scope.motors},'stop'))ok=false;
+  for(const flight of scope.flights)stopFlight(flight);
+  for(const part of scope.cutters)if(!setCutterEnabled(part.id,false,{manualStop:true}))ok=false;
+  setBatteries();
+ }
+ noteSaveActivity();redraw=true;
+ if(enabled){
+  const after=mechanismPowerScope(scope.groups);ok=ok&&after.active;
+  if(!ok)announce(scope.arms.find(a=>!a.running&&!a.jogging)?.status||scope.belts.find(c=>!c.running)?.status||scope.flights.find(f=>!f.enabled)?.status||'No se pudo iniciar todo el conjunto · revisa energía, montaje y configuración');
+ }
+ return ok;
+}
+function quickMechanismPower(){
+ if(!gameInputActive()||!storyActionAllowed()||storySuspended()||held||marquee||creationPreview||pendingUnitCreation||powerDraft||trajectoryDraft||robotPoseDraft||shelfPreview||familyPlacement||sceneAuthoringMarkerDraft)return false;
+ const selectedMotors=selectedRotors(),team=selectedTeam();
+ const hit=aimQubit()||selected;
+ const subject=selectedMotors.length?{rotorIds:selectedMotors.map(r=>r.id)}:team.length>1?team:hit;
+ const scope=mechanismPowerScope(subject);if(!scope.available)return false;
+ const batteriesOnly=!selectedMotors.length&&team.length<=1&&isExternalBattery(hit?.part);
+ const enabled=!(batteriesOnly?scope.batteriesActive:scope.active);
+ if(setMechanismPower(subject,enabled,{batteriesOnly}))announce(batteriesOnly?(enabled?'Todas las baterías del conjunto encendidas':'Todas las baterías del conjunto apagadas'):(enabled?'Mecanismos y baterías del conjunto encendidos':'Mecanismos y baterías del conjunto apagados'));
+ return true;
+}
 // Cache candidates, never charge or activation. Pinzas, belts, drones and
 // motors can consume the same cells at different points of this substep.
 function externalBatteryCandidates(component){
@@ -8687,6 +8758,7 @@ function handleWheel(event){
 }
 canvas.addEventListener('wheel',handleWheel,{passive:false});
 function handleKey(event){
+ if(event.code==='KeyE'&&(event.repeat||event.ctrlKey||event.altKey||event.metaKey||editableTarget(event.target)||editableTarget(document.activeElement)))return;
  if(sceneAuthoringActive&&sceneAuthoringMarkerDraft&&event.code==='Escape'&&!event.repeat){event.preventDefault();cancelSceneAuthoringMarker();return;}
  if(sceneAuthoringActive&&sceneAuthoringPlacement&&creationPreview?.authoring){
   if(event.code==='Escape'&&!event.repeat){event.preventDefault();cancelSceneAuthoringPlacement();return;}
@@ -14300,7 +14372,7 @@ function sendMaterial(cargo,chosen=null){
  if(count<cargo.required){announce('Se necesitan '+cargo.required+' Q-bits disponibles en el suelo. Libera al equipo de sus otras tareas.');return false;}
  const success=beginHaul(cargo,team,cargo.source.intake);if(success){hideStoryDialogue();storyObjective('Equipo en camino · '+cargo.required+' Q-bits\nPuedes acompañarlos o preparar el siguiente mecanismo.');}return success;
 }
-function interactMaterial(){if(openingInteract())return;if(openWorkshopMenu())return;if(story.scene!=='campaign'||story.encounter)return;if(openReconfigurationMenu()||openProductionMenu())return;const hit=aimCargo(4);if(hit?.cargo.source){if(hit.cargo.job)announce('El equipo ya está trabajando. Clic derecho para cambiar o detener la orden.');else sendMaterial(hit.cargo);}}
+function interactMaterial(){if(openingInteract())return;if(openWorkshopMenu())return;if(quickMechanismPower())return;if(story.scene!=='campaign'||story.encounter)return;if(openReconfigurationMenu()||openProductionMenu())return;const hit=aimCargo(4);if(hit?.cargo.source){if(hit.cargo.job)announce('El equipo ya está trabajando. Clic derecho para cambiar o detener la orden.');else sendMaterial(hit.cargo);}}
 function onCampaignPad(g){
  const buttons=activePressureButtons();
  // Most lab scenes have no pressure pads; they need no group geometry here.
@@ -15612,9 +15684,12 @@ function showExternalBatteryGuide(id=null){
 }
 function showExternalBatteryMenu(id){
  const hit=rotorPart(id),info=externalBatteryPackInfo(id);if(!hit||!info)return;
+ const power=mechanismPowerScope(hit);
  selected={g:hit.g,part:hit.part};const items=[
   {label:info.percent+' % · '+(info.enabled?'activa':'apagada'),disabled:true,run:()=>{}},
   {label:info.enabled?'Apagar batería':'Activar batería',run:()=>{toggleExternalBattery(id,!info.enabled);showExternalBatteryMenu(id);}},
+  {label:'Encender todas las baterías',disabled:power.batteriesActive||certifiedAutomation(),run:()=>{setMechanismPower(id,true,{batteriesOnly:true});showExternalBatteryMenu(id);}},
+  {label:'Apagar todas las baterías',disabled:!power.batteries.some(p=>externalBatteryState(p).enabled)||certifiedAutomation(),run:()=>{setMechanismPower(id,false,{batteriesOnly:true});showExternalBatteryMenu(id);}},
   {label:'Tomar batería / mecanismo',disabled:!canCarry([hit.g])||hit.p.distanceTo(V(...camera))>2.8,run:()=>{multiSelection=[];takeSelection({...hit,point:hit.p,distance:hit.p.distanceTo(V(...camera))});}},
   {label:'Guardar mecanismo con batería',run:()=>{saveMechanism(hit.g);captureMouse();}},
   {label:'Cómo conectar y recargar…',run:()=>showExternalBatteryGuide(id)}
@@ -15996,7 +16071,7 @@ function sensorGroupCommand(target,action){
  for(const r of servos){
   if(r.enabled)continue;
   const march=servoMarchMembers(r);
-  if(march.every(m=>servos.has(m)&&!m.enabled)){
+  if(march.length>1&&march.every(m=>servos.has(m)&&!m.enabled)){
    if(!apply(()=>startServoMarch(r),()=>stopServoMarch(servoMarchFor(r))))return false;
   }else if(!apply(()=>startServo(r),()=>sensorCommand(r,'stop')))return false;
  }
@@ -16091,9 +16166,9 @@ function cutterPairGeometry(hit,other){
 function cutterPairMounted(hit,other){
  return hit.g===other.g?hit.g.parts.length>1:!!mechanicalComponentGroups(hit.g)?.includes(other.g);
 }
-function cutterOpposite(hit,mountedOnly=false){
+function cutterOpposite(hit,mountedOnly=false,allowedGroups=null){
  let chosen=null,nearest=Infinity;
- for(const g of groups){if(cutterEmitterBusy(g))continue;
+ for(const g of groups){if(allowedGroups&&!allowedGroups.includes(g)||cutterEmitterBusy(g))continue;
   for(const part of g.parts){
    if(part.id===hit.part.id||!validCutterConfig(part.mood.cutter)||cutterRuns.get(part.id)?.enabled)continue;
    const receiver={g,part};
@@ -16157,7 +16232,7 @@ function setCutterEnabled(id,enabled,options={}){
  }
  if(cutterRuns.get(id)?.enabled)return true;
  if(cutterEmitterBusy(hit.g)){if(!options.automatic)announce('Suelta el láser y termina su movimiento antes de iniciar.');return false;}
- const opposite=cutterOpposite(hit,!!options.automatic);
+ const opposite=cutterOpposite(hit,!!options.automatic,options.groups);
  if(!opposite){
   if(!options.automatic)announce('Se necesitan 2 cubos láser enfrentados · alinea las caras naranjas (máximo 1,5 m).');
   return false;

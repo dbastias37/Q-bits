@@ -141,6 +141,8 @@ Ajusta **Carga máxima de la pinza (u)** y suelta la barra para guardar el valor
 
 En el taller también puedes fabricar baterías con uno, dos o tres cubos normales unidos en línea sobre la mesa. Las baterías fabricadas conservan los julios de esas piezas; no aparecen llenas por fabricarlas.
 
+**Clic derecho sobre una batería → Encender todas las baterías / Apagar todas las baterías** cambia los interruptores del mismo montaje. **E** sobre una batería hace ese cambio conjunto; sobre un mecanismo enciende o apaga sus baterías y controladores. Si hay estados mezclados, enciende todos. Los diálogos, la mesa y las colocaciones conservan su prioridad. [Alcance, cables y controles de energía](CONTROLES_ENERGIA.md).
+
 ## 4 · Tomar, unir, separar y mover
 
 - Crear: abre Q, elige una categoría y un objeto y confirma con clic. Esc cancela la creación pendiente.
