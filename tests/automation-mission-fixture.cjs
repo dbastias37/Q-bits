@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
 const createGame=require('./game-harness.cjs');
+const minerals=require('../assets/js/mineral-farm.js');
 // Integration fixtures use the same placement validator, finite inventory,
 // workshop conversion and welding functions as play. No mentor action is
 // completed by emitting a fabricated tutorial event.
@@ -27,7 +28,7 @@ function firstMineralTrade(game){
  const {t}=game;
  assert(t.missionRequestMaterial());assert(t.farmDesignate(t.V(0,0,-1.55)));
  const f=t.getFarm();
- for(let frame=0;frame<4200;frame++){
+ for(let frame=0;frame<(minerals.duration+65)*60;frame++){
   if(t.navigationJobs.size)game.navigationUntilIdle();
   t.stepSimulation(1/60);
   if(f.phase!=='harvest')continue;
@@ -36,7 +37,7 @@ function firstMineralTrade(game){
    assert(t.farmPick(c));assert(t.farmDeposit(c));
   }
   const kind=Object.keys(f.bins).find(k=>f.bins[k]>=4);
-  if(kind){assert(t.farmSell(kind));return require('../assets/js/mineral-farm.js').ores[kind].reward;}
+  if(kind){assert(t.farmSell(kind));return minerals.ores[kind].reward;}
  }
  assert.fail('the first physical harvest did not reach the handoff');
 }

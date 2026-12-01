@@ -18,10 +18,12 @@ La tienda reserva materia con identidad, masa, procedencia y carga. Al confirmar
 ### Granja mineral
 
 1. Coloca la mesa. En **P → Misiones y tienda**, pulsa **Designar granja mineral**, apunta a un suelo despejado y confirma con un clic. En el banco y en **Puzle 01** encontrarás la misma acción en **P → Puzle**. Si seleccionas compañeros antes de designar el suelo, se dará prioridad a esos Q-bits.
-2. Cuatro compañeros ruedan hasta los extremos de una cruz, mirando hacia el centro. Cuando llegan, empieza una carga de ocho segundos. El círculo se cierra, aparecen el pentágono y las dos estrellas y asciende la partícula. La luz recorre el toroide. Puedes salir de la vista cercana con un clic, una tecla de movimiento o **Esc**.
+2. Cuatro compañeros ruedan hasta los extremos de una cruz, mirando hacia el centro. Cuando los cuatro están en posición, comienza un minuto de invocación. Durante los primeros 40 segundos se dibujan el círculo, el pentágono y las dos estrellas. Entonces asciende la chispa y crece el toroide. Sigue un anillo de luz desde la garganta central. Sube, se ensancha sobre la cara superior, desciende por el exterior y vuelve por debajo al mismo punto. En los últimos cinco segundos, el núcleo toma el color del mineral. La tableta y el indicador de la granja muestran cuántos segundos faltan. Puedes salir de la vista cercana con un clic, una tecla de movimiento o **Esc**.
 3. La invocación expulsa **cinco minerales**. Cuatro salen junto a los compañeros y el quinto en el centro. Abre las órdenes con clic derecho sobre el círculo o con un clic en la bandeja y elige **Llevar al borde**. El transportista empuja los minerales rodando hasta que quedan a tu alcance fuera del círculo.
 4. Haz clic en un mineral del borde y luego en la bandeja. Cada tipo tiene su propio contador. Al reunir cuatro del mismo tipo, abre la bandeja y pulsa la fila del mineral para cobrar los Q-bits. Los minerales restantes quedan acumulados.
 5. Después de la primera venta puedes elegir **Ruta directa a la rampa**. El equipo invoca, empuja y deposita minerales, y envía cada grupo de cuatro automáticamente. **Detener transporte** te devuelve el control. En A y C la recompensa entra a la tienda. En el banco y en Puzle 01 puedes retirar los Q-bits por la salida de la bandeja.
+
+El minuto se mide en tiempo de juego activo aunque baje la tasa de fotogramas. El menú de pausa y las pestañas en segundo plano detienen la cuenta.
 
 | Cuatro cubos de | Q-bits recibidos | Acabado |
 | --- | ---: | --- |
@@ -34,7 +36,7 @@ La tienda reserva materia con identidad, masa, procedencia y carga. Al confirmar
 
 Sólo la primera cosecha guiada de A elige una veta de cuatro unidades del mismo mineral y sortea la quinta. Así puedes aprender el canje en tu primer intento. En las siguientes invocaciones cada uno de los cinco minerales se sortea por separado. Si falta espacio para cinco cuerpos, la granja conserva la tirada hasta que se libere sitio.
 
-[Ver la invocación en el juego](mediciones/granja-mineral/invocacion.webp)
+[Ver la invocación completa a su ritmo de juego](mediciones/granja-mineral/invocacion.webp) · [Seguir el flujo del toroide de frente y en tres cuartos durante diez segundos](mediciones/granja-mineral/flujo-toroidal.webp)
 
 ### Coste de colocar mecanismos
 
@@ -48,7 +50,9 @@ En siete montajes independientes por diseño se contó cada llamada a `world.add
 
 La revisión en Chromium con WebGL y SwiftShader recorrió el menú principal, la designación del terreno, la recogida con el ratón, el depósito de cuatro minerales y el canje. También comprobó que al confirmar el emplazamiento la primera cinta ya estaba montada.
 
-La simulación crea los cinco minerales físicos al terminar el ciclo. El círculo, las estrellas, los filamentos y la luz central comparten geometría estática en la GPU. La formación y el transporte usan el presupuesto de navegación del motor.
+En otra partida con SwiftShader se midió el tiempo de reloj desde la formación de la cruz hasta la aparición de los cinco minerales. La ejecución con el temporizador ligado a los pasos físicos tardó 106,8 s. Con el reloj de juego activo, la cosecha apareció a los 60,3 s en una ejecución de 739 fotogramas.
+
+La simulación crea los cinco minerales físicos al terminar el ciclo. La GPU reutiliza la geometría del círculo, las estrellas y el campo. Dibuja el toroide en una sola llamada y anima sus vértices alrededor del tubo. La prueba GLES sigue un punto desde la garganta hasta la cara superior, el borde exterior, la cara inferior y su origen. La formación y el transporte usan el presupuesto de navegación del motor.
 
 ### Secuencia del Primordial
 
