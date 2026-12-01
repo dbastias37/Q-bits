@@ -335,7 +335,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
   <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
-<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261201-ac1">
+<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261201-mineral-1">
 <link rel="stylesheet" href="assets/css/mission-workshop-panel.css?v=20261201-ac1">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -352,6 +352,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     </div>
     <noscript>Activa JavaScript para entrar a Q-bits.</noscript>
   </section>
+  <aside id="farm-hud" hidden aria-label="Granja mineral"><strong>Granja mineral</strong><p id="farm-status"></p><p id="farm-counts"></p><button type="button" id="farm-orders">Órdenes de la granja</button></aside>
   <aside id="mission-hud" hidden aria-label="Misión actual"><strong id="mission-hud-title"></strong><p id="mission-hud-objective"></p><button id="mission-call" type="button">Llamar al Primordial · Ayuda</button></aside>
   <div id="scene-veil" aria-hidden="true"></div><div id="eye-top" aria-hidden="true"></div><div id="eye-bottom" aria-hidden="true"></div>
   <section id="main-screen" class="game-screen" hidden aria-label="Menú principal">
@@ -815,6 +816,8 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <p>Selecciona el equipo → clic derecho en el cuerpo → Arrastrar → clic derecho en el suelo → Llevar carga a este punto. Para sumar participantes, selecciona más y abre otra vez las órdenes del cuerpo.</p>
     </div>
     <div id="page-puzzle" role="tabpanel" hidden>
+      <h3>Granja mineral</h3><p id="farm-tablet-status">Designa un suelo libre con cuatro Q-bits para invocar minerales. Un quinto puede empujarlos a la bandeja.</p><button type="button" id="farm-tablet">Designar granja / dar órdenes</button>
+      <p>Reúne cuatro minerales del mismo tipo. Cada bandeja de cobre entrega 1 Q-bit, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50.</p>
       <p id="puzzle-description">Monta la primera cadena dentro de la sala. Al salir se recupera el contenido de tu banco de pruebas.</p>
       <p>Empiezas con cuatro Q-bits. Calipso necesita 1, Violeta 5 y Ámbar 9 para arrastrar su material. Son valores de esta prueba. Cada entrega concede cuatro Q-bits.</p>
       <p>Los primeros portales permanecen abiertos. En Ámbar, mantén 1 u en Marco y 2 u en Energía. El aro luminoso muestra el peso reunido: en Energía, 1 Q-bit carga la mitad y 2 completan el círculo. Al retirar el peso, su carga se pierde; sin Marco también desaparece la energía.</p>
@@ -845,9 +848,9 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     </div>
     <div id="page-mission" role="tabpanel" aria-labelledby="tab-mission" hidden>
       <h3>Misiones de autonomía</h3>
-      <div class="mission-overview"><button id="mission-enter-a" type="button">A · La primera entrega<small>El Primordial te acompaña, después repites por tu cuenta.</small></button><button id="mission-enter-c" type="button">C · Taller en crecimiento<small>Pedidos compuestos, almacenamiento y energía compartida.</small></button></div>
+      <div class="mission-overview"><button id="mission-enter-a" type="button">A · La primera entrega<small>Cinco compañeros, una granja mineral y tu primera línea de cintas.</small></button><button id="mission-enter-c" type="button">C · Taller en crecimiento<small>Pedidos compuestos, almacenamiento y energía compartida.</small></button></div>
       <p id="mission-status" role="status">Elige una misión. Tus partidas de campaña y banco se conservan.</p>
-      <div class="mission-controls"><button id="mission-material" type="button">Pedir material a la toma</button><button id="mission-test" type="button">Iniciar entrega</button><button id="mission-stop" type="button">Detener y editar</button><button id="mission-repeat-solo" type="button">Repetir por mi cuenta</button><button id="mission-demo" type="button">Ver demostración</button></div>
+      <div class="mission-controls"><button id="mission-material" type="button">Activar suministro</button><button id="farm-mission" type="button">Granja mineral · órdenes</button><button id="mission-test" type="button">Iniciar entrega</button><button id="mission-stop" type="button">Detener y editar</button><button id="mission-repeat-solo" type="button">Repetir por mi cuenta</button><button id="mission-demo" type="button">Ver demostración</button></div>
       <div class="mission-controls"><button id="mission-next-contract" type="button" hidden>Preparar siguiente contrato</button><button id="mission-store-plan" type="button">Guardar plano de la selección</button><button id="mission-cable" type="button">Tender cable con los cubos seleccionados</button></div>
       <p id="mission-error" role="alert"></p>
       <h3>El Primordial</h3><p id="mission-help-text"></p>
@@ -855,7 +858,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <p id="mission-target-note"></p>
       <h3>Recuperar el trabajo</h3><p>Vuelve a un punto de control conservando los pasos anteriores. Las recompensas ya registradas no se vuelven a cobrar.</p><div id="mission-checkpoints" class="mission-checkpoints"></div>
       <div id="mission-workshop-root"></div>
-      <details id="mission-manual"><summary>Manual · productos, paquetes y tandas</summary><div id="mission-glossary"></div><p>Construcción: puedes tomar y reorganizar estas piezas. Pedido: la toma emite una reserva separada; debe llegar al HUB sin que la toques. Seleccionar para inspeccionar, caminar, pausar y pedir ayuda están permitidos. Para cambiar la instalación usa Detener y editar.</p><p>En C, un producto es un par del acoplador formado por dos cubos enteros de la reserva. Una tanda contiene diez pares, por lo que utiliza veinte cubos. El primer contrato C1 pide cubos individuales. Los paquetes de materia A/B de la campaña son otra receta: el HUB indica siempre cuál espera.</p><p>C empieza con 600 piezas: 540 de construcción (376 cubos, 124 enganches y 40 pirámides de una unidad de materia cada una) y 60 cubos reservados para pedidos. C1 concede 50 piezas de construcción; C2 concede 40 enganches y otros 60 cubos de pedido. La reserva nunca se sustituye por cubos de tu instalación.</p><p>Para tender un cable, retira entre uno y ocho cubos normales, selecciónalos y usa el botón de cable. Marca primero la salida del depósito; después la entrada de una máquina. Cada cubo aporta dos metros. El depósito incluye 180000 J y no se recarga automáticamente. Para guardar en una repisa, selecciona un montaje apagado y abre el menú de un compartimento. Retirarlo exige espacio libre.</p><p>Un blueprint describe un montaje. La licencia permite usarlo y las piezas reales lo construyen. Una repisa guarda productos y mecanismos completos: conserva sus piezas, uniones y carga y libera capacidad activa de la sala. Un depósito alimenta máquinas mediante cables; conectar máquinas a la misma fuente no las convierte en un solo conjunto mecánico.</p></details>
+      <details id="mission-manual"><summary>Manual · productos, paquetes y tandas</summary><div id="mission-glossary"></div><p>La tienda entrega cintas y mecanismos armados. La primera bandeja de cuatro minerales iguales habilita la dotación inicial de A. Cada nueva bandeja entrega Q-bits de construcción. Pedido: la toma emite una reserva separada; debe llegar al HUB sin que la toques. Seleccionar para inspeccionar, caminar, pausar y pedir ayuda están permitidos. Para cambiar la instalación usa Detener y editar.</p><p>En C, un producto es un par del acoplador formado por dos cubos enteros de la reserva. Una tanda contiene diez pares, por lo que utiliza veinte cubos. El primer contrato C1 pide cubos individuales. Los paquetes de materia A/B de la campaña son otra receta: el HUB indica siempre cuál espera.</p><p>C empieza con 600 piezas: 540 de construcción (376 cubos, 124 enganches y 40 pirámides de una unidad de materia cada una) y 60 cubos reservados para pedidos. C1 concede 50 piezas de construcción; C2 concede 40 enganches y otros 60 cubos de pedido. La reserva nunca se sustituye por cubos de tu instalación.</p><p>Para tender un cable, retira entre uno y ocho cubos normales, selecciónalos y usa el botón de cable. Marca primero la salida del depósito; después la entrada de una máquina. Cada cubo aporta dos metros. El depósito incluye 180000 J y no se recarga automáticamente. Para guardar en una repisa, selecciona un montaje apagado y abre el menú de un compartimento. Retirarlo exige espacio libre.</p><p>Un blueprint describe un montaje. La licencia permite usarlo y las piezas reales lo construyen. Una repisa guarda productos y mecanismos completos: conserva sus piezas, uniones y carga y libera capacidad activa de la sala. Un depósito alimenta máquinas mediante cables; conectar máquinas a la misma fuente no las convierte en un solo conjunto mecánico.</p></details>
       <section id="mission-challenges" hidden><h3>Tres desafíos opcionales</h3><p>La misión sigue disponible. Cada nivel presta productos separados de tu construcción. Repetir reutiliza ese préstamo; sólo la primera superación paga 12 Dodecaedros. No hay límite de tiempo obligatorio.</p><button data-mission-challenge="1" type="button">1 · Continuidad</button><button data-mission-challenge="2" type="button">2 · Capacidad</button><button data-mission-challenge="3" type="button">3 · Dominio</button><button id="mission-leave-challenge" type="button" hidden>Devolver préstamo y volver al taller</button></section>
       <details><summary>Resultados de esta misión</summary><p id="mission-telemetry"></p></details>
       <div class="mission-controls"><button id="mission-save" type="button">Guardar misión</button><button id="mission-exit" type="button">Volver al menú</button></div>
@@ -1013,6 +1016,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261201-ac-5" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
-  <script src="assets/js/boot.js?v=20261201-ac-5" defer></script>
+  <script src="assets/js/boot.js?v=20261201-mineral-1" defer></script>
 </body>
 </html>

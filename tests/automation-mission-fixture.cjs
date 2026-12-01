@@ -23,10 +23,27 @@ function place(game,id,x,y,z){
  const preview=t.getCreationPreview(),made=t.missionConfirmPlacement(preview);assert(made,id+' must place');
  t.missionCompleteBuilds(1);return {made,ids:[...result.ids]};
 }
+function firstMineralTrade(game){
+ const {t}=game;
+ assert(t.missionRequestMaterial());assert(t.farmDesignate(t.V(0,0,-1.55)));
+ const f=t.getFarm();
+ for(let frame=0;frame<4200;frame++){
+  if(t.navigationJobs.size)game.navigationUntilIdle();
+  t.stepSimulation(1/60);
+  if(f.phase!=='harvest')continue;
+  if(f.order==='manual')assert(t.farmChooseOrder('edge'));
+  for(const c of [...t.cargos])if(c.mineral&&Math.hypot(c.body.position.x-f.x,c.body.position.z-f.z)>.70&&t.getFarmWork()?.cargo!==c){
+   assert(t.farmPick(c));assert(t.farmDeposit(c));
+  }
+  const kind=Object.keys(f.bins).find(k=>f.bins[k]>=4);
+  if(kind){assert(t.farmSell(kind));return require('../assets/js/mineral-farm.js').ores[kind].reward;}
+ }
+ assert.fail('the first physical harvest did not reach the handoff');
+}
 function readyForBattery(){
  const game=mission(),{t}=game;acknowledge(game);
  place(game,'workshop',-2,0,-1);acknowledge(game);
- assert(t.missionRequestMaterial());for(let i=0;i<6;i++)t.missionTick(.6);acknowledge(game);
+ firstMineralTrade(game);acknowledge(game);
  const belt=place(game,'conveyor-straight',.58,0,.99);acknowledge(game);
  assert.equal(t.getMentor().view().stepId,'battery_one');return {...game,belt};
 }
@@ -51,7 +68,7 @@ function connectCells(game,pack){
 }
 function census(t){
  const m=t.getMission();
- return [...t.groups.flatMap(g=>g.parts),...t.families.flatMap(f=>f.items.flatMap(item=>item.groups.flatMap(g=>g.parts))),...m.production,...m.supplyQueue]
+ return [...t.groups.flatMap(g=>g.parts),...t.families.flatMap(f=>f.items.flatMap(item=>item.groups.flatMap(g=>g.parts))),...m.production,...m.supplyQueue,...(m.shopStock||[])]
   .map(p=>p.id).sort((a,b)=>a-b);
 }
 function disconnectAndReconnect(game){
@@ -96,4 +113,4 @@ function buildIndependentLine(game){
 function runningMission(){
  const game=buildIndependentLine(completePractice());assert(game.t.missionStartAttempt());return game;
 }
-module.exports={mission,node,acknowledge,place,readyForBattery,createCell,twoCells,joinCells,connectCells,census,disconnectAndReconnect,extendLine,runUntil,completePractice,buildIndependentLine,runningMission};
+module.exports={mission,node,acknowledge,place,firstMineralTrade,readyForBattery,createCell,twoCells,joinCells,connectCells,census,disconnectAndReconnect,extendLine,runUntil,completePractice,buildIndependentLine,runningMission};

@@ -68,6 +68,11 @@
   const mood=part?.mood||{};
   return part&&part.available!==false&&part.reserved!==true&&!part.production&&!mood.production&&!part.externalBattery&&!mood.externalBattery&&!part.gripper&&!mood.gripper&&!part.sensor&&!mood.sensor&&!part.trajectory&&!mood.trajectory&&!part.cutter&&!mood.cutter&&!part.adapted&&!part.held&&!part.job;
  }
+ // Only whole Q-bits earned at the mineral tray and still held by the
+ // store can be formed to order. Adapted or loose pieces retain their shape.
+ function canForm(part,target){
+  return part.formToOrder===true&&part.shape==='cube'&&part.mood?.automation?.grant==='mineral'&&(target.shape==='coupler'||target.shape==='pyramid')&&sameWeight(part.weight,target.weight);
+ }
  function inventoryIndex(parts){
   if(!Array.isArray(parts))return failure('inventory-invalid','No se pudo leer el material disponible.');
   const byId=new Map();
@@ -82,7 +87,8 @@
   const inventory=inventoryIndex(parts);if(!inventory.ok)return inventory;
   const unavailable=new Set(reservedIds),candidates=parts.filter(part=>eligible(part)&&!unavailable.has(part.id)),assignments=[],missing=[];
   for(const target of needs.targets){
-   const part=candidates.find(item=>!unavailable.has(item.id)&&item.shape===target.shape&&sameWeight(item.weight,target.weight));
+   const exact=candidates.find(item=>!unavailable.has(item.id)&&item.shape===target.shape&&sameWeight(item.weight,target.weight));
+   const part=exact||candidates.find(item=>!unavailable.has(item.id)&&canForm(item,target));
    if(part){unavailable.add(part.id);assignments.push({...target,id:part.id});}
    else{let row=missing.find(item=>item.shape===target.shape&&sameWeight(item.weight,target.weight));if(!row)missing.push(row={shape:target.shape,weight:target.weight,count:0,matter:0});row.count++;row.matter+=target.weight;}
   }
@@ -95,7 +101,7 @@
   const ids=new Set(),keys=new Set();
   for(const assignment of prepared.assignments){
    const target=needs.targets.find(item=>item.key===assignment.key),part=inventory.byId.get(assignment.id);
-   if(!target||keys.has(assignment.key)||ids.has(assignment.id)||!part||!eligible(part)||part.shape!==target.shape||!sameWeight(part.weight,target.weight)||assignment.shape!==target.shape||!sameWeight(assignment.weight,target.weight))return failure('material-changed','Una pieza reservada ya no está disponible. Revisa la mesa y prepara el plano otra vez.');
+   if(!target||keys.has(assignment.key)||ids.has(assignment.id)||!part||!eligible(part)||(part.shape!==target.shape&&!canForm(part,target))||!sameWeight(part.weight,target.weight)||assignment.shape!==target.shape||!sameWeight(assignment.weight,target.weight))return failure('material-changed','Una pieza reservada ya no está disponible. Revisa la mesa y prepara el plano otra vez.');
    keys.add(assignment.key);ids.add(assignment.id);
   }
   return {ok:true,needs};

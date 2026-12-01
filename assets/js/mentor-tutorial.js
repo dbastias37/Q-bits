@@ -15,7 +15,7 @@
     ({id, title, objective, topic, target, lines, event, hints, checkpoint});
   const STEPS = Object.freeze([
     step('welcome', 'Bienvenida', 'Habla con el Primordial y conoce la toma y el HUB.', 'start', 'guide', [
-      'Soy el Primordial. Mira esa toma: por ahí recibiremos el material para construir. La cantidad disponible pertenece a esta misión.',
+      'Soy el Primordial. Estos cinco Q-bits son tu equipo. Primero coloca la mesa. Luego cuatro trabajarán en la granja y el quinto podrá llevar la cosecha.',
       'El HUB es el destino del pedido. Sus bandejas comprueban qué llega y cuánto llega. Construiremos una instalación que haga las entregas por sí sola.',
       'Te mostraré una acción cada vez. Puedes releerla o pedirme una pista desde Ayuda, en la tableta. Tú decides cuándo seguimos.'
     ], null, []),
@@ -25,17 +25,19 @@
       'Busca Mesa de trabajo en la tienda o catálogo de la tableta. Todavía no necesitas comprar un mecanismo grande.',
       'Apunta a una zona libre del piso y confirma el plano azul con {primary}. Si marca una obstrucción, muévelo antes de confirmar.'
     ], 'table_ready'),
-    step('receive_material', 'Recibir materia', 'Pide el lote de material de construcción que ofrece la toma.', 'material', 'source', [
-      'Pide el lote de construcción en la toma. Estos Q-bits se pueden manipular para montar tus mecanismos; la carga del pedido tendrá su propia reserva.'
+    step('receive_material', 'La primera cosecha', 'Designa una granja y envía cuatro minerales iguales en su bandeja.', 'material', 'source', [
+      'En Misiones y tienda pulsa Designar granja mineral. Apunta a un suelo libre y confirma. Cuatro compañeros formarán una cruz. Mira cómo cierran el círculo y nace el mineral en el toroide.',
+      'Clic derecho en el círculo y elige Llevar al borde. Cuando el quinto compañero saque un mineral, tómalo con un clic y pulsa la bandeja baja para dejarlo. Repite con cuatro del mismo color.',
+      'Abre la bandeja y elige el mineral que tenga cuatro. Verás cuántos Q-bits recibes. Esa primera entrega habilita las cintas listas en la tienda y la ruta automática a la rampa.'
     ], 'material_received', [
-      'La toma indica qué lote de construcción está disponible. Acércate y consulta su control.',
-      'Solicita el lote que aparece en la misión. Espera a que la toma lo entregue; volver a pulsar no debe fabricar una reserva nueva.'
+      'Coloca el círculo con un clic en el suelo. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
+      'Haz clic derecho en el círculo para ordenar Llevar al borde. Recoge cuatro iguales, pulsa la bandeja para depositarlos y confirma su envío.'
     ]),
-    step('first_conveyor', 'La primera cinta', 'Construye y coloca una cinta recta con el material disponible.', 'conveyors', 'shop', [
-      'En la tienda, examina una cinta recta. Su ficha muestra el material necesario. Prepara el blueprint y confirma una posición libre en el piso.'
+    step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [
+      'Tu primera cosecha abrió la tienda. Elige Cinta recta y pulsa Colocar cinta lista. Oriéntala y confirma con un clic. Sus rodillos ya vienen montados.'
     ], 'conveyor_placed', [
-      'Elige la cinta recta y revisa su vista previa. El plano todavía no es una máquina construida.',
-      'Coloca el blueprint cerca de la toma, dejando su salida orientada hacia el recorrido. Confirma cuando el juego indique que puede construirse.'
+      'La tienda muestra la materia que utiliza cada tramo. Al confirmar se entrega completo.',
+      'Gira la cinta con la rueda y coloca su entrada bajo la toma. Las baterías le darán energía.'
     ]),
     step('battery_one', 'La primera batería', 'Fabrica una batería sobre la mesa.', 'batteries', 'battery', [
       'Deja un cubo de construcción sobre la mesa y suéltalo. Abre el taller con {interact}, elige una batería de una celda y aplica el cambio.'
@@ -201,7 +203,7 @@
   const MANUAL = Object.freeze([
     {id:'start', title:'La toma y el HUB', target:'guide', lines:['La toma entrega la reserva que define la misión. El HUB comprueba productos, unidades por tanda y tandas completadas.','Puedes construir y configurar antes de ejecutar. Los productos del pedido deben viajar por el trabajo de los mecanismos.']},
     {id:'table', title:'Mesa de trabajo', target:'workshop', lines:['Coloca la mesa desde la tienda o catálogo de {tablet}. Acércate y usa {interact} para abrir el taller.','Deja las piezas apoyadas sobre su superficie y suéltalas. Selecciona la operación, revisa la vista previa y aplica el cambio.']},
-    {id:'material', title:'Materia de construcción', target:'source', lines:['La reserva de construcción sirve para preparar mecanismos. La misión indica qué material queda disponible y cuál necesita su pedido.','La colocación confirmada debe consumir material real. Cancelar un plano no debe consumirlo ni producir copias.']},
+    {id:'material', title:'Granja y materia de construcción', target:'source', lines:['Coloca la mesa y designa suelo libre para cuatro Q-bits. En el círculo, elige Llevar al borde. Toma cada mineral fuera del círculo con un clic y pulsa la bandeja para dejarlo.','Envía cuatro minerales iguales. Cobre da 1 Q-bit, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50. Tras la primera venta puedes activar la ruta a la rampa. La tienda descuenta materia al colocar cada módulo completo.']},
     {id:'batteries', title:'Fabricar baterías', target:'battery', lines:['Lleva a la mesa las piezas necesarias, suéltalas y abre Baterías. Aplica la fabricación sobre la pieza seleccionada.','Las baterías guardan energía real. Desmontarlas, unirlas o desplegarlas de nuevo no las recarga.']},
     {id:'joining', title:'Unir y separar', target:'batteries', lines:['Para unir caras compatibles, aproxima la pieza sostenida y mantén {rotate} al soltar cuando aparezca la indicación de unión.','Para separar, detén el mecanismo y usa el menú de separación. Recupera las mismas piezas; eliminar es una acción distinta.']},
     {id:'power', title:'Conectar la energía', target:'batteries', lines:['Una batería alimenta los mecanismos que reconoce su red de conexiones. Estar cerca no basta.','Apagar, desconectar y eliminar son acciones diferentes. Para cambiar la instalación, detén el intento y conserva el material que vas a reutilizar.']},

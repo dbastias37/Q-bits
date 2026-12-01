@@ -79,7 +79,7 @@
   const balances=el('dl','mission-shop-balances');
   function balance(name,label){const box=el('div','mission-shop-balance '+name),term=el('dt','',label),value=el('dd',''),note=el('small','');box.append(term,value,note);balances.append(box);elements[name]={box,value,note};}
   balance('matter','Materia disponible');balance('currency','Dodecaedros');
-  const guide=el('p','mission-shop-intro','Elige un diseño, revisa sus piezas y coloca el plano. El montaje usa material que ya tienes.');
+  const guide=el('p','mission-shop-intro','Elige un mecanismo y confirma dónde colocarlo. La tienda entrega el módulo armado con tu materia disponible.');
   const filters=el('div','mission-shop-filters');filters.setAttribute('role','group');filters.setAttribute('aria-label','Filtrar elementos');
   const grid=el('div','mission-shop-grid'),catalogue=el('div','mission-shop-catalogue'),list=el('div','mission-shop-items');list.setAttribute('role','group');list.setAttribute('aria-label','Elementos de la misión');catalogue.append(list);
   const detail=el('section','mission-shop-detail'),kind=el('p','mission-shop-kind'),heading=el('h4','mission-shop-heading'),description=el('p','mission-shop-description');heading.id=id+'-detail';detail.setAttribute('aria-labelledby',heading.id);
@@ -120,7 +120,7 @@
    if(active&&itemButtons.has(active))itemButtons.get(active).focus?.({preventScroll:true});
    if(!selected){lastModel=null;previewMesh=null;heading.textContent='Catálogo en preparación';description.textContent='El Q-bit te indicará qué puedes utilizar en esta etapa.';kind.textContent='';help.textContent='';reason.textContent='';facts.replaceChildren();prepare.disabled=true;redraw();return;}
    let item;try{item=inspect(selected,snapshot);}catch(error){lastModel=null;prepare.disabled=true;note('No se pudo revisar este diseño. Selecciona otro o pide ayuda al Q-bit.',true);return;}lastModel=item;
-   kind.textContent={mechanism:'Plano de montaje',adaptation:'Trabajo en la mesa',equipment:'Equipo de misión',knowledge:'Conocimiento reutilizable'}[item.kind]||'Diseño';heading.textContent=item.title||selected;description.textContent=item.description||'';help.textContent=item.help||'';
+   kind.textContent={mechanism:'Mecanismo listo',adaptation:'Trabajo en la mesa',equipment:'Equipo de misión',knowledge:'Conocimiento reutilizable'}[item.kind]||'Diseño';heading.textContent=item.title||selected;description.textContent=item.description||'';help.textContent=item.help||'';
    const needs=item.needs||(item.record&&model?.materialSummary(item.record));
    previewMesh=validMesh(item.preview)?item.preview:item.record?meshFromRecord(item.record,hooks.getProfile):null;redraw();facts.replaceChildren();
    if(needs?.ok){addFact('Material',model?.describeMaterials?.(needs)||needs.count+' piezas');if(needs.materialMode==='pieces')addFact('Materia del montaje',format(needs.matter)+' u · '+needs.count+(needs.count===1?' pieza':' piezas'));}

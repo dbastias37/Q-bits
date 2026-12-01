@@ -8,6 +8,10 @@ Empieza con una máquina y un cubo. P muestra los ajustes mientras la simulació
 
 Para alimentar máquinas separadas desde un depósito grande, consulta [Cables y depósito de energía](CABLES_ENERGIA_QBITS.md): creación con Q → Equipo, tendido, extensión, inspección y recuperación del material.
 
+## Granja mineral
+
+En **P → Puzle**, designa un suelo despejado con cuatro Q-bits individuales. Un quinto compañero puede llevar los cinco minerales de cada cosecha al borde para que los recojas o empujarlos hasta la rampa. La bandeja paga por lotes de cuatro iguales. [Controles y tabla de recompensas](MISIONES_AUTONOMAS.md#granja-mineral).
+
 ## Guardar la partida
 
 Al pausar con **Esc** se guarda el banco. También puedes pulsar **Guardar** en la pausa. Si la escena sigue igual, se conserva la copia con su fecha original. Al ocultar o cerrar la pestaña, el juego intenta guardar los cambios pendientes.
