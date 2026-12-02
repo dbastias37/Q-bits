@@ -324,3 +324,110 @@ test('Puzle 01 can work the farm and withdraw earned companions while keeping th
  assert.equal(t.puzzle.stage,0);assert.ok(portals.every(id=>t.cargos.some(c=>c.id===id)));
  t.leavePuzzle();assert.equal(t.getFarm(),null);
 });
+
+function mineralLab(){
+ const game=require('./game-harness.cjs')({graphics:false}),{t,sandbox}=game;
+ t.clearNarrativeScene();Object.assign(t.story,{ready:true,started:true,mode:'playing',scene:'lab',phase:'idle'});
+ sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.missionInitUI();
+ return game;
+}
+function reserveZone(game,p,length,turn=false){
+ const {t,sandbox}=game;
+ sandbox.document.getElementById('farm-zone-width').value='2.15';
+ sandbox.document.getElementById('farm-zone-length').value=String(length);
+ assert.ok(t.farmBeginZone());
+ if(turn)t.handleKey({code:'KeyQ',shiftKey:true,preventDefault(){}});
+ assert.ok(t.farmDesignate(p));
+}
+test('a rotated empty reservation persists, blocks building, and fits four independent crews sharing one intake',()=>{
+ const game=mineralLab(),{t}=game,p=t.V(-3,0,1);
+ reserveZone(game,p,6.4,true);
+ const zone=plain(t.getFarmZone());assert.equal(zone.turns,1);
+ const saved=plain(t.saveLab());assert.ok(rules.valid(null,saved));assert.deepEqual(saved.mineralZone,zone);
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(saved);t.enterLab(false);
+ assert.deepEqual(plain(t.getFarmZone()),zone);assert.equal(t.getFarm(),null);
+ const normal=t.V(0,1,0);
+ assert.ok(t.beginCreationPlacement('cube'));assert.equal(t.updateCreationPlacement({point:t.V(-1,0,.3),normal}),false);
+ assert.ok(t.updateCreationPlacement({point:t.V(-1,0,3),normal}));
+ const cap=t.room.cargoLimit;t.room.cargoLimit=32;
+ for(let i=0;i<4;i++){
+  const center=rules.transform(zone,0,i*rules.stationPitch);
+  for(const [x,z] of rules.directions.slice(0,4))t.addQubit([center.x+x*rules.radius,.045,center.z+z*rules.radius]);
+ }
+ t.addQubit([-3,.045,2.5]);
+ for(let i=0;i<4;i++){
+  assert.ok(t.farmBeginStation());if(i===2)t.handleKey({code:'KeyE',shiftKey:true,preventDefault(){}});
+  assert.ok(t.farmDesignate(p));const bed=t.farmBeds()[i];
+  assert.equal(bed.turns,i===2?0:1);
+  bed.rolls.fill('copper');assert.ok(t.farmChooseOrder('ramp',bed));
+ }
+ assert.equal(t.farmBeginStation(),false);assert.equal(new Set(t.farmBeds().flatMap(b=>b.crew)).size,16);
+ assert.ok(t.farmUpgrade());assert.ok(t.farmUpgrade());assert.equal(t.farmUpgrade(),false);
+ advance(game,()=>t.farmBeds().every(f=>f.phase==='charging'),15);
+ advance(game,()=>t.farmBeds().every(f=>f.round===1),65);
+ assert.equal(t.cargos.length,20);
+ const harvests=plain(t.saveLab());assert.ok(rules.valid(harvests.mineralFarm,harvests));
+ const served=new Set();let active=0;
+ advance(game,()=>{
+  const work=t.getFarmWork();
+  if(work&&work.stage==='dock'){
+   active++;served.add(work.cargo.farmBed);
+   const worker=work.worker.body.position,local=rules.transform({x:0,z:0,turns:3},worker.x-zone.x,worker.z-zone.z);
+   assert.ok(local.x<.94,'the worker stays in front of the sockets');
+  }
+  return served.size===4&&t.getFarm().sold.copper>=2;
+ },160);
+ assert.ok(active>0);assert.equal(t.getFarm().tray.slots.length,8);
+ t.room.cargoLimit=cap;
+});
+test('six and eight sockets pay only a quartet, retain other minerals through reload, and reject one competing ore when full',()=>{
+ for(const size of [6,8]){
+  const g=cropForTray(['ruby','gold','ruby','ruby','ruby']),{t}=g,f=t.getFarm();
+  while(f.tray.slots.length<size)assert.ok(t.farmUpgrade());
+  for(const c of [...t.cargos])assert.ok(deposit(t,c));
+  assert.equal(f.tray.phase,'match');assert.deepEqual(Array.from(rules.affectedSlots(f.tray)),[0,2,3,4]);
+  advance(g,()=>f.tray.phase==='issue',4);const save=plain(t.missionSnapshot());
+  assert.ok(t.missionRestoreSnapshot(save,{}));const loaded=t.getFarm();assert.equal(loaded.sold.ruby,1);
+  advance(g,()=>loaded.tray.phase==='loading',10);assert.equal(loaded.tray.slots[1],'gold');assert.equal(loaded.tray.slots.length,size);
+  const tray=rules.newTray(size);
+  for(const k of ['gold','copper','ruby','gold','ruby','silver','emerald','gold'].slice(0,size))assert.ok(rules.dock(tray,k));
+  assert.equal(tray.phase,'reject');assert.deepEqual(rules.affectedSlots(tray),[1]);
+ }
+});
+test('loose mineral selection, shelf contents and blocked batch withdrawal preserve identity across a bank save',()=>{
+ const g=mineralLab(),{t}=g,p=t.V(0,0,-2);
+ for(const [x,z]of rules.directions)t.addQubit([p.x+x*rules.radius,.045,p.z+z*rules.radius]);
+ assert.ok(t.farmBegin());assert.ok(t.farmDesignate(p));const farm=t.getFarm();farm.rolls=['ruby','emerald','gold','ruby','silver'];
+ advance(g,()=>farm.phase==='harvest');
+ const shelf=t.createShelf({p:t.V(0,.4,-13.996),q:t.Q(),wall:'north'});assert.ok(shelf);
+ const ore=t.cargos.slice(0,3);for(const [i,c]of ore.entries()){c.body.position.set(1+i*.18,.05,1);assert.ok(t.farmSelectOre(c));}
+ assert.ok(t.storeShelfSelection(shelf));assert.equal(t.cargos.length,2);
+ const saved=plain(t.saveLab());assert.ok(rules.valid(saved.mineralFarm,saved));
+ const invalid=plain(saved);invalid.shelves[0].cells[0].minerals[0].id=invalid.cargos[0].id;assert.equal(rules.valid(invalid.mineralFarm,invalid),false);
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(saved);t.enterLab(false);
+ const cell=t.shelves[0].cells[0],records=plain(cell.minerals);
+ assert.deepEqual(records.map(o=>o.id),Array.from(ore,c=>c.id));
+ t.room.cargoLimit=4;assert.equal(t.withdrawShelf(t.shelves[0],0,3),false);assert.deepEqual(plain(cell.minerals),records);
+ t.room.cargoLimit=12;assert.ok(t.withdrawShelf(t.shelves[0],0,3));assert.equal(cell.minerals.length,0);
+ for(const o of records){const c=t.cargos.find(c=>c.id===o.id);assert.equal(c.mineral,o.kind);assert.equal(c.farmBed,o.bed);}
+});
+
+test('the hand cannot sweep a loose crystal through an occupied socket',()=>{
+ const g=cropForTray(Array(5).fill('emerald')),{t}=g,f=t.getFarm();
+ assert.ok(deposit(t,t.cargos[0]));
+ const c=t.cargos[0],slot=rules.socket(0),p=c.body.position;
+ c.body.quaternion.set(0,0,0,1);p.set(f.x+slot.x,.12,f.z+slot.z-.24);c.body.aabbNeedsUpdate=true;
+ assert.ok(t.farmPick(c));t.farmHandMove(c,t.V(p.x,p.y,f.z+slot.z+.18));
+ assert.ok(p.z<=f.z+slot.z-.085,'both half widths remain between the centres');
+});
+test('a marked stockpile receives a whole crop on separate floor spots and keeps the shared tray free',()=>{
+ const g=cropForTray(['ruby','emerald','gold','diamond','silver']),{t,sandbox}=g;
+ assert.ok(t.farmMenu());sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent==='Marcar acopio en el suelo').click();
+ assert.ok(t.farmDesignate(t.V(-1,0,.25)));
+ advance(g,()=>t.cargos.length===5&&t.cargos.every(c=>c.stocked),90);
+ assert.deepEqual(Array.from(t.getFarm().tray.slots),[null,null,null,null]);
+ const coords=t.cargos.map(c=>c.body.position);
+ for(const [i,a]of coords.entries())for(const b of coords.slice(i+1))assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>.09);
+ assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));
+ assert.deepEqual(plain(t.getFarm().stockPoint),{x:-1,z:.25});assert.ok(t.cargos.every(c=>c.stocked));
+});

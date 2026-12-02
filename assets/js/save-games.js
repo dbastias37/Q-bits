@@ -153,7 +153,7 @@
       if (own(cargo, 'robotPhysical')) check(typeof cargo.robotPhysical === 'boolean', 'El estado físico de un cuerpo no es válido.');
       if (cargo.robotPhysical) check(quaternion(cargo.q) && vector(cargo.v) && vector(cargo.w), 'La postura física de un cuerpo no es válida.');
     }
-    if (snapshot.mineralFarm||snapshot.cargos.some(c=>c.mineral)) {
+    if (snapshot.mineralZone||snapshot.mineralFarm||snapshot.cargos.some(c=>c.mineral)||snapshot.shelves?.some?.(s=>s.cells?.some(c=>c.minerals?.length))) {
       const farm=load?load('./mineral-farm.js'):root.QBitsMineralFarm;
       check(farm?.valid(snapshot.mineralFarm,snapshot),'El inventario o la granja mineral no son válidos.');
     }

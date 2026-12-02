@@ -16,11 +16,11 @@
     diamond: {name:'Diamante', color:'#99e9fa', reward:50, glass:true}
   });
   const isOre = k => typeof k==='string'&&Object.hasOwn(ores,k);
-  const kinds = Object.keys(ores), radius = .52, duration = 60, batch = 4, tau = Math.PI * 2;
-  const version = 3, legacyDuration = 8;
+  const kinds = Object.keys(ores), radius = .40, duration = 60, batch = 4, tau = Math.PI * 2;
+  const version = 4, legacyDuration = 8;
   const trayTiming = Object.freeze({rejectHold:.55,rejectEnd:1.75,matchHold:1.1,matchEnd:2.8,flight:1.05});
   const fieldStart = 28, sparkStart = 35;
-  const torus = Object.freeze({majorRadius:.293, tubeRadius:.228, halfHeight:.265});
+  const torus = Object.freeze({majorRadius:.225, tubeRadius:.175, halfHeight:.21});
   const directions = [[0,-1],[1,0],[0,1],[-1,0],[0,0]];
   const limit = x => Math.max(0, Math.min(1, x));
   const empty = () => Object.fromEntries(kinds.map(k => [k,0]));
@@ -53,8 +53,42 @@
       orbitTurns:sparkAge/14, spinTurns:sparkAge*1.2
     };
   }
-  function newTray() {
-    return {slots:Array(batch).fill(null),phase:'loading',kind:null,time:0};
+  const zoneWidth=2.15, stationPitch=1.6, maxStations=4;
+  const turnsValid=n=>Number.isInteger(n)&&n>=0&&n<4;
+  function transform(frame,x,z) {
+    switch(frame.turns){
+      case 1:return {x:frame.x+z,z:frame.z-x};
+      case 2:return {x:frame.x-x,z:frame.z-z};
+      case 3:return {x:frame.x-z,z:frame.z+x};
+      default:return {x:frame.x+x,z:frame.z+z};
+    }
+  }
+  function zoneBounds(zone) {
+    const a=transform(zone,-.77,-stationPitch/2),b=transform(zone,zone.width-.77,zone.length-stationPitch/2);
+    return {min:{x:Math.min(a.x,b.x),z:Math.min(a.z,b.z)},max:{x:Math.max(a.x,b.x),z:Math.max(a.z,b.z)}};
+  }
+  function capacity(width,length) {
+    if(!Number.isFinite(width)||!Number.isFinite(length)||width<zoneWidth||length<stationPitch)return 0;
+    return Math.min(maxStations,Math.floor((length+1e-8)/stationPitch));
+  }
+  function validZone(zone,room) {
+    if(!zone||![zone.x,zone.z,zone.width,zone.length].every(Number.isFinite)||!turnsValid(zone.turns)||
+       !capacity(zone.width,zone.length)||zone.width>40||zone.length>40)return false;
+    const b=zoneBounds(zone);
+    return !room||b.min.x>=-room.width/2-.001&&b.max.x<=room.width/2+.001&&b.min.z>=-room.length/2-.001&&b.max.z<=room.length/2+.001;
+  }
+  function defaultZone(farm) {
+    return {x:farm.x,z:farm.z,turns:farm.turns||0,width:zoneWidth,length:stationPitch};
+  }
+  function socket(i) {
+    return {x:1.055+.15*(i%2),z:[-.083,.083,-.249,.249][Math.floor(i/2)]};
+  }
+  function deck(count) {
+    const min=count>4?-.356:-.19,max=count===8?.356:.19;
+    return {z:(min+max)/2,depth:max-min,outletZ:max+.13};
+  }
+  function newTray(size=batch) {
+    return {slots:Array(size).fill(null),phase:'loading',kind:null,time:0};
   }
   function leadingOre(slots) {
     // Counts are final before the tie-break, so a late majority still wins.
@@ -69,11 +103,22 @@
     const index=tray.slots.indexOf(null);
     if(index<0)return false;
     tray.slots[index]=ore;
-    if(!tray.slots.includes(null)){
-      tray.kind=leadingOre(tray.slots);
-      tray.phase=tray.slots.every(k=>k===tray.kind)?'match':'reject';
-    }
+    evaluateTray(tray);
     return true;
+  }
+  function evaluateTray(tray) {
+    const kind=leadingOre(tray.slots);
+    tray.time=0;tray.kind=null;tray.phase='loading';
+    if(kind&&tray.slots.filter(k=>k===kind).length>=batch){tray.kind=kind;tray.phase='match';}
+    else if(!tray.slots.includes(null)){tray.kind=kind;tray.phase='reject';}
+  }
+  function affectedSlots(tray) {
+    const indices=[];
+    for(let i=0;i<tray.slots.length;i++){
+      if(tray.phase==='match'&&tray.slots[i]===tray.kind&&indices.length<batch)indices.push(i);
+      if(tray.phase==='reject'&&tray.slots[i]!==tray.kind&&tray.slots[i]&&(tray.legacyReject||!indices.length))indices.push(i);
+    }
+    return indices;
   }
   function refillLegacy(farm) {
     // Earlier saves had six independent bins. Bring out one material at
@@ -85,22 +130,24 @@
   function payoutSpacing(kind){return ores[kind].reward<=5?.36:.18;}
   function payoutEnd(kind){return (ores[kind].reward-1)*payoutSpacing(kind)+trayTiming.flight+.65;}
   function validTray(tray) {
-    if(!tray||!Array.isArray(tray.slots)||tray.slots.length!==batch||
+    if(!tray||!Array.isArray(tray.slots)||![4,6,8].includes(tray.slots.length)||
        !tray.slots.every(k=>k===null||isOre(k))||!Number.isFinite(tray.time)||tray.time<0)return false;
-    if(tray.phase==='loading')return tray.kind===null&&tray.time===0&&tray.slots.includes(null);
+    const leader=leadingOre(tray.slots),count=leader?tray.slots.filter(k=>k===leader).length:0;
+    if(tray.phase==='loading')return tray.kind===null&&tray.time===0&&count<batch&&tray.slots.includes(null);
     if(!isOre(tray.kind))return false;
-    if(tray.phase==='issue')return tray.slots.every(k=>k===null)&&tray.time<=payoutEnd(tray.kind);
-    if(tray.slots.includes(null)||leadingOre(tray.slots)!==tray.kind)return false;
-    const alike=tray.slots.every(k=>k===tray.kind);
-    return alike?tray.phase==='match'&&tray.time<=trayTiming.matchEnd:tray.phase==='reject'&&tray.time<=trayTiming.rejectEnd;
+    if(tray.phase==='issue')return tray.slots.includes(null)&&count<batch&&tray.time<=payoutEnd(tray.kind);
+    if(leader!==tray.kind)return false;
+    if(tray.phase==='match')return count===batch&&tray.time<=trayTiming.matchEnd;
+    return tray.phase==='reject'&&!tray.slots.includes(null)&&count<batch&&tray.time<=trayTiming.rejectEnd;
   }
   function restore(saved) {
     const farm=JSON.parse(JSON.stringify(saved));
-    if(farm.version<version){
+    if(farm.version<3){
       if(farm.version===1)farm.time=duration*(farm.time/legacyDuration);
-      farm.version=version;farm.tray=newTray();farm.rejected=0;farm.lastSale=null;
+      farm.tray=newTray();farm.rejected=0;farm.lastSale=null;
       refillLegacy(farm);
-    }
+    }else if(farm.version===3&&farm.tray.phase==='reject')farm.tray.legacyReject=true;
+    farm.version=version;farm.turns??=0;farm.extra??=[];
     return farm;
   }
   function roll(distance, side) {
@@ -109,24 +156,53 @@
     return {along:side*(face+(1+Math.sin(a)-Math.cos(a))*.5),
       height:side*.5*(Math.cos(a)+Math.sin(a)), angle:face*Math.PI/2+a};
   }
-  function valid(s, snapshot) {
-    if(!s||![1,2,version].includes(s.version)||!['forming','charging','harvest','waiting'].includes(s.phase)||
-       ![s.x,s.z,s.time].every(Number.isFinite)||s.time<0||s.time>(s.version===1?legacyDuration:duration)||
-       !['manual','edge','ramp'].includes(s.order)||!Number.isSafeInteger(s.round)||s.round<0||
-       (s.nextOre!==undefined&&(!Number.isSafeInteger(s.nextOre)||s.nextOre<0))||
-       !Number.isSafeInteger(s.available)||s.available<0||!Array.isArray(s.rolls)||s.rolls.length!==5||!s.rolls.every(k=>Object.hasOwn(ores,k)))return false;
+  function validBed(s,legacy) {
+    return s&&['forming','charging','harvest','waiting'].includes(s.phase)&&[s.x,s.z,s.time].every(Number.isFinite)&&
+      s.time>=0&&s.time<=(legacy===1?legacyDuration:duration)&&['manual','edge','ramp','stock'].includes(s.order)&&
+      Number.isSafeInteger(s.round)&&s.round>=0&&(s.turns===undefined||turnsValid(s.turns))&&
+      Array.isArray(s.rolls)&&s.rolls.length===5&&s.rolls.every(isOre)&&Array.isArray(s.crew)&&s.crew.length===4&&
+      s.crew.every(id=>Number.isSafeInteger(id)&&id>0);
+  }
+  function valid(s,snapshot) {
+    const zone=snapshot?.mineralZone,room=snapshot?.room;
+    if(zone&&!validZone(zone,room))return false;
+    const cargo=snapshot?.cargos||[],shelves=snapshot?.shelves||[];
+    if(!Array.isArray(shelves))return false;
+    const stored=[];
+    for(const shelf of shelves)for(const cell of shelf.cells||[]){
+      if(cell.minerals===undefined)continue;
+      if(!Array.isArray(cell.minerals)||cell.minerals.length>50||cell.minerals.length&&cell.items?.length)return false;
+      stored.push(...cell.minerals);
+    }
+    if(!s)return !stored.length&&!cargo.some(c=>c.mineral);
+    if(![1,2,3,version].includes(s.version)||!validBed(s,s.version)||!Number.isSafeInteger(s.available)||s.available<0||
+       (s.nextOre!==undefined&&(!Number.isSafeInteger(s.nextOre)||s.nextOre<0)))return false;
     if(![s.bins,s.sold].every(map=>map&&Object.keys(map).length===kinds.length&&kinds.every(k=>Number.isSafeInteger(map[k])&&map[k]>=0)))return false;
-    if(s.version===version&&(!validTray(s.tray)||!Number.isSafeInteger(s.rejected)||s.rejected<0||
+    if(s.version>=3&&(!validTray(s.tray)||(s.version===3&&s.tray.slots.length!==4)||!Number.isSafeInteger(s.rejected)||s.rejected<0||
        (s.lastSale!=null&&(!isOre(s.lastSale)||!s.sold[s.lastSale]))||(s.tray.phase==='issue'&&s.lastSale!==s.tray.kind)))return false;
-    if(!Array.isArray(s.crew)||s.crew.length!==4||new Set(s.crew).size!==4||!s.crew.every(id=>Number.isSafeInteger(id)&&id>0))return false;
-    const size=snapshot?.room;
-    if(size&&(Math.abs(s.x)>size.width/2-1.38||Math.abs(s.z)>size.length/2-1.05))return false;
+    const area=zone||defaultZone(s),extra=s.extra||[];
+    if(!validZone(area,room)||!Array.isArray(extra)||extra.length>=capacity(area.width,area.length))return false;
+    const beds=[s,...extra],ids=new Set();
+    for(const [i,bed] of beds.entries()){
+      if(!validBed(bed,i?version:s.version))return false;
+      const home=transform(area,0,stationPitch*i);
+      if(Math.hypot(bed.x-home.x,bed.z-home.z)>.001||bed.crew.some(id=>ids.has(id)))return false;
+      for(const id of bed.crew){if(ids.has(id))return false;ids.add(id);}
+    }
+    if(beds.some(b=>b.order==='stock')&&!s.stockPoint)return false;
+    if(s.stockPoint!=null&&(![s.stockPoint.x,s.stockPoint.z].every(Number.isFinite)||
+      room&&(Math.abs(s.stockPoint.x)>room.width/2||Math.abs(s.stockPoint.z)>room.length/2)))return false;
     if(snapshot){
-      const cargo=(snapshot.cargos||[]).filter(c=>c.mineral);
-      if(cargo.some(c=>!Object.hasOwn(ores,c.mineral)||c.color!==ores[c.mineral].color||c.side!==1||c.required!==1||!c.robotPhysical))return false;
-      const docked=s.version===version?s.tray.slots.filter(Boolean).length+s.rejected:0;
-      const accounted=kinds.reduce((n,k)=>n+s.bins[k]+batch*s.sold[k],cargo.length+docked);
-      if(accounted>s.round*5||s.available>kinds.reduce((sum,k)=>sum+s.sold[k]*ores[k].reward,0))return false;
+      const oresInRoom=cargo.filter(c=>c.mineral),cargoIds=new Set(cargo.map(c=>c.id));
+      const sourceOK=id=>id===undefined||Number.isInteger(id)&&id>=0&&id<beds.length;
+      if(oresInRoom.some(c=>!isOre(c.mineral)||c.color!==ores[c.mineral].color||c.side!==1||c.required!==1||!c.robotPhysical||!sourceOK(c.farmBed)))return false;
+      for(const ore of stored){
+        if(!ore||!isOre(ore.kind)||!sourceOK(ore.bed)||!Number.isSafeInteger(ore.id)||ore.id<=0||cargoIds.has(ore.id))return false;
+        cargoIds.add(ore.id);
+      }
+      const docked=s.version>=3?s.tray.slots.filter(Boolean).length+s.rejected:0;
+      const accounted=kinds.reduce((n,k)=>n+s.bins[k]+batch*s.sold[k],oresInRoom.length+stored.length+docked);
+      if(accounted>beds.reduce((n,b)=>n+b.round*5,0)||s.available>kinds.reduce((n,k)=>n+s.sold[k]*ores[k].reward,0))return false;
     }
     return true;
   }
@@ -178,5 +254,5 @@
     return result;
   }
   return Object.freeze({version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
-    trayTiming,newTray,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
+    zoneWidth,stationPitch,maxStations,transform,zoneBounds,capacity,validZone,defaultZone,socket,deck,trayTiming,newTray,evaluateTray,affectedSlots,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
 });

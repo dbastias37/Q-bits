@@ -523,9 +523,9 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       </header>
       <div class="tablet-layout">
         <nav class="tablet-rail" aria-label="Secciones de la tableta">
-          <div class="tablet-wheel" aria-label="Rueda de secciones"><button type="button" id="wheel-bodies" title="Cuerpos" aria-label="Cuerpos" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg></button><button type="button" id="wheel-machines" title="Mecanismos" aria-label="Mecanismos" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-1h4l1 3 3 1 3 1v4l-2 2-1 3 1 3-4 2-3-2-3 1-3-2v-3l-2-3-2-1 1-4 3-1z"/><circle cx="12" cy="11" r="3"/></svg></button><button type="button" id="wheel-files" title="Archivo" aria-label="Archivo" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h8l2 3h10l-2 11H2zM2 8V4h8l3 2h7v3"/></svg></button><button type="button" id="wheel-help" title="Ayuda" aria-label="Ayuda" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v1"/></svg></button></div>
-          <h2 id="tablet-group-title">Cuerpos</h2>
-    <div class="tabs" role="tablist"><button id="tab-catalog" role="tab" aria-selected="false" aria-controls="page-catalog">Catálogo</button><button id="tab-cube" role="tab" aria-controls="page-cube" aria-selected="true">Piezas</button><button id="tab-route" role="tab" aria-controls="page-route" aria-selected="false">Recorrido</button><button id="tab-cargo" role="tab" aria-controls="page-cargo" aria-selected="false">Cuerpos</button><button id="tab-puzzle" role="tab" aria-controls="page-puzzle" aria-selected="false">Puzle</button><button id="tab-mechanisms" role="tab" aria-controls="page-mechanisms" aria-selected="false">Mecanismos</button><button id="tab-alpha" role="tab" aria-controls="page-alpha" aria-selected="false">Formas y planos</button><button id="tab-mission" role="tab" aria-controls="page-mission" aria-selected="false">Misiones y tienda</button><button id="tab-manual" role="tab" aria-controls="page-manual" aria-selected="false">Manual</button></div>
+          <div class="tablet-wheel" aria-label="Rueda de secciones"><button type="button" id="wheel-bodies" title="Cuerpos y escenario" aria-label="Cuerpos y escenario" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg></button><button type="button" id="wheel-machines" title="Mecanismos" aria-label="Mecanismos" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-1h4l1 3 3 1 3 1v4l-2 2-1 3 1 3-4 2-3-2-3 1-3-2v-3l-2-3-2-1 1-4 3-1z"/><circle cx="12" cy="11" r="3"/></svg></button><button type="button" id="wheel-files" title="Archivo" aria-label="Archivo" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h8l2 3h10l-2 11H2zM2 8V4h8l3 2h7v3"/></svg></button><button type="button" id="wheel-help" title="Ayuda" aria-label="Ayuda" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v1"/></svg></button></div>
+          <h2 id="tablet-group-title">Cuerpos y escenario</h2>
+    <div class="tabs" role="tablist"><button id="tab-catalog" role="tab" aria-selected="false" aria-controls="page-catalog">Catálogo</button><button id="tab-cube" role="tab" aria-controls="page-cube" aria-selected="true">Piezas</button><button id="tab-route" role="tab" aria-controls="page-route" aria-selected="false">Recorrido</button><button id="tab-cargo" role="tab" aria-controls="page-cargo" aria-selected="false">Cuerpos y escenario</button><button id="tab-puzzle" role="tab" aria-controls="page-puzzle" aria-selected="false">Puzle</button><button id="tab-mechanisms" role="tab" aria-controls="page-mechanisms" aria-selected="false">Mecanismos</button><button id="tab-alpha" role="tab" aria-controls="page-alpha" aria-selected="false">Formas y planos</button><button id="tab-mission" role="tab" aria-controls="page-mission" aria-selected="false">Misiones y tienda</button><button id="tab-manual" role="tab" aria-controls="page-manual" aria-selected="false">Manual</button></div>
           <div id="machine-links" hidden></div>
         </nav>
         <div class="tablet-center" id="tablet-center">
@@ -787,6 +787,19 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <p>R vuelve al punto de partida y reinicia el recorrido. Si un objeto bloquea el paso, se busca otro camino o se detiene.</p><button id="stop" type="button">Detener selección</button>
     </div>
     <div id="page-cargo" role="tabpanel" hidden>
+      <section aria-labelledby="farm-zone-title">
+        <h3 id="farm-zone-title">Zona de condensación</h3>
+        <div class="room-dimensions">
+          <label>Ancho (m)<input id="farm-zone-width" type="number" min="2.15" max="40" step="0.05" value="2.15"></label>
+          <label>Largo (m)<input id="farm-zone-length" type="number" min="1.6" max="40" step="0.1" value="1.6"></label>
+        </div>
+        <p id="farm-zone-status" aria-live="polite">Cada 1,60 m de largo admite un condensador, hasta cuatro en fila.</p>
+        <div class="actions"><button type="button" id="farm-zone-designate">Designar zona</button><button type="button" id="farm-zone-station">Colocar condensador</button></div>
+        <p>Gira el plano con Shift + Q o Shift + E y confirma con clic. Cada condensador necesita cuatro Q-bits libres.</p>
+        <p id="farm-zone-tray">Bandeja compartida · 4 puestos iniciales</p><button type="button" id="farm-upgrade" disabled>Ampliar bandeja a 6 puestos · 0 Dodecaedros</button>
+        <p>Cuatro minerales iguales completan un lote. Si se llena la bandeja sin un cuarteto, se disuelve un mineral distinto del predominante. En un empate cuenta el primer puesto.</p>
+        <p>En las órdenes de cada condensador puedes elegir la bandeja, el borde o un acopio común. Usa Ctrl + clic o arrastra una selección alrededor de las gemas sueltas. Clic derecho en un compartimento de la repisa para guardarlas.</p>
+      </section>
       <form id="room-settings" aria-labelledby="room-settings-title">
         <h3 id="room-settings-title">Sala del banco</h3>
         <div class="room-dimensions">
@@ -987,6 +1000,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     <div class="workshop-shell">
       <header class="workshop-header"><div><p class="workshop-eyebrow">Q-bits · Banco de trabajo</p><h2 id="workshop-title">Taller</h2><p id="workshop-target"></p></div><div class="workshop-header-actions"><span id="workshop-credits"></span><button id="workshop-close" type="button" aria-label="Cerrar taller">×</button></div></header>
       <nav class="workshop-tabs" role="tablist" aria-label="Secciones del taller"><button id="workshop-tab-batteries" type="button" role="tab" aria-controls="workshop-content" aria-selected="true">Baterías</button><button id="workshop-tab-upgrades" type="button" role="tab" aria-controls="workshop-content" aria-selected="false">Mejoras</button><button id="workshop-tab-bodies" type="button" role="tab" aria-controls="workshop-content" aria-selected="false">Cuerpos</button></nav>
+      <button type="button" id="workshop-farm-upgrade" disabled>Ampliar bandeja a 6 puestos · 0 Dodecaedros</button>
       <div id="workshop-content" class="workshop-grid" role="tabpanel" aria-labelledby="workshop-tab-batteries"><div class="workshop-controls"><div id="workshop-modes"></div><p id="workshop-intro"></p><div id="workshop-options"></div><div id="workshop-fields"></div></div><section class="workshop-result" aria-label="Vista previa del resultado"><p class="workshop-preview-label">Resultado previsto</p><h3 id="workshop-preview-title"></h3><p id="workshop-preview-description"></p><canvas id="workshop-preview" width="620" height="390" role="img" aria-label="Vista previa"></canvas><dl id="workshop-facts"></dl><p id="workshop-help"></p></section></div>
       <footer class="workshop-footer"><div><p id="workshop-reason"></p><p id="workshop-feedback" role="status" aria-live="polite"></p></div><div class="workshop-footer-actions"><button id="workshop-return" type="button">Volver a la sala</button><button id="workshop-apply" type="button">Aplicar</button></div></footer>
     </div>
@@ -1016,6 +1030,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261201-ac-5" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
-  <script src="assets/js/boot.js?v=20261202-bandeja-1" defer></script>
+  <script src="assets/js/boot.js?v=20261202-condensadores-1" defer></script>
 </body>
 </html>
