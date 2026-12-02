@@ -26,7 +26,7 @@ test('five workers, four inward-facing stations and a protected, physical five-c
  assert.equal(slots.length,4);
  for(let i=0;i<4;i++){
   const s=slots[i],d=rules.directions[i],p=s.g.body.position,facing=s.g.body.quaternion.vmult(t.V(0,0,1));
-  assert.ok(t.farmLocked(s.g));assert.ok(Math.abs(p.x-f.x-d[0]*rules.radius)<.005);
+  assert.equal(s.station,i);assert.ok(t.farmLocked(s.g));assert.ok(Math.abs(p.x-f.x-d[0]*rules.radius)<.005);
   assert.ok(Math.abs(p.z-f.z-d[1]*rules.radius)<.005);
   assert.ok(facing.x*(-d[0])+facing.z*(-d[1])>.99);
  }
@@ -59,7 +59,7 @@ test('an interrupted charge resumes with the same five results; a full room neve
  const valid=plain(t.missionSnapshot());assert.ok(t.missionRestoreSnapshot(valid,{}));
  assert.deepEqual(Array.from(t.cargos,c=>c.mineral),draw);
 });
-test('the first sale enables direct hauling, rolling into the ramp and repeating the invocation',()=>{
+test('the first sale enables direct hauling, rolling into the ramp and condensing the next crop',()=>{
  const g=mission(),{t}=g;acknowledge(g);place(g,'workshop',-2,0,-1);acknowledge(g);
  const reward=firstMineralTrade(g),f=t.getFarm();
  assert.equal(t.getMission().shopStock.length,280+reward);assert.ok(t.farmChooseOrder('ramp'));
@@ -95,19 +95,43 @@ test('ordinary draws are independent, guided draws contain a quartet, and the ed
  assert.equal(first.height,.5);assert.ok(half.height>.7);assert.equal(one.height,.5);
  assert.equal(one.angle,Math.PI/2);assert.ok(Math.abs(half.along-.5)<1e-9);
 });
-test('the inscriptions grow over forty seconds while light runs along the drawn portion at playing speed',()=>{
- const stages=[['circle',0,14],['pentagon',14,25],['star',25,34],['inner',34,40],['spark',40,45],['field',43,60],['flash',55,60]];
+test('the perimeter closes, the bed fills, then a spinning seed grows into the central ore',()=>{
+ const stages=[['perimeter',0,10],['fill',10,27],['spark',35,36.5],['facets',43,56],['oreColor',51,58],['collapse',52,60]];
  for(const [stage,start,end] of stages){
   assert.equal(rules.phases(start)[stage],0);
   assert.ok(Math.abs(rules.phases((start+end)/2)[stage]-.5)<1e-10);
   assert.equal(rules.phases(end)[stage],1);
  }
- assert.ok(rules.phases(42).spark>0 && rules.phases(42).field===0);
- const a=rules.phases(4),b=rules.phases(4.25);
- assert.equal(b.flow-a.flow,.25);
- assert.ok(Math.abs((b.circle-a.circle)-.25/14)<1e-9);
- assert.equal(b.pentagon,0);
- assert.ok(rules.phases(58).intensity>rules.phases(30).intensity);
+ assert.equal(rules.phases(27).field,0,'the fully blue floor can be seen before the torus rises');
+ assert.ok(rules.phases(32).field>0 && rules.phases(32).spark===0);
+ const seed=rules.phases(36),crystal=rules.phases(60);
+ assert.ok(seed.diameter<.08 && seed.facets===0);
+ for(let t=36;t<59;t++)assert.ok(rules.phases(t+1).diameter>rules.phases(t).diameter);
+ for(let t=52;t<60;t++)assert.ok(rules.phases(t+1).field<rules.phases(t).field);
+ assert.equal(crystal.field,0);assert.equal(crystal.orbitRadius,0);assert.equal(crystal.diameter,1);
+ assert.equal(crystal.facets,1);assert.equal(crystal.oreColor,1);
+ assert.ok(Math.abs(crystal.height-.17)<1e-9 && Number.isInteger(crystal.spinTurns));
+ assert.deepEqual(rules.phases(90),crystal,'a harvest waiting for space holds its finished crystal');
+});
+test('the working bed assigns a quarter to each station and the growing mesh has flat and bevelled faces',()=>{
+ const meshes=rules.geometry();
+ assert.deepEqual(Object.keys(meshes).sort(),['bed','grain','torus']);
+ const {bed,grain}=meshes,counts=[0,0,0,0];
+ for(let i=0;i<bed.length;i+=18){
+  const station=bed[i+4],d=rules.directions[station];counts[station]++;
+  assert.equal(bed[i],0);assert.equal(bed[i+2],0);
+  assert.equal(bed[i+10],station);assert.equal(bed[i+16],station);
+  assert.ok(bed[i+12]*d[0]+bed[i+14]*d[1]>.706,'sector is centred on the correct worker');
+  assert.ok(bed[i+8]*bed[i+12]-bed[i+6]*bed[i+14]>0,'bed faces up');
+ }
+ assert.ok(counts[0]>0 && counts.every(n=>n===counts[0]));
+ let flat=0,bevel=0;
+ for(let i=0;i<grain.length;i+=6){
+  const p=grain.subarray(i,i+3),n=grain.subarray(i+3,i+6);
+  assert.ok(p.every(x=>Math.abs(x)<=.5) && Math.abs(Math.hypot(...n)-1)<1e-6);
+  if(n.some(x=>Math.abs(x)===1))flat++;else bevel++;
+ }
+ assert.ok(flat>0 && bevel>0);
 });
 test('the hollow torus rolls outward every two seconds while its nucleus orbits slowly and spins quickly',()=>{
  const {majorRadius:R,tubeRadius:r,halfHeight:h}=rules.torus;
@@ -120,8 +144,8 @@ test('the hollow torus rolls outward every two seconds while its nucleus orbits 
   if((u===0||u===1)&&(v===0||v===1))seams.add(u+','+v);
  }
  assert.equal(seams.size,4,'both seams meet physically and retain both sides of the UV grid');
- assert.equal(rules.phases(43).turns,0);
- for(const second of [43,49,58,62]){
+ assert.equal(rules.phases(28).turns,0);
+ for(const second of [35,43,49,58]){
   const a=rules.phases(second),b=rules.phases(second+1);
   assert.equal(b.turns-a.turns,.5);
   assert.ok(Math.abs((b.orbitTurns-a.orbitTurns)-1/14)<1e-9);
@@ -129,7 +153,7 @@ test('the hollow torus rolls outward every two seconds while its nucleus orbits 
  }
  const normal=rules.phases(54),quiet=rules.phases(54,true);
  for(const prop of ['turns','orbitTurns','spinTurns','flow'])assert.ok(Math.abs(quiet[prop]-.2*normal[prop])<1e-9);
- for(const prop of ['circle','pentagon','star','inner','spark','field','flash'])assert.equal(quiet[prop],normal[prop]);
+ for(const prop of ['perimeter','fill','spark','field','facets','oreColor','diameter','collapse'])assert.equal(quiet[prop],normal[prop]);
 });
 test('the first crop keeps the player in control and the close view opens only on request',()=>{
  const g=planted(),{t,sandbox}=g,f=t.getFarm();
@@ -143,7 +167,7 @@ test('the first crop keeps the player in control and the close view opens only o
  }
  choose('Llevar al borde · recogida manual');
  assert.equal(f.order,'edge');assert.equal(t.farmCameraView(),null);
- choose('Ver invocación de cerca');assert.ok(t.farmCameraView());
+ choose('Ver condensación de cerca');assert.ok(t.farmCameraView());
  choose('Volver a mi vista');assert.equal(t.farmCameraView(),null);
  assert.equal(f.phase,'charging');assert.equal(f.round,0);
 });
@@ -157,7 +181,7 @@ for(const hz of [60,120,240])test('five ores arrive after a full minute of activ
  sandbox.document.hidden=false;
  for(let i=1;i<60*hz;i++)t.advanceSimulation(1/hz);
  assert.equal(t.getFarm().round,0);assert.equal(t.cargos.length,0);
- assert.equal(t.getMentor().view().dialogue,null,'an idle hint must not interrupt a working circle');
+ assert.equal(t.getMentor().view().dialogue,null,'an idle hint must not interrupt a working farm');
  assert.ok(Math.abs(t.getFarm().time-(60-1/hz))<1e-7);
  t.advanceSimulation(1/hz);
  assert.equal(t.getFarm().round,1);assert.equal(t.cargos.length,5);

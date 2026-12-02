@@ -1,5 +1,5 @@
-/* Geometry is built once in local coordinates. The shader traces the symbols
- * and carries the torus surface around its tube without particle bodies. */
+/* The bed, field and growing grain use shared local meshes. Only a
+ * completed harvest enters the physics world. */
 (function(root, factory) {
   'use strict';
   const farm = factory();
@@ -17,7 +17,7 @@
   });
   const kinds = Object.keys(ores), radius = .52, duration = 60, batch = 4, tau = Math.PI * 2;
   const version = 2, legacyDuration = 8;
-  const sparkStart = 40, fieldStart = 43;
+  const fieldStart = 28, sparkStart = 35;
   const torus = Object.freeze({majorRadius:.293, tubeRadius:.228, halfHeight:.265});
   const directions = [[0,-1],[1,0],[0,1],[-1,0],[0,0]];
   const limit = x => Math.max(0, Math.min(1, x));
@@ -35,16 +35,19 @@
     return t*t*(3-2*t);
   }
   function phases(time, reducedMotion=false) {
-    const p=limit(time/duration);
-    // Shape and colour accumulate over the minute. Each moving feature
-    // has its own clock in turns per active second, including a held crop.
+    // Completing the process leaves a centred crystal ready for release,
+    // including when the room has temporarily run out of cargo slots.
+    const elapsed=Math.max(0,Math.min(time,duration));
     const motion=reducedMotion ? .2 : 1;
-    const sparkAge=Math.max(0,time-sparkStart)*motion;
+    const sparkAge=Math.max(0,elapsed-sparkStart)*motion;
+    const rise=reveal(elapsed,fieldStart,41),collapse=reveal(elapsed,52,duration);
+    const spark=reveal(elapsed,sparkStart,36.5);
     return {
-      circle:progress(time,0,14), pentagon:progress(time,14,25), star:progress(time,25,34),
-      inner:progress(time,34,sparkStart), spark:reveal(time,sparkStart,45), field:reveal(time,fieldStart,duration),
-      flash:reveal(time,55,duration), intensity:p*(.35+.65*p),
-      flow:Math.max(0,time)*motion, turns:Math.max(0,time-fieldStart)*motion/2,
+      perimeter:progress(elapsed,0,10), fill:reveal(elapsed,10,27),
+      field:rise*(1-collapse), collapse, height:.024+.312*rise-.166*collapse,
+      spark, diameter:.07+.93*reveal(elapsed,sparkStart,59.5), facets:reveal(elapsed,43,56),
+      oreColor:reveal(elapsed,51,58), orbitRadius:.072*spark*(1-collapse),
+      flow:elapsed*motion, turns:Math.max(0,elapsed-fieldStart)*motion/2,
       orbitTurns:sparkAge/14, spinTurns:sparkAge*1.2
     };
   }
@@ -83,31 +86,18 @@
 
   function geometry() {
     const result={};
-    function ribbon(name,pts,width){
-      const data=[];
-      for(let i=1;i<pts.length;i++){
-        const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dz=b[2]-a[2];
-        // A triangular cross section keeps the filament visible edge-on.
-        const len=Math.hypot(dx,dz)||1, sx=-dz/len*width, sz=dx/len*width;
-        const end=(p,k)=>[[p[0]+sx,p[1],p[2]+sz,k,1,0],[p[0]-sx,p[1],p[2]-sz,k,-1,0],[p[0],p[1]+width*.55,p[2],k,0,0]];
-        const a3=end(a,(i-1)/(pts.length-1)),b3=end(b,i/(pts.length-1));
-        for(let j=0;j<3;j++){const n=(j+1)%3;data.push(...a3[j],...b3[j],...a3[n],...a3[n],...b3[j],...b3[n]);}
-      }
-      result[name]=new Float32Array(data);
+    // One floor disc. Each quarter is centred on its worker's station.
+    // The second triplet stores perimeter coordinate and station index.
+    const bed=[],segments=96;
+    function rim(t,station){
+      const a=tau*(t-.125);
+      return [Math.sin(a),0,-Math.cos(a),t,station,0];
     }
-    const at=(a,r,y=.009)=>[Math.sin(a)*r,y,Math.cos(a)*r];
-    const loop=(n,fn)=>Array.from({length:n+1},(_,i)=>fn(i/n));
-    const polygon=(r,step,offset)=>loop(5,t=>at(t*tau*step+offset,r));
-    // Subdivide straight strokes so a tip writes forward continuously.
-    function divided(path) {
-      const out=[path[0]];
-      for(let i=1;i<path.length;i++)for(let j=1;j<=16;j++)out.push(path[i].map((n,k)=>path[i-1][k]+(n-path[i-1][k])*j/16));
-      return out;
+    for(let i=0;i<segments;i++){
+      const station=Math.floor(4*i/segments);
+      bed.push(0,0,0,(i+.5)/segments,station,0,...rim((i+1)/segments,station),...rim(i/segments,station));
     }
-    ribbon('circle',loop(96,t=>at(t*tau,radius)),.006);
-    ribbon('pentagon',divided(polygon(.455,1,Math.PI)),.0048);
-    ribbon('star',divided(polygon(.424,2,Math.PI)),.0048);
-    ribbon('inner',divided(polygon(.17,2,0)),.004);
+    result.bed=new Float32Array(bed);
     // Each vertex carries the basis of a meridian and its material angle
     // around the tube. Keep 0 and 1 distinct at the UV seams.
     const surface=[],longitudes=48,sections=40;
@@ -120,17 +110,24 @@
       surface.push(...a,...b,...c,...b,...d,...c);
     }
     result.torus=new Float32Array(surface);
-    const orb=[];
-    function vertex(i,j){
-      const u=tau*i/16,v=Math.PI*j/10-Math.PI/2;
-      const n=[Math.cos(u)*Math.cos(v),Math.sin(v),Math.sin(u)*Math.cos(v)];
-      return [...n,...n];
+    // A polished cube with a narrow bevel. The shader projects this same
+    // mesh onto a sphere at birth, then gradually reveals its flat faces.
+    const grain=[],grid=[-.5,-.44,-.25,0,.25,.44,.5];
+    function grainVertex(axis,sign,u,v){
+      const p=[0,0,0];p[axis]=sign*.5;p[(axis+1)%3]=u;p[(axis+2)%3]=v;
+      const inner=p.map(x=>Math.max(-.44,Math.min(.44,x)));
+      const d=p.map((x,i)=>x-inner[i]),length=Math.hypot(...d),normal=d.map(x=>x/length);
+      return [...inner.map((x,i)=>x+.06*normal[i]),...normal];
     }
-    for(let j=0;j<10;j++)for(let i=0;i<16;i++){
-      const a=vertex(i,j),b=vertex(i,j+1),c=vertex(i+1,j),d=vertex(i+1,j+1);
-      orb.push(...a,...b,...c,...b,...d,...c);
+    for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){
+      for(let j=1;j<grid.length;j++)for(let i=1;i<grid.length;i++){
+        const a=grainVertex(axis,sign,grid[i-1],grid[j-1]),b=grainVertex(axis,sign,grid[i],grid[j-1]);
+        const c=grainVertex(axis,sign,grid[i-1],grid[j]),d=grainVertex(axis,sign,grid[i],grid[j]);
+        if(sign>0)grain.push(...a,...b,...c,...b,...d,...c);
+        else grain.push(...a,...c,...b,...b,...c,...d);
+      }
     }
-    result.orb=new Float32Array(orb);
+    result.grain=new Float32Array(grain);
     return result;
   }
   return Object.freeze({version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry});

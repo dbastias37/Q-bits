@@ -26,12 +26,12 @@
       'Apunta a una zona libre del piso y confirma el plano azul con {primary}. Si marca una obstrucción, muévelo antes de confirmar.'
     ], 'table_ready'),
     step('receive_material', 'La primera cosecha', 'Designa una granja y envía cuatro minerales iguales en su bandeja.', 'material', 'source', [
-      'En Misiones y tienda pulsa Designar granja mineral. Apunta a un suelo libre y confirma. Cuando los cuatro compañeros formen la cruz, empieza un minuto de carga. Verás dibujarse las estrellas y crecer la luz dentro del toroide hasta que salgan los minerales.',
-      'Clic derecho en el círculo y elige Llevar al borde. Cuando el quinto compañero saque un mineral, tómalo con un clic y pulsa la bandeja baja para dejarlo. Repite con cuatro del mismo color.',
+      'En Misiones y tienda pulsa Condensar minerales y elige un suelo libre. Cada compañero ilumina su tramo del borde. Con los cuatro en posición, el azul avanza hacia el centro y el toroide condensa un cristal. Tarda un minuto.',
+      'Clic derecho en la granja y elige Llevar al borde. Cuando el quinto compañero saque un mineral, tómalo con un clic y pulsa la bandeja baja para dejarlo. Repite con cuatro del mismo color.',
       'Abre la bandeja y elige el mineral que tenga cuatro. Verás cuántos Q-bits recibes. Esa primera entrega habilita las cintas listas en la tienda y la ruta automática a la rampa.'
     ], 'material_received', [
-      'Mientras se dibuja la estrella puedes moverte y ordenar Llevar al borde. Para mirar el núcleo de cerca, abre las órdenes del círculo y elige Ver invocación de cerca. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
-      'Haz clic derecho en el círculo para ordenar Llevar al borde. Recoge cuatro iguales, pulsa la bandeja para depositarlos y confirma su envío.'
+      'Mientras crece el cristal puedes moverte y ordenar Llevar al borde. Para verlo de cerca, abre las órdenes de la granja y elige Ver condensación de cerca. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
+      'Haz clic derecho en la granja para ordenar Llevar al borde. Recoge cuatro iguales, pulsa la bandeja para depositarlos y confirma su envío.'
     ]),
     step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [
       'Tu primera cosecha abrió la tienda. Elige Cinta recta y pulsa Colocar cinta lista. Oriéntala y confirma con un clic. Sus rodillos ya vienen montados.'
@@ -203,7 +203,7 @@
   const MANUAL = Object.freeze([
     {id:'start', title:'La toma y el HUB', target:'guide', lines:['La toma entrega la reserva que define la misión. El HUB comprueba productos, unidades por tanda y tandas completadas.','Puedes construir y configurar antes de ejecutar. Los productos del pedido deben viajar por el trabajo de los mecanismos.']},
     {id:'table', title:'Mesa de trabajo', target:'workshop', lines:['Coloca la mesa desde la tienda o catálogo de {tablet}. Acércate y usa {interact} para abrir el taller.','Deja las piezas apoyadas sobre su superficie y suéltalas. Selecciona la operación, revisa la vista previa y aplica el cambio.']},
-    {id:'material', title:'Granja y materia de construcción', target:'source', lines:['Coloca la mesa y designa suelo libre para cuatro Q-bits. En el círculo, elige Llevar al borde. Toma cada mineral fuera del círculo con un clic y pulsa la bandeja para dejarlo.','Envía cuatro minerales iguales. Cobre da 1 Q-bit, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50. Tras la primera venta puedes activar la ruta a la rampa. La tienda descuenta materia al colocar cada módulo completo.']},
+    {id:'material', title:'Granja y materia de construcción', target:'source', lines:['Coloca la mesa, pulsa Condensar minerales y elige suelo libre para cuatro Q-bits. En la granja, ordena Llevar al borde. Toma cada mineral fuera de la zona azul con un clic y pulsa la bandeja para dejarlo.','Envía cuatro minerales iguales. Cobre da 1 Q-bit, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50. Tras la primera venta puedes activar la ruta a la rampa. La tienda descuenta materia al colocar cada módulo completo.']},
     {id:'batteries', title:'Fabricar baterías', target:'battery', lines:['Lleva a la mesa las piezas necesarias, suéltalas y abre Baterías. Aplica la fabricación sobre la pieza seleccionada.','Las baterías guardan energía real. Desmontarlas, unirlas o desplegarlas de nuevo no las recarga.']},
     {id:'joining', title:'Unir y separar', target:'batteries', lines:['Para unir caras compatibles, aproxima la pieza sostenida y mantén {rotate} al soltar cuando aparezca la indicación de unión.','Para separar, detén el mecanismo y usa el menú de separación. Recupera las mismas piezas; eliminar es una acción distinta.']},
     {id:'power', title:'Conectar la energía', target:'batteries', lines:['Una batería alimenta los mecanismos que reconoce su red de conexiones. Estar cerca no basta.','Apagar, desconectar y eliminar son acciones diferentes. Para cambiar la instalación, detén el intento y conserva el material que vas a reutilizar.']},
