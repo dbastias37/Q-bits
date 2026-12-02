@@ -31,13 +31,12 @@ function firstMineralTrade(game){
  for(let frame=0;frame<(minerals.duration+65)*60;frame++){
   if(t.navigationJobs.size)game.navigationUntilIdle();
   t.stepSimulation(1/60);
-  if(f.phase!=='harvest')continue;
+  if(f.lastSale)return minerals.ores[f.lastSale].reward;
+  if(f.phase!=='harvest'||f.tray.phase!=='loading')continue;
   if(f.order==='manual')assert(t.farmChooseOrder('edge'));
-  for(const c of [...t.cargos])if(c.mineral&&Math.hypot(c.body.position.x-f.x,c.body.position.z-f.z)>.70&&t.getFarmWork()?.cargo!==c){
+  for(const c of [...t.cargos])if(f.tray.phase==='loading'&&c.mineral&&Math.hypot(c.body.position.x-f.x,c.body.position.z-f.z)>.70&&t.getFarmWork()?.cargo!==c){
    assert(t.farmPick(c));assert(t.farmDeposit(c));
   }
-  const kind=Object.keys(f.bins).find(k=>f.bins[k]>=4);
-  if(kind){assert(t.farmSell(kind));return minerals.ores[kind].reward;}
  }
  assert.fail('the first physical harvest did not reach the handoff');
 }

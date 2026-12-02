@@ -10,7 +10,7 @@ Para alimentar máquinas separadas desde un depósito grande, consulta [Cables y
 
 ## Granja mineral
 
-En **P → Archivo → Puzle**, pulsa **Condensar minerales** y elige un suelo despejado. Cuatro Q-bits iluminan el borde y el azul avanza hacia el centro. En un minuto verás crecer un cristal y al toroide recogerse a su alrededor. El quinto compañero puede empujar los minerales hasta el borde para que los recojas o llevarlos directamente a la rampa. La bandeja paga por lotes de cuatro iguales. [Controles y tabla de recompensas](MISIONES_AUTONOMAS.md#granja-mineral).
+En **P → Archivo → Puzle**, pulsa **Condensar minerales** y elige un suelo despejado. Cuatro Q-bits iluminan el borde y el azul avanza hacia el centro. En un minuto verás crecer un cristal y al toroide recogerse a su alrededor. El quinto compañero puede empujar los minerales hasta el borde para que los recojas o llevarlos directamente a la rampa. Cada mineral enciende uno de los cuatro puestos. Cuando hay cuatro iguales, se disuelven juntos y los Q-bits salen uno a uno. Retira el primero de la boca iluminada para dejar sitio al siguiente. [Controles y tabla de recompensas](MISIONES_AUTONOMAS.md#granja-mineral).
 
 ## Guardar la partida
 

@@ -297,6 +297,32 @@ assert second[48][3]>140 and second[32][3]==0,'the centre is the last point to f
 assert full[32][3]>140 and full[32][:3]==full[63][:3] and full[32][2]>full[32][0]+150,'the finished bed is uniformly blue'
 print(json.dumps({'farm_quarters_and_inward_fill':'PASS','centre_rgba':full[32]}))
 
+# Render a mineral face through the production ore shader. A mismatch
+# and a successful quartet lose the same fragments, with distinct edges.
+ore_vertex=scene_vertex.rstrip().removesuffix('}')+'''
+ gl_Position=vec4(aPosition.xy,0.,1.);
+ vLocal=vec3(.5*aPosition.xy,.5);
+ vNormal=vec3(0.,0.,1.);vLocalNormal=vNormal;vPosition=vec3(aPosition.xy,0.);
+}'''
+ore=createProgram();attach(ore,compile_stage(0x8B31,ore_vertex,'trayOreFixture'))
+attach(ore,compiled['fragmentSource']);link(ore);getProgram(ore,0x8B82,C.byref(status));assert status.value
+use(ore);attr=getAttrib(ore,b'aPosition');bindBuffer(0x8892,b);enableAttrib(attr);vertexAttribPointer(attr,2,0x1406,0,0,None)
+uniform3f(getUniform(ore,b'uCamera'),0,0,3)
+uniform4f(getUniform(ore,b'uTint'),.72,.51,.33,1)
+def ore_pixels(cut,kind=24):
+ clear(0x4000);uniform1f(getUniform(ore,b'uKind'),kind);uniform2f(getUniform(ore,b'uTrayEffect'),cut,0)
+ draw(0x0005,0,4)
+ data=(C.c_ubyte*(W*H*4))();read(0,0,W,H,0x1908,0x1401,data);assert error()==0
+ return [tuple(data[i:i+4]) for i in range(0,len(data),4)]
+for kind in (24,25):
+ whole=ore_pixels(0,kind);matched=ore_pixels(.5,kind);rejected=ore_pixels(-.5,kind);gone=ore_pixels(1,kind)
+ kept=sum(bool(p[3]) for p in matched)
+ assert all(p[3] for p in whole) and .25*W*H<kept<.75*W*H and not any(p[3] for p in gone)
+ assert [bool(p[3]) for p in matched]==[bool(p[3]) for p in rejected]
+ assert sum(m[1]>r[1]+45 and r[0]>m[0]+45 for m,r in zip(matched,rejected))>45,'cyan and amber edges must be distinguishable'
+ assert ore_pixels(0,kind)==whole,'an adjacent matching mineral must stay intact'
+print(json.dumps({'tray_dissolve':'PASS','visible_at_half':kept,'pixels':W*H}))
+
 egl('eglMakeCurrent',C.c_uint,C.c_void_p,C.c_void_p,C.c_void_p,C.c_void_p)(d,None,None,None)
 egl('eglDestroyContext',C.c_uint,C.c_void_p,C.c_void_p)(d,ctx)
 egl('eglDestroySurface',C.c_uint,C.c_void_p,C.c_void_p)(d,surf)
