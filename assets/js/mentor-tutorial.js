@@ -28,10 +28,10 @@
     step('receive_material', 'La primera cosecha', 'Encaja cuatro Q-bits en el condensador mural y canjea cuatro minerales iguales.', 'material', 'source', [
       'Pulsa Colocar condensador y apunta a una pared libre. Confirma el plano. ¿Ves los cuatro encajes alrededor del disco? Toma un compañero y suéltalo en uno. Repite con los otros tres.',
       'El cuarto enciende el disco. Tienes un minuto para mirar cómo las partículas giran detrás del vidrio. Cuando caigan los cinco minerales, haz clic en uno para recogerlo o usa Shift + clic para retirar todos.',
-      'Selecciona un mineral del inventario inferior y haz clic en un puesto vacío del panel. Coloca cuatro del mismo tipo. Sus luces se encenderán juntas y la recompensa aparecerá en la ranura inferior.'
+      'Gira la rueda o pulsa del 1 al 5 hasta ver el mineral flotando delante de ti. Haz clic en un puesto vacío del panel. Coloca cuatro del mismo tipo. Sus luces se encenderán juntas y la recompensa aparecerá en la ranura inferior.'
     ], 'material_received', [
       'Si el disco sigue apagado, mira los encajes de arriba, derecha, abajo e izquierda. Cada uno necesita un Q-bit entero. Puedes llevarlo en la mano y soltarlo apuntando al encaje vacío.',
-      'Usa los corchetes para elegir el mineral que vas a insertar. Los cuatro iguales pueden ocupar cualquier puesto del panel. Este primer canje abre la dotación de la tienda.'
+      'En la tableta, abre Inventario para asignar tus minerales a la barra. Los cuatro iguales pueden ocupar cualquier puesto del panel. Este primer canje abre la dotación de la tienda.'
     ]),
     step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [
       'Tu primera cosecha abrió la tienda. Elige Cinta recta y pulsa Colocar cinta lista. Oriéntala y confirma con un clic. Sus rodillos ya vienen montados.'

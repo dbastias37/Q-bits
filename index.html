@@ -335,7 +335,8 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
   <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
-<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261202-pocket-1">
+<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261202-inventario-1">
+<link rel="stylesheet" href="assets/css/inventory.css?v=20261202-inventario-1">
 <link rel="stylesheet" href="assets/css/mission-workshop-panel.css?v=20261201-ac1">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -352,7 +353,11 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     </div>
     <noscript>Activa JavaScript para entrar a Q-bits.</noscript>
   </section>
-  <nav id="farm-pocket" hidden aria-label="Inventario del condensador"><span id="farm-pocket-items"></span><small id="farm-pocket-hint"></small> <button type="button" id="farm-pocket-place">N · Colocar</button></nav>
+  <nav id="farm-pocket" hidden aria-label="Barra de inventario">
+    <div class="pocket-caption"><span id="pocket-equipped-name" role="status"></span><button type="button" id="farm-pocket-place" hidden></button><button type="button" id="pocket-stow"></button></div>
+    <div class="pocket-rail"><div class="pocket-slots" id="farm-pocket-items"></div><button type="button" id="pocket-open" aria-label="Abrir inventario"><span class="pocket-grid-icon" aria-hidden="true"></span><kbd>I</kbd></button></div>
+  </nav>
+  <div id="pocket-hand" aria-hidden="true" hidden></div>
   <aside id="farm-hud" hidden aria-label="Granja mineral"><strong>Granja mineral</strong><p id="farm-status"></p><p id="farm-counts"></p><button type="button" id="farm-orders">Órdenes de la granja</button></aside>
   <aside id="mission-hud" hidden aria-label="Misión actual"><strong id="mission-hud-title"></strong><p id="mission-hud-objective"></p><button id="mission-call" type="button">Llamar al Primordial · Ayuda</button></aside>
   <div id="scene-veil" aria-hidden="true"></div><div id="eye-top" aria-hidden="true"></div><div id="eye-bottom" aria-hidden="true"></div>
@@ -526,7 +531,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <nav class="tablet-rail" aria-label="Secciones de la tableta">
           <div class="tablet-wheel" aria-label="Rueda de secciones"><button type="button" id="wheel-bodies" title="Cuerpos y escenario" aria-label="Cuerpos y escenario" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg></button><button type="button" id="wheel-machines" title="Mecanismos" aria-label="Mecanismos" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3 1-1h4l1 3 3 1 3 1v4l-2 2-1 3 1 3-4 2-3-2-3 1-3-2v-3l-2-3-2-1 1-4 3-1z"/><circle cx="12" cy="11" r="3"/></svg></button><button type="button" id="wheel-files" title="Archivo" aria-label="Archivo" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h8l2 3h10l-2 11H2zM2 8V4h8l3 2h7v3"/></svg></button><button type="button" id="wheel-help" title="Ayuda" aria-label="Ayuda" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 2v1"/></svg></button></div>
           <h2 id="tablet-group-title">Cuerpos y escenario</h2>
-    <div class="tabs" role="tablist"><button id="tab-catalog" role="tab" aria-selected="false" aria-controls="page-catalog">Catálogo</button><button id="tab-cube" role="tab" aria-controls="page-cube" aria-selected="true">Piezas</button><button id="tab-route" role="tab" aria-controls="page-route" aria-selected="false">Recorrido</button><button id="tab-cargo" role="tab" aria-controls="page-cargo" aria-selected="false">Cuerpos y escenario</button><button id="tab-puzzle" role="tab" aria-controls="page-puzzle" aria-selected="false">Puzle</button><button id="tab-mechanisms" role="tab" aria-controls="page-mechanisms" aria-selected="false">Mecanismos</button><button id="tab-alpha" role="tab" aria-controls="page-alpha" aria-selected="false">Formas y planos</button><button id="tab-mission" role="tab" aria-controls="page-mission" aria-selected="false">Misiones y tienda</button><button id="tab-manual" role="tab" aria-controls="page-manual" aria-selected="false">Manual</button></div>
+    <div class="tabs" role="tablist"><button id="tab-catalog" role="tab" aria-selected="false" aria-controls="page-catalog">Catálogo</button><button id="tab-inventory" role="tab" aria-selected="false" aria-controls="page-inventory">Inventario</button><button id="tab-cube" role="tab" aria-controls="page-cube" aria-selected="true">Piezas</button><button id="tab-route" role="tab" aria-controls="page-route" aria-selected="false">Recorrido</button><button id="tab-cargo" role="tab" aria-controls="page-cargo" aria-selected="false">Cuerpos y escenario</button><button id="tab-puzzle" role="tab" aria-controls="page-puzzle" aria-selected="false">Puzle</button><button id="tab-mechanisms" role="tab" aria-controls="page-mechanisms" aria-selected="false">Mecanismos</button><button id="tab-alpha" role="tab" aria-controls="page-alpha" aria-selected="false">Formas y planos</button><button id="tab-mission" role="tab" aria-controls="page-mission" aria-selected="false">Misiones y tienda</button><button id="tab-manual" role="tab" aria-controls="page-manual" aria-selected="false">Manual</button></div>
           <div id="machine-links" hidden></div>
         </nav>
         <div class="tablet-center" id="tablet-center">
@@ -535,6 +540,15 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <nav class="catalog-filters" id="catalog-filters" aria-label="Tipos de objeto"></nav>
           <div id="catalog-entries"></div>
         </div>
+    <section id="page-inventory" role="tabpanel" aria-labelledby="tab-inventory" hidden>
+      <h3>Material guardado</h3>
+      <p id="pocket-empty"></p>
+      <div id="pocket-stacks" aria-label="Pilas del inventario"></div>
+      <h3>Barra rápida</h3>
+      <p id="pocket-assign-hint" role="status"></p>
+      <div id="pocket-bindings" class="pocket-slots" aria-label="Asignar a la barra"></div>
+      <button type="button" id="pocket-unequip">Manos libres</button>
+    </section>
     <div id="page-cube" role="tabpanel">
       <label>Tipo de pieza<select id="unit-shape"><option value="cube">Q-bit · cubo</option><option value="tetra">T-bit · pirámide triangular</option><option value="pyramid">T-bit · pirámide de base cuadrada</option><option value="coupler">Enganche · mitad del eje</option><option value="rotor">Rotor · dos enganches unidos</option></select></label>
       <label><svg class="tablet-icon" aria-hidden="true"><use href="assets/tablet-instruments.svg#instrument-mass"/></svg>Peso por pieza <output id="massValue"></output><input id="mass" type="range" min="0.25" max="3" step="0.25" value="1"></label>
@@ -1035,6 +1049,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261201-ac-5" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
-  <script src="assets/js/boot.js?v=20261202-condensador-mural-1" defer></script>
+  <script src="assets/js/boot.js?v=20261202-inventario-1" defer></script>
 </body>
 </html>

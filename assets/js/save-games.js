@@ -153,7 +153,7 @@
       if (own(cargo, 'robotPhysical')) check(typeof cargo.robotPhysical === 'boolean', 'El estado físico de un cuerpo no es válido.');
       if (cargo.robotPhysical) check(quaternion(cargo.q) && vector(cargo.v) && vector(cargo.w), 'La postura física de un cuerpo no es válida.');
     }
-    if (snapshot.mineralZone||snapshot.mineralFarm||snapshot.cargos.some(c=>c.mineral)||snapshot.shelves?.some?.(s=>s.cells?.some(c=>c.minerals?.length))) {
+    if (snapshot.playerPocket!==undefined||snapshot.mineralZone||snapshot.mineralFarm||snapshot.cargos.some(c=>c.mineral)||snapshot.shelves?.some?.(s=>s.cells?.some(c=>c.minerals?.length))) {
       const farm=load?load('./mineral-farm.js'):root.QBitsMineralFarm;
       check(farm?.valid(snapshot.mineralFarm,snapshot),'El inventario o la granja mineral no son válidos.');
     }
@@ -197,7 +197,7 @@
       check(record(snapshot[key]), 'El estado de '+key+' del inicio no es válido.');
       for (const list of lists) emptyOpeningList(snapshot[key], list);
     }
-    check(!own(snapshot,'ceilingSupply')&&!own(snapshot,'room'), 'El primer ciclo utiliza su propia sala de suministro.');
+    check(!own(snapshot,'ceilingSupply')&&!own(snapshot,'room')&&!own(snapshot,'playerPocket'), 'El primer ciclo utiliza su propia sala de suministro.');
     const live = new Map();
     for (const group of snapshot.groups) {
       live.set(group.parts[0].id, group);
