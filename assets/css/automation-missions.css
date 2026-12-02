@@ -12,3 +12,13 @@ body[data-mission-active="true"][data-mission-currency="false"] #workshop-credit
 #farm-hud{position:fixed;right:16px;bottom:76px;z-index:27;max-width:min(295px,44vw);padding:10px 14px;border-left:3px solid #60dbd1;background:#122529ed;color:#effffc;font:13px/1.4 system-ui}
 body:not([data-game-mode="playing"]) #farm-hud,#farm-hud[hidden],#farm-counts:empty{display:none}#farm-hud p{margin:.25em 0}#farm-orders{margin-top:4px;border:1px solid #72bdb9;background:#214542;color:white;padding:5px 9px;border-radius:5px}
 @media(max-width:700px){#farm-hud{bottom:72px;right:6px;padding:6px 8px;font-size:11px}}
+
+#farm-pocket{position:fixed;z-index:26;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:calc(100vw - 40px);text-align:center;color:#ecfffa;text-shadow:0 1px 3px #000;background:rgba(15,34,35,.9);border-radius:18px;padding:3px 12px 5px;font:12px/1.3 system-ui}
+#farm-pocket[hidden],body:not([data-game-mode="playing"]) #farm-pocket{display:none}
+#farm-pocket-items{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:0 9px}
+#farm-pocket button{border:0;border-bottom:2px solid transparent;background:none;color:#c3d0ce;padding:4px 1px;font:inherit;white-space:nowrap;cursor:pointer}
+#farm-pocket button[aria-pressed="true"]{border-color:#6ee5db;color:white}
+#farm-pocket-hint,#farm-pocket #farm-pocket-place{font-size:10px;color:#b3d3cd}
+#farm-pocket #farm-pocket-place{padding:0 2px}
+#farm-pocket-place[hidden]{display:none}
+@media(max-width:700px){#farm-pocket{max-width:66vw;width:max-content;font-size:11px;padding:3px 8px}}

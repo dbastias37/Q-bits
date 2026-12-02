@@ -71,7 +71,7 @@
  // Only whole Q-bits earned at the mineral tray and still held by the
  // store can be formed to order. Adapted or loose pieces retain their shape.
  function canForm(part,target){
-  return part.formToOrder===true&&part.shape==='cube'&&part.mood?.automation?.grant==='mineral'&&(target.shape==='coupler'||target.shape==='pyramid')&&sameWeight(part.weight,target.weight);
+  return part.formToOrder===true&&part.shape==='cube'&&(part.mood?.automation?.grant==='mineral'||part.source?.kind==='pocket')&&(target.shape==='coupler'||target.shape==='pyramid')&&sameWeight(part.weight,target.weight);
  }
  function inventoryIndex(parts){
   if(!Array.isArray(parts))return failure('inventory-invalid','No se pudo leer el material disponible.');

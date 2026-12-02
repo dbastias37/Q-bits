@@ -17,7 +17,7 @@
   });
   const isOre = k => typeof k==='string'&&Object.hasOwn(ores,k);
   const kinds = Object.keys(ores), radius = .29, duration = 60, batch = 4, tau = Math.PI * 2;
-  const version = 4, legacyDuration = 8;
+  const version = 5, legacyDuration = 8;
   const trayTiming = Object.freeze({rejectHold:.55,rejectEnd:1.75,matchHold:1.1,matchEnd:2.8,flight:1.05});
   const fieldStart = 28, sparkStart = 35;
   const torus = Object.freeze({majorRadius:.225, tubeRadius:.175, halfHeight:.21});
@@ -100,10 +100,9 @@
     for(const ore of slots)if(ore&&(!best||counts[ore]>counts[best]))best=ore;
     return best;
   }
-  function dock(tray,ore) {
-    if(tray.phase!=='loading'||!isOre(ore))return false;
-    const index=tray.slots.indexOf(null);
-    if(index<0)return false;
+  function dock(tray,ore,index=tray.slots.indexOf(null)) {
+    if(tray.phase!=='loading'||!isOre(ore)||!Number.isInteger(index)||index<0||
+       index>=tray.slots.length||tray.slots[index]!==null)return false;
     tray.slots[index]=ore;
     evaluateTray(tray);
     return true;
@@ -158,12 +157,58 @@
     return {along:side*(face+(1+Math.sin(a)-Math.cos(a))*.5),
       height:side*.5*(Math.cos(a)+Math.sin(a)), angle:face*Math.PI/2+a};
   }
+  function wallFits(f,room) {
+    if(!f||!['north','east','south','west'].includes(f.wall)||![f.u,f.v].every(Number.isFinite))return false;
+    if(!room)return true;
+    const span=f.wall==='north'||f.wall==='south'?room.width:room.length;
+    return Math.abs(f.u)+cabinet.width/2<=span/2-.002&&f.v-cabinet.height/2>=.025&&
+      f.v+cabinet.height/2<=room.height-.025;
+  }
+  function validSales(sold){
+    return sold&&Object.keys(sold).length===kinds.length&&kinds.every(k=>Number.isSafeInteger(sold[k])&&sold[k]>=0);
+  }
+  function validWallState(bed){
+    if(!Array.isArray(bed.dispenser)||bed.dispenser.length>5||!Array.isArray(bed.rewardQueue)||
+       bed.rewardQueue.length!==bed.available||!Number.isFinite(bed.dropTime)||bed.dropTime<0||bed.dropTime>1.25||
+       !validSales(bed.sold)||!validTray(bed.tray)||bed.tray.slots.length!==8||
+       !Number.isSafeInteger(bed.rejected)||bed.rejected<0||bed.order!=='manual')return false;
+    if(bed.phase==='waiting'||bed.phase==='charging'&&bed.crew.some(id=>!id)||
+       bed.phase==='harvest'&&(bed.round<1||bed.time!==duration)||bed.phase!=='harvest'&&bed.dispenser.length||
+       bed.lastSale!==null&&(!isOre(bed.lastSale)||!bed.sold[bed.lastSale])||
+       bed.tray.phase==='issue'&&(bed.tray.kind!==bed.lastSale||bed.tray.time>trayTiming.flight+.65))return false;
+    if(bed.available>kinds.reduce((sum,k)=>sum+bed.sold[k]*ores[k].reward,0))return false;
+    return bed.rewardQueue.every(p=>p&&Number.isSafeInteger(p.id)&&p.id>0&&p.shape==='cube'&&p.weight===1&&
+      Number.isFinite(p.mood?.energy)&&p.mood.energy>=0&&p.mood.energy<=1);
+  }
   function validBed(s,legacy) {
     return s&&['forming','charging','harvest','waiting'].includes(s.phase)&&[s.x,s.z,s.time].every(Number.isFinite)&&
       s.time>=0&&s.time<=(legacy===1?legacyDuration:duration)&&['manual','edge','ramp','stock'].includes(s.order)&&
       Number.isSafeInteger(s.round)&&s.round>=0&&(s.turns===undefined||turnsValid(s.turns))&&
       Array.isArray(s.rolls)&&s.rolls.length===5&&s.rolls.every(isOre)&&Array.isArray(s.crew)&&s.crew.length===4&&
-      s.crew.every(id=>Number.isSafeInteger(id)&&id>0);
+      s.crew.every(id=>s.wall&&id===null||Number.isSafeInteger(id)&&id>0)&&(!s.wall||legacy>=5&&validWallState(s));
+  }
+  function validStoredQbits(farm,mounts,snapshot) {
+    const pocket=farm.pocket;
+    if(pocket!==undefined&&(!pocket||!Array.isArray(pocket.qbits)||!Array.isArray(pocket.ores)||
+      pocket.qbits.length>2000||pocket.ores.length>2000||
+      pocket.selected!=null&&pocket.selected!=='qbit'&&!isOre(pocket.selected)))return false;
+    const parts=[...(pocket?.qbits||[]),...mounts.flatMap(bed=>bed.rewardQueue)];
+    if(!parts.length)return true;
+    const earned=mounts.reduce((n,b)=>n+kinds.reduce((sum,k)=>sum+b.sold[k]*ores[k].reward,0),0);
+    if(parts.length>earned)return false;
+    const ids=new Set();
+    for(const p of parts){
+      if(!Number.isSafeInteger(p?.id)||p.id<1||ids.has(p.id)||p.shape!=='cube'||p.weight!==1||
+        !Number.isFinite(p.mood?.energy)||p.mood.energy<0||p.mood.energy>1)return false;
+      ids.add(p.id);
+    }
+    const containsStored=parts=>parts.some(p=>ids.has(p.id));
+    const itemConflict=items=>items.some(item=>item.groups.some(group=>containsStored(group.parts)));
+    return !(snapshot.groups||[]).some(g=>containsStored(g.parts))&&
+      !(snapshot.families||[]).some(f=>itemConflict(f.items))&&
+      !(snapshot.shelves||[]).some(s=>s.cells.some(c=>itemConflict(c.items||[])))&&
+      !(snapshot.disassembly||[]).some(job=>containsStored(job.parts))&&
+      !(snapshot.powerNetwork?.cables||[]).some(c=>containsStored(c.materials));
   }
   function valid(s,snapshot) {
     const zone=snapshot?.mineralZone,room=snapshot?.room;
@@ -178,22 +223,38 @@
       stored.push(...cell.minerals);
     }
     if(!s)return !stored.length&&!cargo.some(c=>c.mineral);
-    if(![1,2,3,version].includes(s.version)||!validBed(s,s.version)||!Number.isSafeInteger(s.available)||s.available<0||
+    if(![1,2,3,4,version].includes(s.version)||!validBed(s,s.version)||!Number.isSafeInteger(s.available)||s.available<0||
        (s.nextOre!==undefined&&(!Number.isSafeInteger(s.nextOre)||s.nextOre<0)))return false;
-    if(![s.bins,s.sold].every(map=>map&&Object.keys(map).length===kinds.length&&kinds.every(k=>Number.isSafeInteger(map[k])&&map[k]>=0)))return false;
+    if(!validSales(s.bins)||!validSales(s.sold))return false;
     if(s.version>=3&&(!validTray(s.tray)||(s.version===3&&s.tray.slots.length!==4)||!Number.isSafeInteger(s.rejected)||s.rejected<0||
        (s.lastSale!=null&&(!isOre(s.lastSale)||!s.sold[s.lastSale]))||(s.tray.phase==='issue'&&s.lastSale!==s.tray.kind)))return false;
-    const area=zone||defaultZone(s),extra=s.extra||[];
-    if(!validZone(area,room)||!Array.isArray(extra)||extra.length>=capacity(area.width,area.length))return false;
-    const beds=[s,...extra],ids=new Set(),slots=new Set();
+    const extra=s.extra??[];
+    if(!Array.isArray(extra)||extra.length>=(s.wall?maxStations:maxStations*2))return false;
+    const beds=[s,...extra],ids=new Set(),slots=new Set(),mounts=[];
+    const area=zone||(!s.wall&&defaultZone(s));
+    if(area&&!validZone(area,room))return false;
     for(const [i,bed] of beds.entries()){
       if(!validBed(bed,i?version:s.version))return false;
-      const local=transform({x:0,z:0,turns:(4-area.turns)%4},bed.x-area.x,bed.z-area.z);
-      const slot=Math.round(local.z/stationPitch),first=area.first||0;
-      if((i===0&&slot!==0)||slots.has(slot)||slot<first||slot>=first+capacity(area.width,area.length)||
-        Math.hypot(local.x,local.z-slot*stationPitch)>.001||bed.crew.some(id=>ids.has(id)))return false;
-      slots.add(slot);
-      for(const id of bed.crew){if(ids.has(id))return false;ids.add(id);}
+      if(bed.wall!==undefined){
+        if(s.version<5||mounts.length>=maxStations||!wallFits(bed,room)||mounts.some(other=>other.wall===bed.wall&&
+          Math.abs(other.u-bed.u)<cabinet.width-.0001&&Math.abs(other.v-bed.v)<cabinet.height-.0001))return false;
+        if(room){
+          const [x,z]=bed.wall==='north'?[bed.u,-room.length/2]:bed.wall==='south'?[-bed.u,room.length/2]:
+            bed.wall==='east'?[room.width/2,bed.u]:[-room.width/2,-bed.u];
+          if(Math.hypot(bed.x-x,bed.z-z)>.001)return false;
+        }
+        if(bed.dispenser.some(ore=>ore?.bed!==i))return false;
+        stored.push(...bed.dispenser);
+        mounts.push(bed);
+      }else{
+        if(!area||s.wall)return false;
+        const local=transform({x:0,z:0,turns:(4-area.turns)%4},bed.x-area.x,bed.z-area.z);
+        const slot=Math.round(local.z/stationPitch),first=area.first||0;
+        if((i===0&&slot!==0)||slots.has(slot)||slot<first||slot>=first+capacity(area.width,area.length)||
+          Math.hypot(local.x,local.z-slot*stationPitch)>.001)return false;
+        slots.add(slot);
+      }
+      for(const id of bed.crew){if(id===null)continue;if(ids.has(id))return false;ids.add(id);}
     }
     if(beds.some(b=>b.order==='stock')&&!s.stockPoint)return false;
     if(s.stockPoint!=null&&(![s.stockPoint.x,s.stockPoint.z].every(Number.isFinite)||
@@ -203,22 +264,120 @@
       if(!Array.isArray(ref.p)||ref.p.length!==3||!ref.p.every(Number.isFinite)||!Number.isInteger(i)||i<0||i>=15||
         snapshot&&!shelves.some(r=>r.wall===ref.wall&&r.p?.every((v,j)=>Math.abs(v-ref.p[j])<.001)&&r.cells?.[i]))return false;
     }
+    if(!validStoredQbits(s,mounts,snapshot||{}))return false;
     if(snapshot){
       const oresInRoom=cargo.filter(c=>c.mineral),cargoIds=new Set(cargo.map(c=>c.id));
+      if(s.pocket?.ores){if(!Array.isArray(s.pocket.ores))return false;stored.push(...s.pocket.ores);}
+      const singleWorkers=new Set((snapshot.groups||[]).filter(g=>g.parts?.length===1&&g.parts[0].shape==='cube').map(g=>g.parts[0].id));
+      for(const bed of mounts)if(bed.crew.some(id=>id!==null&&!singleWorkers.has(id)))return false;
       const sourceOK=id=>id===undefined||Number.isInteger(id)&&id>=0&&id<beds.length;
       if(oresInRoom.some(c=>!isOre(c.mineral)||c.color!==ores[c.mineral].color||c.side!==1||c.required!==1||!c.robotPhysical||!sourceOK(c.farmBed)))return false;
       for(const ore of stored){
         if(!ore||!isOre(ore.kind)||!sourceOK(ore.bed)||!Number.isSafeInteger(ore.id)||ore.id<=0||cargoIds.has(ore.id))return false;
         cargoIds.add(ore.id);
       }
-      const docked=s.version>=3?s.tray.slots.filter(Boolean).length+s.rejected:0;
-      const accounted=kinds.reduce((n,k)=>n+s.bins[k]+batch*s.sold[k],oresInRoom.length+stored.length+docked);
-      if(accounted>beds.reduce((n,b)=>n+b.round*5,0)||s.available>kinds.reduce((n,k)=>n+s.sold[k]*ores[k].reward,0))return false;
+      const receivers=[s,...extra.filter(b=>b.wall)];
+      const used=receivers.reduce((sum,b)=>sum+(b.tray?.slots.filter(Boolean).length||0)+(b.rejected||0)+
+        kinds.reduce((n,k)=>n+batch*b.sold[k],0),0);
+      const accounted=oresInRoom.length+stored.length+used+Object.values(s.bins).reduce((n,v)=>n+v,0);
+      if(accounted>beds.reduce((n,b)=>n+b.round*5,0)||!s.wall&&s.available>kinds.reduce((n,k)=>n+s.sold[k]*ores[k].reward,0))return false;
     }
     return true;
   }
 
-  function geometry() {
+  // All fixture coordinates are in metres, relative to the wall face. Positive
+  // depth points into the room. Picking, socket poses and rendering share them.
+  const cabinet = Object.freeze({
+    width:.96, height:1.54, discY:.28, radius:.29, socketZ:-.003,
+    sockets:[[0,.63],[.35,.28],[0,-.07],[-.35,.28]],
+    outlet:{x:0,y:-.60}, rewardSlot:{x:.362,y:-.60,z:-.042},
+    trayShelf(i){return {x:(i%4-1.5)*.157,y:-.228-Math.floor(i/4)*.142,z:-.014};},
+    dropSlot(i){return {x:(i-2)*.124,y:-.60,z:-.055};}
+  });
+
+  function cabinetGeometry(){
+    // The four materials are batched once for every installed machine. The
+    // display well, receiver and delivery mouth have real side and back faces.
+    const batches={charcoal:[],alloy:[],silver:[],shadow:[]};
+    function quad(material,a,b,c,d){
+      const u=b.map((v,i)=>v-a[i]),v=d.map((k,i)=>k-a[i]);
+      const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      const length=Math.hypot(...n)||1,normal=n.map(k=>k/length);
+      for(const p of [a,b,c,a,c,d])batches[material].push(...p,...normal);
+    }
+    function loop(x,y,w,h,z,bevel=.008){
+      const l=x-w/2,r=x+w/2,b=y-h/2,t=y+h/2,k=Math.min(bevel,w/3,h/3);
+      return [[l+k,b],[r-k,b],[r,b+k],[r,t-k],[r-k,t],[l+k,t],[l,t-k],[l,b+k]].map(([a,c])=>[a,c,z]);
+    }
+    function surround(material,outer,inner){
+      for(let i=0;i<outer.length;i++){
+        const j=(i+1)%outer.length;quad(material,outer[i],outer[j],inner[j],inner[i]);
+      }
+    }
+    function plate(material,x,y,w,h,z,bevel=.008){
+      const points=loop(x,y,w,h,z,bevel);
+      for(let i=1;i<points.length-1;i++)batches[material].push(...points[0],0,0,1,...points[i],0,0,1,...points[i+1],0,0,1);
+    }
+    function screw(x,y,z,r){
+      const rim=[],cap=[];
+      for(let i=0;i<12;i++){
+        const a=2*Math.PI*i/12;rim.push([x+r*Math.cos(a),y+r*Math.sin(a),z]);
+        cap.push([x+.75*r*Math.cos(a),y+.75*r*Math.sin(a),z+.002]);
+      }
+      surround('silver',rim,cap);
+      for(let i=1;i<cap.length-1;i++)batches.alloy.push(...cap[0],0,0,1,...cap[i],0,0,1,...cap[i+1],0,0,1);
+      plate('shadow',x,y,r*.95,r*.22,z+.003,.0005);
+    }
+    const front=loop(0,0,cabinet.width,cabinet.height,.024,.023);
+    const inside=loop(0,0,.91,1.49,.027,.016);
+    surround('charcoal',loop(0,0,.965,1.545,-.01,.024),front);
+    surround('alloy',front,inside);
+    surround('silver',inside,loop(0,0,.893,1.475,.012,.014));
+    // The liner closes the wall cavity even when seen at a grazing angle.
+    surround('shadow',loop(0,0,.952,1.532,.004,.010),loop(0,0,.952,1.532,-.222,.010));
+    plate('shadow',0,0,.954,1.534,-.223,.008);
+    // Deep black rubber seal, sloping silver reveals, smoked upper window.
+    const glazing=loop(0,.295,.875,.844,.012,.020);
+    surround('charcoal',loop(0,.295,.90,.882,.013,.016),glazing);
+    const well=loop(0,.295,.815,.795,-.103,.028);
+    surround('alloy',glazing,well);
+    surround('shadow',well,loop(0,.295,.815,.795,-.178,.028));
+    plate('charcoal',0,.295,.818,.80,-.18,.024);
+    // The optical pickup and two guide rails are visible behind the platter.
+    for(const y of [.258,.30])plate('silver',.191,y,.377,.005,-.151,.001);
+    plate('shadow',.264,.28,.171,.068,-.14,.012);
+    for(const [x,y] of cabinet.sockets){
+      const lip=loop(x,y,.127,.127,.006,.012);
+      surround('silver',lip,loop(x,y,.111,.111,.001,.008));
+      surround('shadow',loop(x,y,.111,.111,.001,.008),loop(x,y,.093,.093,-.044,.005));
+      plate('charcoal',x,y,.097,.097,-.045);
+    }
+    for(const x of [-.405,.405])for(const y of [-.097,.692])screw(x,y,-.020,.012);
+    // A separate brushed front panel contains two rows of four dark wells.
+    surround('alloy',loop(0,-.302,.898,.317,.018),loop(0,-.302,.873,.292,.008));
+    surround('alloy',loop(0,-.302,.873,.292,.008),loop(0,-.302,.864,.284,-.067));
+    plate('silver',0,-.302,.872,.292,-.068);
+    for(let i=0;i<8;i++){
+      const {x,y}=cabinet.trayShelf(i);
+      surround('charcoal',loop(x,y,.139,.125,-.018),loop(x,y,.110,.103,-.032));
+      surround('alloy',loop(x,y,.110,.103,-.032),loop(x,y,.105,.098,-.085));
+      plate('shadow',x,y,.108,.100,-.061);
+    }
+    // Recessed drop chute with five ore positions and a narrow Q-bit pocket.
+    const mouth=loop(0,-.60,.834,.171,.007,.014);
+    surround('alloy',loop(0,-.604,.896,.285,.014),mouth);
+    const back=loop(0,-.583,.754,.131,-.189,.007);
+    surround('charcoal',mouth,back);
+    plate('shadow',0,-.583,.757,.134,-.192);
+    for(let i=0;i<5;i++){
+      const {x}=cabinet.dropSlot(i);plate('silver',x,-.675,.038,.004,.000,.001);
+    }
+    quad('silver',[.309,-.679,.002],[.315,-.679,.002],[.315,-.538,-.145],[.309,-.538,-.145]);
+    for(const x of [-.418,.418])screw(x,-.727,.017,.009);
+    return Object.fromEntries(Object.entries(batches).map(([key,data])=>[key,new Float32Array(data)]));
+  }
+
+  function geometry({includeTorus=true}={}) {
     const result={};
     // One floor disc. Each quarter is centred on its worker's station.
     // The second triplet stores perimeter coordinate and station index.
@@ -234,16 +393,18 @@
     result.bed=new Float32Array(bed);
     // Each vertex carries the basis of a meridian and its material angle
     // around the tube. Keep 0 and 1 distinct at the UV seams.
-    const surface=[],longitudes=48,sections=40;
-    function torusVertex(i,j){
-      const u=i/longitudes,v=j/sections;
-      return [Math.cos(tau*u),Math.sin(tau*u),u,Math.cos(tau*v),Math.sin(tau*v),v];
+    if(includeTorus){
+      const surface=[],longitudes=48,sections=40;
+      function torusVertex(i,j){
+        const u=i/longitudes,v=j/sections;
+        return [Math.cos(tau*u),Math.sin(tau*u),u,Math.cos(tau*v),Math.sin(tau*v),v];
+      }
+      for(let j=0;j<sections;j++)for(let i=0;i<longitudes;i++){
+        const a=torusVertex(i,j),b=torusVertex(i+1,j),c=torusVertex(i,j+1),d=torusVertex(i+1,j+1);
+        surface.push(...a,...b,...c,...b,...d,...c);
+      }
+      result.torus=new Float32Array(surface);
     }
-    for(let j=0;j<sections;j++)for(let i=0;i<longitudes;i++){
-      const a=torusVertex(i,j),b=torusVertex(i+1,j),c=torusVertex(i,j+1),d=torusVertex(i+1,j+1);
-      surface.push(...a,...b,...c,...b,...d,...c);
-    }
-    result.torus=new Float32Array(surface);
     // A polished cube with a narrow bevel. The shader projects this same
     // mesh onto a sphere at birth, then gradually reveals its flat faces.
     const grain=[],grid=[-.5,-.44,-.25,0,.25,.44,.5];
@@ -264,6 +425,6 @@
     result.grain=new Float32Array(grain);
     return result;
   }
-  return Object.freeze({version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
-    zoneWidth,stationPitch,maxStations,transform,zoneBounds,capacity,validZone,defaultZone,socket,deck,trayTiming,newTray,evaluateTray,affectedSlots,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
+  return Object.freeze({cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
+    wallFits,zoneWidth,stationPitch,maxStations,transform,zoneBounds,capacity,validZone,defaultZone,socket,deck,trayTiming,newTray,evaluateTray,affectedSlots,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
 });

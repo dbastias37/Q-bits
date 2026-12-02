@@ -15,7 +15,7 @@
     ({id, title, objective, topic, target, lines, event, hints, checkpoint});
   const STEPS = Object.freeze([
     step('welcome', 'Bienvenida', 'Habla con el Primordial y conoce la toma y el HUB.', 'start', 'guide', [
-      'Soy el Primordial. Estos cinco Q-bits son tu equipo. Primero coloca la mesa. Luego cuatro trabajarán en la granja y el quinto podrá llevar la cosecha.',
+      'Soy el Primordial. Estos cinco Q-bits son tu equipo. Primero coloca la mesa. Después llevarás cuatro al condensador de pared. El quinto queda libre para el taller.',
       'El HUB es el destino del pedido. Sus bandejas comprueban qué llega y cuánto llega. Construiremos una instalación que haga las entregas por sí sola.',
       'Te mostraré una acción cada vez. Puedes releerla o pedirme una pista desde Ayuda, en la tableta. Tú decides cuándo seguimos.'
     ], null, []),
@@ -25,13 +25,13 @@
       'Busca Mesa de trabajo en la tienda o catálogo de la tableta. Todavía no necesitas comprar un mecanismo grande.',
       'Apunta a una zona libre del piso y confirma el plano azul con {primary}. Si marca una obstrucción, muévelo antes de confirmar.'
     ], 'table_ready'),
-    step('receive_material', 'La primera cosecha', 'Designa una granja y envía cuatro minerales iguales en su bandeja.', 'material', 'source', [
-      'En la tableta, abre Cuerpos y escenario. Designa un rectángulo y pulsa Colocar condensador. Shift + Q o E gira el plano. En Catálogo → Equipo puedes encajar hasta cuatro condensadores en fila. Con Alt ves la reserva. Cada compañero ilumina su tramo del borde. Con los cuatro en posición, el azul avanza hacia el centro y el toroide condensa un cristal. Tarda un minuto.',
-      'Clic derecho en la granja y elige Llevar al borde. Cuando el quinto compañero saque un mineral, tómalo con un clic y pulsa la bandeja baja para dejarlo. Fíjate en la luz que se enciende bajo cada mineral.',
-      'Reúne cuatro del mismo color a la vez. Con tres iguales y uno distinto, el distinto se disuelve y quedan tres luces encendidas. Al completar los cuatro, mira la salida iluminada. Por ahí pasan los Q-bits que recibes en la tienda.'
+    step('receive_material', 'La primera cosecha', 'Encaja cuatro Q-bits en el condensador mural y canjea cuatro minerales iguales.', 'material', 'source', [
+      'Pulsa Colocar condensador y apunta a una pared libre. Confirma el plano. ¿Ves los cuatro encajes alrededor del disco? Toma un compañero y suéltalo en uno. Repite con los otros tres.',
+      'El cuarto enciende el disco. Tienes un minuto para mirar cómo las partículas giran detrás del vidrio. Cuando caigan los cinco minerales, haz clic en uno para recogerlo o usa Shift + clic para retirar todos.',
+      'Selecciona un mineral del inventario inferior y haz clic en un puesto vacío del panel. Coloca cuatro del mismo tipo. Sus luces se encenderán juntas y la recompensa aparecerá en la ranura inferior.'
     ], 'material_received', [
-      'Mientras crece el cristal puedes moverte y ordenar Llevar al borde. Para verlo de cerca, abre las órdenes de la granja y elige Ver condensación de cerca. Si falta un compañero, despeja el recorrido y elige Reunir equipo.',
-      'Mantén clic para tomar un cristal y suelta sobre la bandeja. Puedes tomarlo incluso durante el empuje. Llevar al borde también los acerca. Cuatro iguales activan el canje automáticamente y habilitan la ruta a la rampa.'
+      'Si el disco sigue apagado, mira los encajes de arriba, derecha, abajo e izquierda. Cada uno necesita un Q-bit entero. Puedes llevarlo en la mano y soltarlo apuntando al encaje vacío.',
+      'Usa los corchetes para elegir el mineral que vas a insertar. Los cuatro iguales pueden ocupar cualquier puesto del panel. Este primer canje abre la dotación de la tienda.'
     ]),
     step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [
       'Tu primera cosecha abrió la tienda. Elige Cinta recta y pulsa Colocar cinta lista. Oriéntala y confirma con un clic. Sus rodillos ya vienen montados.'
@@ -203,7 +203,7 @@
   const MANUAL = Object.freeze([
     {id:'start', title:'La toma y el HUB', target:'guide', lines:['La toma entrega la reserva que define la misión. El HUB comprueba productos, unidades por tanda y tandas completadas.','Puedes construir y configurar antes de ejecutar. Los productos del pedido deben viajar por el trabajo de los mecanismos.']},
     {id:'table', title:'Mesa de trabajo', target:'workshop', lines:['Coloca la mesa desde la tienda o catálogo de {tablet}. Acércate y usa {interact} para abrir el taller.','Deja las piezas apoyadas sobre su superficie y suéltalas. Selecciona la operación, revisa la vista previa y aplica el cambio.']},
-    {id:'material', title:'Granja y materia de construcción', target:'source', lines:['Coloca la mesa, pulsa Condensar minerales y elige suelo libre para cuatro Q-bits. En la granja, ordena Llevar al borde. Mantén clic para tomar un cristal donde esté y suelta sobre la bandeja. Un clic corto permite llevarlo hasta el siguiente clic.','Ocupa los cuatro puestos con el mismo mineral. Las piezas que no coinciden se disuelven al llenarse la bandeja. El canje es automático. Cobre da 1 Q-bit, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50. Tras la primera venta puedes activar la ruta a la rampa. Hasta cuatro condensadores comparten una bandeja que puedes ampliar gratis a seis u ocho puestos. La tienda descuenta materia al colocar cada módulo completo.']},
+    {id:'material', title:'Condensador y materia de construcción', target:'source', lines:['Instala el condensador en una pared y encaja cuatro Q-bits alrededor del disco. Tras un minuto caen cinco minerales a la ranura. Un clic recoge el mineral que estás mirando. Shift + clic recoge todo.','Elige el mineral en el inventario y pulsa un puesto vacío del panel. Cada cuatro iguales recibes Q-bits según el mineral: cobre 1, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50. Recógelos en la ranura. Puedes colocarlos con N o usarlos para construir en la tienda.']},
     {id:'batteries', title:'Fabricar baterías', target:'battery', lines:['Lleva a la mesa las piezas necesarias, suéltalas y abre Baterías. Aplica la fabricación sobre la pieza seleccionada.','Las baterías guardan energía real. Desmontarlas, unirlas o desplegarlas de nuevo no las recarga.']},
     {id:'joining', title:'Unir y separar', target:'batteries', lines:['Para unir caras compatibles, aproxima la pieza sostenida y mantén {rotate} al soltar cuando aparezca la indicación de unión.','Para separar, detén el mecanismo y usa el menú de separación. Recupera las mismas piezas; eliminar es una acción distinta.']},
     {id:'power', title:'Conectar la energía', target:'batteries', lines:['Una batería alimenta los mecanismos que reconoce su red de conexiones. Estar cerca no basta.','Apagar, desconectar y eliminar son acciones diferentes. Para cambiar la instalación, detén el intento y conserva el material que vas a reutilizar.']},

@@ -361,7 +361,8 @@ test('a rotated empty reservation persists, blocks building, and fits four indep
   assert.equal(bed.turns,i===2?0:1);
   bed.rolls.fill('copper');assert.ok(t.farmChooseOrder('ramp',bed));
  }
- assert.equal(t.farmBeginStation(),false);assert.equal(new Set(t.farmBeds().flatMap(b=>b.crew)).size,16);
+ assert.ok(t.farmBeginStation());assert.equal(t.farmDesignate(p),false,'a fifth floor station cannot fit in the reserved zone');
+ assert.equal(new Set(t.farmBeds().flatMap(b=>b.crew)).size,16);
  assert.ok(t.farmUpgrade());assert.ok(t.farmUpgrade());assert.equal(t.farmUpgrade(),false);
  advance(game,()=>t.farmBeds().every(f=>f.phase==='charging'),15);
  advance(game,()=>t.farmBeds().every(f=>f.round===1),65);
@@ -432,7 +433,7 @@ test('a marked stockpile receives a whole crop on separate floor spots and keeps
  assert.deepEqual(plain(t.getFarm().stockPoint),{x:-1,z:.25});assert.ok(t.cargos.every(c=>c.stocked));
 });
 
-test('catalogue equipment snaps four condensers to one reserve, supplies only missing bank workers and respects its limit',()=>{
+test('a version four bank with four floor stations keeps their crews and still has space for four wall cabinets',()=>{
  const game=mineralLab(),{t,sandbox}=game,p=t.V(-3,0,-3);
  function catalogButton(id){
   t.switchPanelTab('catalog');
@@ -451,9 +452,21 @@ test('catalogue equipment snaps four condensers to one reserve, supplies only mi
   assert.equal(t.groups.length,4*(i+1));
  }
  assert.ok(t.getFarm().crew.includes(supplied.parts[0].id));
+ const crew=Array.from(t.farmBeds().flatMap(b=>b.crew));assert.equal(new Set(crew).size,16);
+ const previous=plain(t.saveLab());previous.mineralFarm.version=4;
+ assert.ok(rules.valid(previous.mineralFarm,previous));
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(previous);t.enterLab(false);
+ for(let i=0;i<4;i++){
+  assert.ok(t.startCreationTool('quick-condenser'));
+  const preview=t.farmWallPreview({mount:'north',point:t.V((i-1.5)*rules.cabinet.width,1.15,-t.room.length/2)});
+  assert.ok(preview.valid,preview.reason);assert.ok(t.farmDesignateWall(preview.fixture));
+ }
  assert.equal(t.startCreationTool('quick-condenser'),false);
- assert.equal(new Set(t.farmBeds().flatMap(b=>b.crew)).size,16);
- assert.equal(t.farmBeds().length,4);assert.ok(rules.valid(t.getFarm(),t.saveLab()));
+ const mixed=plain(t.saveLab());assert.ok(rules.valid(mixed.mineralFarm,mixed));
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(mixed);t.enterLab(false);
+ assert.equal(t.farmBeds().length,8);
+ assert.deepEqual(Array.from(t.farmBeds().filter(b=>!b.wall).flatMap(b=>b.crew)),crew);
+ assert.ok(t.farmBeds().filter(b=>b.wall).every(b=>b.wall==='north'&&b.crew.every(id=>id===null)));
 });
 
 test('the corner stockpile clears its approach for two consecutive crops and manual pickup yields the reserved ore',()=>{
@@ -513,7 +526,9 @@ test('mission equipment uses finite construction stock, and a mineral shelf neve
  const game=mission(),{t}=game;acknowledge(game);place(game,'workshop',-2,0,-1);acknowledge(game);
  assert.ok(t.missionRequestMaterial());assert.ok(t.farmDesignate(t.V(1.65,0,-2.85)));
  const m=t.getMission(),wallet=plain(t.getWorkshopProfile());
- assert.equal(t.startCreationTool('quick-condenser'),false,'an unearned mission crew is not created');
+ const existing=Array.from(t.groups,g=>g.parts[0].id);
+ assert.ok(t.startCreationTool('quick-condenser'),'an empty wall cabinet can be planned before the first sale');
+ assert.deepEqual(Array.from(t.groups,g=>g.parts[0].id),existing);assert.equal(m.shopStock.length,0);
  assert.ok(t.startCreationTool('quick-mineral-shelf'));
  const hit={p:t.V(.6,.5,-t.room.length/2),q:t.Q(),normal:t.V(0,0,1),wall:'north'};
  assert.ok(t.updateShelfPlacement(hit));const shelf=t.confirmShelfPlacement();assert.ok(shelf.mineralOnly);
