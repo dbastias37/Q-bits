@@ -189,15 +189,43 @@
       Array.isArray(s.rolls)&&s.rolls.length===5&&s.rolls.every(isOre)&&Array.isArray(s.crew)&&s.crew.length===4&&
       s.crew.every(id=>s.wall&&id===null||Number.isSafeInteger(id)&&id>0)&&(!s.wall||legacy>=5&&validWallState(s));
   }
-  function validStoredQbits(farm,mounts,snapshot) {
-    const pocket=farm.pocket;
-    if(pocket!==undefined&&(!pocket||!Array.isArray(pocket.qbits)||!Array.isArray(pocket.ores)||
-      pocket.qbits.length>2000||pocket.ores.length>2000||
-      pocket.selected!=null&&pocket.selected!=='qbit'&&!isOre(pocket.selected)))return false;
-    const parts=[...(pocket?.qbits||[]),...mounts.flatMap(bed=>bed.rewardQueue)];
+  const hotbarSize=5;
+  const pocketKinds=['qbit',...kinds];
+  function newPocket(){return {ores:[],qbits:[],selected:null,slots:Array(hotbarSize).fill(null)};}
+  function pocketCounts(pocket){
+    const counts={qbit:pocket.qbits.length,...empty()};
+    for(const ore of pocket.ores)counts[ore.kind]++;
+    return counts;
+  }
+  function restorePocket(pocket){
+    if(!pocket)return newPocket();
+    // Older inventories stored only a selected type. Keep it accessible even
+    // when there are more kinds in the old save than quick-access slots.
+    const counts=pocketCounts(pocket);
+    if(!pocket.slots){
+      pocket.slots=pocketKinds.filter(kind=>counts[kind]).slice(0,hotbarSize);
+      if(counts[pocket.selected]&&!pocket.slots.includes(pocket.selected))pocket.slots[hotbarSize-1]=pocket.selected;
+      while(pocket.slots.length<hotbarSize)pocket.slots.push(null);
+    }
+    if(!counts[pocket.selected])pocket.selected=null;
+    return pocket;
+  }
+  function validPocket(pocket){
+    if(!pocket||!Array.isArray(pocket.qbits)||!Array.isArray(pocket.ores)||
+       pocket.qbits.length>2000||pocket.ores.length>2000||
+       pocket.selected!=null&&!pocketKinds.includes(pocket.selected))return false;
+    if(pocket.ores.some(ore=>!isOre(ore?.kind)))return false;
+    if(pocket.slots===undefined)return true;
+    const slots=pocket.slots,counts=pocketCounts(pocket);
+    return Array.isArray(slots)&&slots.length===hotbarSize&&slots.every(k=>k===null||pocketKinds.includes(k)&&counts[k]>0)&&
+      slots.filter(Boolean).length===new Set(slots.filter(Boolean)).size&&(!pocket.selected||slots.includes(pocket.selected));
+  }
+  function validStoredQbits(pocket,mounts,snapshot) {
+    if(pocket!==undefined&&!validPocket(pocket))return false;
+    const rewards=mounts.flatMap(bed=>bed.rewardQueue),held=pocket?.qbits||[],parts=[...held,...rewards];
     if(!parts.length)return true;
     const earned=mounts.reduce((n,b)=>n+kinds.reduce((sum,k)=>sum+b.sold[k]*ores[k].reward,0),0);
-    if(parts.length>earned)return false;
+    if(rewards.length+held.filter(p=>p?.fromRoom!==true).length>earned)return false;
     const ids=new Set();
     for(const p of parts){
       if(!Number.isSafeInteger(p?.id)||p.id<1||ids.has(p.id)||p.shape!=='cube'||p.weight!==1||
@@ -224,7 +252,9 @@
       if(!Array.isArray(cell.minerals)||cell.minerals.length>50||cell.minerals.length&&cell.items?.length)return false;
       stored.push(...cell.minerals);
     }
-    if(!s)return !stored.length&&!cargo.some(c=>c.mineral);
+    if(!s)return !stored.length&&!cargo.some(c=>c.mineral)&&validStoredQbits(snapshot?.playerPocket,[],snapshot||{})&&
+      !snapshot?.playerPocket?.ores.length;
+    if(snapshot?.playerPocket!==undefined)return false;
     if(![1,2,3,4,version].includes(s.version)||!validBed(s,s.version)||!Number.isSafeInteger(s.available)||s.available<0||
        (s.nextOre!==undefined&&(!Number.isSafeInteger(s.nextOre)||s.nextOre<0)))return false;
     if(!validSales(s.bins)||!validSales(s.sold))return false;
@@ -266,7 +296,7 @@
       if(!Array.isArray(ref.p)||ref.p.length!==3||!ref.p.every(Number.isFinite)||!Number.isInteger(i)||i<0||i>=15||
         snapshot&&!shelves.some(r=>r.wall===ref.wall&&r.p?.every((v,j)=>Math.abs(v-ref.p[j])<.001)&&r.cells?.[i]))return false;
     }
-    if(!validStoredQbits(s,mounts,snapshot||{}))return false;
+    if(!validStoredQbits(s.pocket,mounts,snapshot||{}))return false;
     if(snapshot){
       const oresInRoom=cargo.filter(c=>c.mineral),cargoIds=new Set(cargo.map(c=>c.id));
       if(s.pocket?.ores){if(!Array.isArray(s.pocket.ores))return false;stored.push(...s.pocket.ores);}
@@ -423,6 +453,6 @@
     result.grain=new Float32Array(grain);
     return result;
   }
-  return Object.freeze({cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
+  return Object.freeze({newPocket,restorePocket,pocketCounts,pocketKinds,hotbarSize,validPocket,cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
     wallFits,zoneWidth,stationPitch,maxStations,transform,zoneBounds,capacity,validZone,defaultZone,socket,deck,trayTiming,newTray,evaluateTray,affectedSlots,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
 });

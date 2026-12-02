@@ -54,7 +54,7 @@ window.QBitsTabletView = (() => {
       gl_FragColor=vec4(metal,1.);
     }`;
 
-  function placement(viewWidth, viewHeight, prefs) {
+  function placement(viewWidth, viewHeight, prefs, inventory=false) {
     const scale = prefs.tabletScale / 100;
     const alloy = prefs.tabletStyle === 'alloy';
     const yaw = (alloy ? .34 : .27) * (1 - prefs.tabletX / 50);
@@ -66,8 +66,10 @@ window.QBitsTabletView = (() => {
       0, scale*cx, sx, -sx/distance,
       scale*sy, -scale*sx*cy, cx*cy, -cx*cy/distance, 0,0,0,1];
     const margin = Math.min(20, viewWidth*.025, viewHeight*.025);
-    const fit = Math.min(1, (viewWidth-2*margin)/(760*scale*1.10), (viewHeight-2*margin)/(460*scale*1.15));
-    const width = 760*fit, height = 460*fit;
+    const portrait = inventory && viewWidth <= 600 && viewHeight > viewWidth;
+    const baseWidth = portrait ? 390 : 760, baseHeight = portrait ? 640 : 460;
+    const fit = Math.min(1, (viewWidth-2*margin)/(baseWidth*scale*1.10), (viewHeight-2*margin)/(baseHeight*scale*1.15));
+    const width = baseWidth*fit, height = baseHeight*fit;
     const depth = width;
     let minX=Infinity, maxX=-Infinity, minY=Infinity, maxY=-Infinity;
     for (const x of [-width/2,width/2]) for (const y of [-height/2,height/2]) for (const z of [0,-.056*depth]) {

@@ -87,6 +87,9 @@ test('automatic and single-batch neighbors keep independent modes, receipts and 
   tick(t,1.2);assert.deepEqual(ids(left.pocket.ores),firstIds);
   assert.equal(left.phase,'charging');assert.equal(right.phase,'harvest');
   assert.deepEqual(ids(right.dispenser),manualIds);assert.match(receipt(),/Al inventario · \+5 Oro/);
+  const firstSlot=sandbox.document.getElementById('farm-pocket-items').children[0];
+  assert.equal(left.pocket.selected,'gold');assert.equal(firstSlot.children[2].textContent,'5');
+  assert.equal(sandbox.document.getElementById('pocket-hand').hidden,false);
   for(let i=0;i<4;i++)assert.ok(t.farmWallDock(left,i));
   tick(t,4);const paid=ids(left.pocket.qbits);
   assert.equal(paid.length,15);assert.equal(new Set(paid).size,15);assert.equal(left.available,0);
@@ -104,8 +107,7 @@ test('automatic and single-batch neighbors keep independent modes, receipts and 
 test('a full inventory holds automatic output in the chute and picks up only what fits until it can restart',()=>{
   const {t}=bank(),bed=install(t,north(t,0));workers(t,bed);bed.rolls.fill('silver');
   t.farmWallSetAutomatic(bed,true);tick(t,60.25);const batch=ids(bed.dispenser);
-  // Fill the shared pocket directly to exercise its 2,000-item boundary.
-  bed.pocket={selected:'silver',qbits:[],ores:Array.from({length:1998},(_,i)=>({id:5000+i,kind:'silver',bed:0}))};
+  for(let i=0;i<1998;i++)assert.ok(t.farmPocketReceiveOre({id:5000+i,kind:'silver',bed:0}));
   tick(t,2);assert.equal(bed.phase,'harvest');assert.deepEqual(ids(bed.dispenser),batch.slice(2));
   assert.deepEqual(ids(bed.pocket.ores.slice(-2)),batch.slice(0,2));assert.equal(bed.pocket.ores.length,2000);
   tick(t,62);assert.equal(bed.round,1);assert.deepEqual(ids(bed.dispenser),batch.slice(2));
@@ -365,4 +367,124 @@ test('four adjacent spinning discs retain independent draws, material identities
   assert.ok(t.farmStartCycle(beds[2]));assert.equal(t.farmStartCycle(beds[1]),false);
   tick(t,5);assert.ok(beds[2].time>4.9);
   assert.equal(beds[1].time,60);assert.equal(beds[1].dispenser.length,5);
+});
+
+function press(game,code,options={}) {
+  for(const type of ['keydown','keyup'])game.sandbox.document.dispatchEvent({type,code,repeat:false,...options});
+}
+function wheel(t,deltaY,options={}) {
+  t.canvas.dispatchEvent({type:'wheel',deltaY,deltaMode:0,...options});
+}
+
+test('a loose Q-bit can be equipped before building a condenser and placed again with its original name, energy and ID',()=>{
+  const game=bank(),{t,sandbox}=game;
+  t.setLook({camera:[1,.4,3],yaw:0,pitch:0});
+  const cube=t.addQubit([1,.4,2.4]),part=cube.parts[0],id=part.id;
+  part.mood.energy=.37;part.mood.name='Cobre chico';
+  const liveCount=t.world.bodies.length;
+  press(game,'KeyH');
+  const snapshot=plain(t.saveLab()),pocket=snapshot.playerPocket;
+  assert.equal(snapshot.mineralFarm,undefined);
+  assert.ok(rules.valid(null,snapshot));
+  assert.equal(t.rotorPart(id),null);assert.equal(t.world.bodies.length,liveCount-1);
+  assert.deepEqual(pocket.slots,['qbit',null,null,null,null]);
+  assert.equal(pocket.qbits[0].mood.energy,.37);
+  assert.equal(sandbox.document.getElementById('pocket-hand').hidden,false);
+  press(game,'Digit0');assert.equal(sandbox.document.getElementById('pocket-hand').hidden,true);
+  press(game,'Digit1');reloadBank(t);
+  sandbox.document.pointerLockElement=t.canvas;
+  assert.equal(t.saveLab().playerPocket.selected,'qbit');
+  t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});
+  press(game,'KeyN');assert.equal(t.getCreationPreview().pocketKind,'qbit');
+  press(game,'Escape');assert.equal(t.saveLab().playerPocket.qbits.length,1);
+  press(game,'KeyN');press(game,'KeyN');
+  assert.equal(t.rotorPart(id).part.mood.name,'Cobre chico');
+  assert.equal(t.rotorPart(id).part.mood.energy,.37);
+  assert.equal(t.saveLab().playerPocket,undefined);
+});
+
+test('number keys, wheel, reserve stacks, swapping and tablet controls share one pocket across a save',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document;
+  t.setLook({camera:[1,.4,3],yaw:0,pitch:0});
+  t.addQubit([1,.4,2.4]);press(game,'KeyH');
+  const bed=install(t,north(t,0));workers(t,bed);
+  bed.rolls=['emerald','silver','ruby','copper','emerald'];tick(t,61.4);collect(t,bed,true);
+  assert.ok(t.farmStartCycle(bed));
+  bed.rolls=['gold','diamond','copper','ruby','emerald'];tick(t,61.4);collect(t,bed,true);
+  const pocket=bed.pocket,identities=ids(pocket.ores);
+  assert.deepEqual(plain(pocket.slots),['qbit','emerald','silver','ruby','copper']);
+  press(game,'Digit3');assert.equal(pocket.selected,'silver');
+  wheel(t,100);assert.equal(pocket.selected,'ruby');
+  wheel(t,-100);assert.equal(pocket.selected,'silver');
+  press(game,'Digit2',{target:{tagName:'INPUT'}});press(game,'Digit2',{ctrlKey:true});wheel(t,100,{ctrlKey:true});
+  assert.equal(pocket.selected,'silver');
+  press(game,'KeyI');assert.equal(doc.getElementById('page-inventory').hidden,false);
+  assert.equal(doc.getElementById('pocket-hand').hidden,true);
+  const stacks=doc.getElementById('pocket-stacks').children,slots=doc.getElementById('pocket-bindings').children;
+  assert.equal(stacks.filter(b=>!b.hidden).length,7);
+  stacks[rules.pocketKinds.indexOf('diamond')].click();slots[3].click();
+  assert.equal(pocket.selected,'diamond');assert.equal(pocket.slots.includes('ruby'),false);
+  stacks[rules.pocketKinds.indexOf('emerald')].click();slots[0].click();
+  assert.deepEqual(plain(pocket.slots),['emerald','qbit','silver','diamond','copper']);
+  wheel(t,100);press(game,'Digit3');assert.equal(pocket.selected,'emerald','tablet actions own the input');
+  press(game,'KeyI');assert.equal(doc.getElementById('panel').hidden,true);
+  const [loaded]=reloadBank(t);
+  assert.deepEqual(plain(loaded.pocket.slots),plain(pocket.slots));
+  assert.equal(loaded.pocket.selected,'emerald');assert.deepEqual(ids(loaded.pocket.ores),identities);
+  const invalid=plain(t.saveLab());invalid.mineralFarm.pocket.slots.fill('ruby');
+  assert.equal(rules.valid(invalid.mineralFarm,invalid),false);
+});
+
+test('legacy pockets retain the equipped stack when the first five types would omit it',()=>{
+  const legacy={qbits:[],ores:rules.kinds.map((kind,i)=>({id:i+1,kind,bed:0})),selected:'diamond'};
+  const before=plain(legacy.ores);
+  assert.ok(rules.validPocket(legacy));
+  const loaded=rules.restorePocket(legacy);
+  assert.equal(loaded.selected,'diamond');assert.ok(loaded.slots.includes('diamond'));
+  assert.equal(loaded.slots.length,5);assert.deepEqual(loaded.ores,before);
+  assert.ok(rules.validPocket(loaded));
+});
+
+test('room pickup during preparation conserves mission C stock and cannot pocket the Primordial, a mounted worker or a product',()=>{
+  const workshop=require('./automation-mission-c-fixture.cjs');
+  const game=workshop.suppliedC(),{t,sandbox}=game;
+  const m=t.getMission(),stockLength=m.shopStock.length;
+  const {made}=workshop.place(game,'construction-cube',.5,.1,2),part=made.parts[0];
+  sandbox.document.pointerLockElement=t.canvas;
+  const aim=g=>{const p=g.body.position;t.setLook({camera:[p.x,p.y,p.z+.25],yaw:0,pitch:0});};
+  aim(t.rotorPart(m.guideId).g);press(game,'KeyH');
+  assert.ok(t.rotorPart(m.guideId));
+  aim(made);press(game,'KeyH');
+  assert.equal(t.rotorPart(part.id),null);assert.equal(m.shopStock.length,stockLength-1);
+  assert.ok(t.missionSave().ok);assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));
+  const bed=install(t,north(t,0));
+  assert.deepEqual(ids(bed.pocket.qbits),[part.id]);
+  assert.ok(t.farmWallInsertWorker(bed,0,null));
+  const mounted=t.rotorPart(part.id).g;aim(mounted);press(game,'KeyH');
+  assert.equal(bed.crew[0],part.id);assert.equal(bed.pocket.qbits.length,0);
+  const product=t.addQubit([2,.15,2]);
+  product.parts[0].mood.automation={mission:'C',role:'product',origin:product.parts[0].id};
+  aim(product);press(game,'KeyH');assert.ok(t.rotorPart(product.parts[0].id));
+});
+
+test('the wheel keeps the real grip and placement controls and a remapped number keeps its assigned action',()=>{
+  const game=bank(),{t,sandbox}=game,bed=install(t,north(t,0));
+  workers(t,bed);bed.rolls=['gold','ruby','copper','ruby','gold'];tick(t,61.4);collect(t,bed,true);
+  const pocket=bed.pocket;
+  const g=t.addQubit([2,.4,1]);t.setLook({camera:[2,.4,2],yaw:0,pitch:0});
+  t.grabQubit({g,part:g.parts[0],point:g.body.position.clone(),distance:1});
+  const grip=t.getHeld(),before=grip.distance;
+  wheel(t,100);press(game,'Digit2');
+  assert.notEqual(grip.distance,before);assert.equal(pocket.selected,'gold');
+  t.releaseQubit(false);
+  t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});press(game,'KeyN');
+  const preview=t.getCreationPreview();wheel(t,100);assert.equal(preview.turns,1);assert.equal(pocket.selected,'gold');
+  press(game,'Escape');
+  const prefs=require('../assets/js/preferences.js').defaults();
+  require('../assets/js/controls.js').assignBinding(prefs.controls,'keyboard','forward','Digit2');
+  t.applyPreferences(prefs);sandbox.document.pointerLockElement=t.canvas;
+  sandbox.document.dispatchEvent({type:'keydown',code:'Digit2',repeat:false});
+  assert.ok(t.keys.has('KeyW'));assert.equal(pocket.selected,'gold');
+  sandbox.document.dispatchEvent({type:'keyup',code:'Digit2'});
+  press(game,'BracketLeft');assert.equal(pocket.selected,null);
 });

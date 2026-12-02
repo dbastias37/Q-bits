@@ -1,0 +1,108 @@
+/* Smoked recesses and a satin metal rim match the wall condenser. */
+#pocket-dock {
+  --cell: clamp(43px, 4.2vw, 56px);
+  position: fixed; z-index: 26; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%;
+  transform: translateX(-50%); color: #ecf6f5; font: 12px/1.2 system-ui, sans-serif;
+  display: grid; justify-items: center; gap: 4px; width: max-content; max-width: 96vw;
+  user-select: none; pointer-events: none;
+}
+#farm-pocket { pointer-events: auto; touch-action: manipulation }
+#farm-pocket-receipt {
+  max-width: min(92vw,390px); box-sizing: border-box; padding: 4px 8px; border-left: 2px solid #76dacc;
+  border-radius: 2px; background: #172528ef; color: #b9f6e9; text-align: center; font-weight: 600;
+}
+#farm-pocket-receipt:empty, body:has(#panel:not([hidden])) #farm-pocket-receipt,
+body:not([data-game-mode="playing"]) #farm-pocket-receipt, body[data-transitioning="true"] #farm-pocket-receipt { display: none }
+#farm-pocket[hidden], #pocket-hand[hidden], #farm-pocket [hidden], #page-inventory [hidden],
+body:not([data-game-mode="playing"]) :is(#farm-pocket,#pocket-hand),
+body[data-transitioning="true"] :is(#farm-pocket,#pocket-hand) { display: none !important }
+.pocket-caption { display: flex; align-items: center; justify-content: center; gap: 1px; margin-bottom: 5px }
+.pocket-caption > * { background: #152023eb; color: #d9e7e6; padding: 3px 7px; border: 0; border-radius: 2px; white-space: nowrap; font: 10px/1.4 system-ui, sans-serif }
+#pocket-equipped-name { color: white; font-weight: 600 }
+#farm-pocket button, #page-inventory button { cursor: pointer; touch-action: manipulation }
+#farm-pocket :focus-visible, #page-inventory :focus-visible { outline: 2px solid #82fae6; outline-offset: 2px }
+.pocket-rail {
+  display: flex; gap: 5px; align-items: stretch; padding: 4px; border: 1px solid #566465; border-radius: 5px;
+  background: linear-gradient(175deg,#82918f 0%,#4c5859 12%,#263033 55%,#4c5759 100%);
+  box-shadow: inset 0 1px #c2ceca, inset 0 -2px #1e272a, 0 2px 7px #10191747;
+}
+.pocket-slots { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 3px }
+.pocket-slot, #pocket-open {
+  position: relative; display: grid; place-items: center; box-sizing: border-box; width: var(--cell); height: var(--cell);
+  margin: 0; padding: 0; border: 1px solid #192124; border-bottom-color: #7e8988; border-radius: 3px;
+  background: linear-gradient(150deg,#161e21,#2f3a3c); color: #d8e5e4;
+  box-shadow: inset 0 2px 4px #0e1116a8;
+}
+.pocket-slot::after { content: ""; position: absolute; height: 2px; bottom: 2px; width: 34%; background: #4a595a; border-radius: 1px }
+.pocket-slot[aria-pressed="true"] { border-color: #7be0d5; background: radial-gradient(ellipse at 50% 90%,#2e5455,#1a292d 80%); box-shadow: inset 0 0 0 1px #517f7d }
+.pocket-slot[aria-pressed="true"]::after { background: #a3fff1; box-shadow: 0 0 4px #6cf9d8 }
+.pocket-key, #pocket-open kbd { position: absolute; top: 3px; left: 4px; color: #abbbb9; font: 9px/1 ui-monospace,monospace }
+.pocket-quantity { position: absolute; bottom: 4px; right: 3px; color: #fff; font: 600 10px/1 system-ui,sans-serif; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px #000,0 0 2px #000 }
+#pocket-open { width: calc(var(--cell)*.70); border-left-color: #879493 }
+.pocket-grid-icon { width: 5px; height: 5px; background: #aececa; margin: -7px 7px 0 0; box-shadow: 7px 0 #aececa,0 7px #aececa,7px 7px #aececa }
+.pocket-model { --size: clamp(17px,1.65vw,23px); display: grid; place-items: center; position: relative; width: 100%; height: 100%; pointer-events: none }
+.pocket-solid { width: var(--size); height: var(--size); position: relative; transform-style: preserve-3d; transform: rotateX(-20deg) rotateY(-32deg); animation: pocket-turn 14s linear infinite }
+@keyframes pocket-turn { from { transform: rotateX(-20deg) rotateY(-32deg) } to { transform: rotateX(-20deg) rotateY(328deg) } }
+.pocket-face {
+  position: absolute; inset: 0; box-sizing: border-box; backface-visibility: hidden;
+  border: 1px solid color-mix(in srgb,var(--ore),white 30%); border-radius: 5%;
+  background: linear-gradient(145deg,color-mix(in srgb,var(--ore),white 20%),var(--ore) 42%,color-mix(in srgb,var(--ore),black 35%));
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.pocket-face:nth-child(1) { transform: translateZ(calc(var(--size)*.5)) }
+.pocket-face:nth-child(2) { transform: rotateY(90deg) translateZ(calc(var(--size)*.5)); filter: brightness(.76) }
+.pocket-face:nth-child(3) { transform: rotateY(180deg) translateZ(calc(var(--size)*.5)) }
+.pocket-face:nth-child(4) { transform: rotateY(-90deg) translateZ(calc(var(--size)*.5)); filter: brightness(.75) }
+.pocket-face:nth-child(5) { transform: rotateX(90deg) translateZ(calc(var(--size)*.5)); filter: brightness(1.24) }
+.pocket-face:nth-child(6) { transform: rotateX(-90deg) translateZ(calc(var(--size)*.5)); filter: brightness(.65) }
+[data-finish="glass"] .pocket-face {
+  background: linear-gradient(135deg,#fff9,transparent 30% 57%,#fff3 58%,transparent 62%),
+    linear-gradient(34deg,color-mix(in srgb,var(--ore),black 45%),var(--ore) 48%,color-mix(in srgb,var(--ore),white 66%));
+  opacity: .93; box-shadow: inset 0 0 .12em #ffffffe0;
+}
+[data-finish="graphite"] .pocket-face { border-color: #647074; border-radius: 2%; background: linear-gradient(135deg,#424b4d,#272e30 60%,#202628) }
+#pocket-hand {
+  --hand-size: clamp(54px,7.2vw,106px); position: fixed; z-index: 8; right: 19%; bottom: 21%;
+  width: calc(var(--hand-size)*1.6); height: calc(var(--hand-size)*1.55); pointer-events: none;
+}
+#pocket-hand .pocket-model { --size: var(--hand-size); animation: pocket-float 4s ease-in-out infinite }
+#pocket-hand .pocket-solid { animation-duration: 26s }
+@keyframes pocket-float { 50% { transform: translateY(-5px) } }
+#page-inventory { --cell: 47px; font-family: system-ui,sans-serif }
+#page-inventory h3 { margin: 12px 0 6px }
+#page-inventory p { margin: 5px 0 9px }
+#pocket-stacks { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(118px,100%),1fr)); gap: 5px }
+#panel.tablet #pocket-stacks .pocket-stack { display: grid; grid-template-columns: 24px minmax(0,1fr) auto; align-items: center; gap: 1px 4px; font: 12px/1.35 system-ui,sans-serif; }
+.pocket-stack .pocket-model { grid-row: span 2; --size: 15px }
+.pocket-stack .pocket-solid { animation: none }
+.pocket-stack-name, .pocket-stack-count { font-family: var(--font-info); line-height: 1.25 }
+.pocket-stack-name { font-size: 12px }
+.pocket-stack-count { font-size: 10px }
+.pocket-location { grid-column: 2/-1; color: #a4c1bd; font-size: 10px }
+#pocket-bindings { width: min(100%,250px); margin: 7px 0 }
+#panel.tablet #pocket-bindings .pocket-slot { width: 100%; padding: 0; height: 42px; text-align: center }
+#pocket-unequip:disabled { opacity: .5 }
+@media (min-width: 761px) and (min-height: 521px) {
+  body:has(#farm-hud:not([hidden])) #pocket-hand { bottom: max(26%,208px) }
+}
+@media (max-width: 760px) {
+  #pocket-dock { --cell: clamp(37px,8.3vw,47px) }
+  #pocket-hand { right: 17%; bottom: 33%; --hand-size: clamp(44px,7.5vw,62px) }
+}
+@media (max-width: 620px) and (pointer: coarse) {
+  #pocket-dock { bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 7px) }
+  body:has(#farm-pocket:not([hidden])) #farm-hud { bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 85px) }
+  body:has(#farm-pocket:not([hidden])):has(#farm-pocket-receipt:not(:empty)) #farm-hud { bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 122px) }
+  #farm-pocket .pocket-caption > button { padding: 5px 8px }
+  #pocket-hand { right: 12%; bottom: 45% }
+}
+@media (max-height: 520px) and (min-width: 621px) {
+  #pocket-dock { --cell: 38px; bottom: 6px }
+  #pocket-hand { right: 25%; bottom: 26%; --hand-size: 44px }
+  body:has(#farm-hud:not([hidden])) #pocket-hand { right: max(25%,min(calc(44vw + 26px),324px)) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pocket-solid, #pocket-hand .pocket-model { animation: none }
+}
+
+body:has(#panel:not([hidden]) #page-inventory:not([hidden])) #farm-hud { display: none }
