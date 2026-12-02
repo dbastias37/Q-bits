@@ -16,7 +16,7 @@
     diamond: {name:'Diamante', color:'#99e9fa', reward:50, glass:true}
   });
   const isOre = k => typeof k==='string'&&Object.hasOwn(ores,k);
-  const kinds = Object.keys(ores), radius = .40, duration = 60, batch = 4, tau = Math.PI * 2;
+  const kinds = Object.keys(ores), radius = .29, duration = 60, batch = 4, tau = Math.PI * 2;
   const version = 4, legacyDuration = 8;
   const trayTiming = Object.freeze({rejectHold:.55,rejectEnd:1.75,matchHold:1.1,matchEnd:2.8,flight:1.05});
   const fieldStart = 28, sparkStart = 35;
@@ -64,7 +64,8 @@
     }
   }
   function zoneBounds(zone) {
-    const a=transform(zone,-.77,-stationPitch/2),b=transform(zone,zone.width-.77,zone.length-stationPitch/2);
+    const z=((zone.first||0)-.5)*stationPitch;
+    const a=transform(zone,-.77,z),b=transform(zone,zone.width-.77,z+zone.length);
     return {min:{x:Math.min(a.x,b.x),z:Math.min(a.z,b.z)},max:{x:Math.max(a.x,b.x),z:Math.max(a.z,b.z)}};
   }
   function capacity(width,length) {
@@ -74,6 +75,7 @@
   function validZone(zone,room) {
     if(!zone||![zone.x,zone.z,zone.width,zone.length].every(Number.isFinite)||!turnsValid(zone.turns)||
        !capacity(zone.width,zone.length)||zone.width>40||zone.length>40)return false;
+    const first=zone.first??0;if(!Number.isInteger(first)||first>0||first<=-capacity(zone.width,zone.length))return false;
     const b=zoneBounds(zone);
     return !room||b.min.x>=-room.width/2-.001&&b.max.x<=room.width/2+.001&&b.min.z>=-room.length/2-.001&&b.max.z<=room.length/2+.001;
   }
@@ -170,6 +172,7 @@
     if(!Array.isArray(shelves))return false;
     const stored=[];
     for(const shelf of shelves)for(const cell of shelf.cells||[]){
+      if(shelf.mineralOnly!==undefined&&(shelf.mineralOnly!==true||cell.items?.length))return false;
       if(cell.minerals===undefined)continue;
       if(!Array.isArray(cell.minerals)||cell.minerals.length>50||cell.minerals.length&&cell.items?.length)return false;
       stored.push(...cell.minerals);
@@ -182,16 +185,24 @@
        (s.lastSale!=null&&(!isOre(s.lastSale)||!s.sold[s.lastSale]))||(s.tray.phase==='issue'&&s.lastSale!==s.tray.kind)))return false;
     const area=zone||defaultZone(s),extra=s.extra||[];
     if(!validZone(area,room)||!Array.isArray(extra)||extra.length>=capacity(area.width,area.length))return false;
-    const beds=[s,...extra],ids=new Set();
+    const beds=[s,...extra],ids=new Set(),slots=new Set();
     for(const [i,bed] of beds.entries()){
       if(!validBed(bed,i?version:s.version))return false;
-      const home=transform(area,0,stationPitch*i);
-      if(Math.hypot(bed.x-home.x,bed.z-home.z)>.001||bed.crew.some(id=>ids.has(id)))return false;
+      const local=transform({x:0,z:0,turns:(4-area.turns)%4},bed.x-area.x,bed.z-area.z);
+      const slot=Math.round(local.z/stationPitch),first=area.first||0;
+      if((i===0&&slot!==0)||slots.has(slot)||slot<first||slot>=first+capacity(area.width,area.length)||
+        Math.hypot(local.x,local.z-slot*stationPitch)>.001||bed.crew.some(id=>ids.has(id)))return false;
+      slots.add(slot);
       for(const id of bed.crew){if(ids.has(id))return false;ids.add(id);}
     }
     if(beds.some(b=>b.order==='stock')&&!s.stockPoint)return false;
     if(s.stockPoint!=null&&(![s.stockPoint.x,s.stockPoint.z].every(Number.isFinite)||
       room&&(Math.abs(s.stockPoint.x)>room.width/2||Math.abs(s.stockPoint.z)>room.length/2)))return false;
+    if(s.stockPoint?.shelf){
+      const ref=s.stockPoint.shelf,i=s.stockPoint.cell;
+      if(!Array.isArray(ref.p)||ref.p.length!==3||!ref.p.every(Number.isFinite)||!Number.isInteger(i)||i<0||i>=15||
+        snapshot&&!shelves.some(r=>r.wall===ref.wall&&r.p?.every((v,j)=>Math.abs(v-ref.p[j])<.001)&&r.cells?.[i]))return false;
+    }
     if(snapshot){
       const oresInRoom=cargo.filter(c=>c.mineral),cargoIds=new Set(cargo.map(c=>c.id));
       const sourceOK=id=>id===undefined||Number.isInteger(id)&&id>=0&&id<beds.length;

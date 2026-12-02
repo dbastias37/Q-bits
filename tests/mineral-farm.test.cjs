@@ -38,7 +38,7 @@ test('five workers, four inward-facing stations and a protected, physical five-c
  assert.deepEqual(Array.from(t.cargos,c=>c.mineral),Array.from(f.rolls));
  for(let i=0;i<5;i++){
   const c=t.cargos[i],p=c.body.position;
-  assert.equal(c.color,rules.ores[c.mineral].color);assert.equal(t.farmPick(c),false);
+  assert.equal(c.color,rules.ores[c.mineral].color);assert.ok(t.farmPick(c));assert.ok(t.farmDrop());
   assert.equal(t.farmDeposit(c),false);
   if(i===4)assert.ok(Math.hypot(p.x-f.x,p.z-f.z)<.01);
   else{const [x,z]=rules.directions[i];assert.ok((p.x-f.x)*x+(p.z-f.z)*z>.25);}
@@ -417,8 +417,8 @@ test('the hand cannot sweep a loose crystal through an occupied socket',()=>{
  assert.ok(deposit(t,t.cargos[0]));
  const c=t.cargos[0],slot=rules.socket(0),p=c.body.position;
  c.body.quaternion.set(0,0,0,1);p.set(f.x+slot.x,.12,f.z+slot.z-.24);c.body.aabbNeedsUpdate=true;
- assert.ok(t.farmPick(c));t.farmHandMove(c,t.V(p.x,p.y,f.z+slot.z+.18));
- assert.ok(p.z<=f.z+slot.z-.085,'both half widths remain between the centres');
+ assert.ok(t.farmPick(c));const target=t.farmHandMove(c,t.V(p.x,p.y,f.z+slot.z+.18));
+ assert.ok(target.z>p.z+.08&&target.z<=f.z+slot.z-.085,'the hand can approach but cannot pass the occupied socket');
 });
 test('a marked stockpile receives a whole crop on separate floor spots and keeps the shared tray free',()=>{
  const g=cropForTray(['ruby','emerald','gold','diamond','silver']),{t,sandbox}=g;
@@ -430,4 +430,135 @@ test('a marked stockpile receives a whole crop on separate floor spots and keeps
  for(const [i,a]of coords.entries())for(const b of coords.slice(i+1))assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>.09);
  assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));
  assert.deepEqual(plain(t.getFarm().stockPoint),{x:-1,z:.25});assert.ok(t.cargos.every(c=>c.stocked));
+});
+
+test('catalogue equipment snaps four condensers to one reserve, supplies only missing bank workers and respects its limit',()=>{
+ const game=mineralLab(),{t,sandbox}=game,p=t.V(-3,0,-3);
+ function catalogButton(id){
+  t.switchPanelTab('catalog');
+  sandbox.document.querySelector('#catalog-filters').children.find(b=>b.textContent==='Equipo').click();
+  return sandbox.document.querySelector('#catalog-entries').children.find(b=>b.dataset.creation===id);
+ }
+ assert.ok(catalogButton('quick-mineral-shelf'));
+ const supplied=t.addQubit([-2.8,.048,-3]);
+ const slots=[0,-1,1,2];
+ for(let i=0;i<4;i++){
+  catalogButton('quick-condenser').click();
+  if(!i)t.handleKey({code:'KeyQ',shiftKey:true,preventDefault(){}});
+  const target=rules.transform({...p,turns:1},0,slots[i]*rules.stationPitch);
+  assert.ok(t.farmDesignate(t.V(target.x+.03,0,target.z+.02)));
+  assert.equal(t.getFarmZone().length,(i+1)*rules.stationPitch);
+  assert.equal(t.groups.length,4*(i+1));
+ }
+ assert.ok(t.getFarm().crew.includes(supplied.parts[0].id));
+ assert.equal(t.startCreationTool('quick-condenser'),false);
+ assert.equal(new Set(t.farmBeds().flatMap(b=>b.crew)).size,16);
+ assert.equal(t.farmBeds().length,4);assert.ok(rules.valid(t.getFarm(),t.saveLab()));
+});
+
+test('the corner stockpile clears its approach for two consecutive crops and manual pickup yields the reserved ore',()=>{
+ const game=planted(),{t,sandbox}=game,bed=t.getFarm(),claimants=new Set();
+ t.farmMenu();sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent==='Marcar acopio en el suelo').click();
+ assert.ok(t.farmDesignate(t.V(3.87,0,3.87)));
+ advance(game,()=>t.getFarmWork()?.stage==='push',110);
+ const w=t.getFarmWork(),ore=w.cargo,first=ore.id,body=ore.body;
+ assert.ok(t.farmPick(ore));assert.equal(t.getFarmWork(),null);
+ assert.equal(t.getFarmHand(),ore);assert.equal(body.type,sandbox.CANNON.Body.DYNAMIC);
+ assert.equal(body.mass,.25);assert.ok(t.world.constraints.some(j=>j.bodyA===body||j.bodyB===body));
+ assert.ok(t.farmDrop());assert.ok(!t.world.constraints.some(j=>j.bodyA===body||j.bodyB===body));
+ // A dropped crystal falls onto the floor under Cannon, then the original
+ // order resumes at its real position. No teleport or helper is required.
+ body.position.set(-.6,1.1,-.95);body.velocity.setZero();body.aabbNeedsUpdate=true;
+ for(let frame=0;frame<15;frame++)t.stepSimulation(1/60);
+ assert.ok(body.position.y<.96&&body.velocity.y<0);
+ advance(game,()=>{
+  if(bed.phase==='charging')bed.time=Math.max(bed.time,59);
+  const job=t.getFarmWork();if(job)claimants.add(job.worker.parts[0].id);
+  return t.cargos.filter(c=>c.stocked).length>=10;
+ },320);
+ assert.equal(claimants.size,1);
+ assert.equal(t.cargos.filter(c=>c.id===first).length,1);
+ const stocked=t.cargos.filter(c=>c.stocked);
+ for(const [i,a]of stocked.entries())for(const b of stocked.slice(i+1))assert.ok(a.body.position.distanceTo(b.body.position)>.13);
+});
+
+test('a free mineral shelf takes real cargo from four adjacent beds and keeps the stock destination on reload',()=>{
+ const game=mineralLab(),{t,sandbox}=game,p=t.V(-2,0,-1);t.room.cargoLimit=32;
+ for(let i=0;i<4;i++){
+  assert.ok(t.startCreationTool('quick-condenser'));
+  assert.ok(t.farmDesignate(t.V(p.x,0,p.z+i*rules.stationPitch)));
+ }
+ assert.ok(t.startCreationTool('quick-mineral-shelf'));
+ assert.ok(t.updateShelfPlacement({p:t.V(-1,.5,-t.room.length/2),q:t.Q(),normal:t.V(0,0,1),wall:'north'}));
+ const shelf=t.confirmShelfPlacement();assert.ok(shelf.mineralOnly);
+ const index=7;
+ assert.ok(t.openShelfMenu(shelf,index));sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent==='Usar compartimento como acopio común').click();
+ for(const bed of t.farmBeds())assert.ok(t.farmChooseOrder('stock',bed));
+ const cell=shelf.cells[index];
+ advance(game,()=>{
+  for(const bed of t.farmBeds())if(bed.phase==='charging'&&bed.round===0)bed.time=Math.max(bed.time,59);
+  return t.farmBeds().every(b=>b.round===1);
+ },80);
+ const firstCrop=new Set(t.cargos.filter(c=>c.mineral).map(c=>c.id));assert.equal(firstCrop.size,20);
+ advance(game,()=>[...firstCrop].every(id=>cell.minerals?.some(c=>c.id===id)),1800);
+ assert.equal(new Set(cell.minerals.map(c=>c.bed)).size,4);
+ const ids=cell.minerals.map(c=>c.id);assert.equal(new Set(ids).size,ids.length);
+ const saved=plain(t.saveLab());assert.ok(rules.valid(saved.mineralFarm,saved));assert.equal(saved.shelves[0].mineralOnly,true);
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(saved);t.enterLab(false);
+ assert.equal(t.getFarm().stockPoint.cell,index);assert.ok(t.shelves[0].mineralOnly);
+ assert.deepEqual(Array.from(t.shelves[0].cells[index].minerals,c=>c.id),Array.from(ids));
+});
+
+test('mission equipment uses finite construction stock, and a mineral shelf never completes the mission shelf objective',()=>{
+ const game=mission(),{t}=game;acknowledge(game);place(game,'workshop',-2,0,-1);acknowledge(game);
+ assert.ok(t.missionRequestMaterial());assert.ok(t.farmDesignate(t.V(1.65,0,-2.85)));
+ const m=t.getMission(),wallet=plain(t.getWorkshopProfile());
+ assert.equal(t.startCreationTool('quick-condenser'),false,'an unearned mission crew is not created');
+ assert.ok(t.startCreationTool('quick-mineral-shelf'));
+ const hit={p:t.V(.6,.5,-t.room.length/2),q:t.Q(),normal:t.V(0,0,1),wall:'north'};
+ assert.ok(t.updateShelfPlacement(hit));const shelf=t.confirmShelfPlacement();assert.ok(shelf.mineralOnly);
+ assert.equal(m.equipment?.shelf,undefined);assert.deepEqual(plain(t.getWorkshopProfile()),wallet);
+ assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));assert.ok(t.shelves[0].mineralOnly);
+ const f=t.getFarm();f.time=59;f.rolls=Array(5).fill('copper');advance(game,()=>f.phase==='harvest',70);
+ for(const c of [...t.cargos].slice(0,4))assert.ok(deposit(t,c));advance(game,()=>f.sold.copper===1,6);
+ const old=t.getMission().shopStock,keys=new Set(old.map(p=>p.id)),count=old.length;
+ assert.ok(t.startCreationTool('quick-condenser'));assert.ok(t.farmDesignate(t.V(f.x,0,f.z+rules.stationPitch)));
+ const crew=t.farmBeds()[1].crew;assert.equal(crew.filter(id=>keys.has(id)).length,3);
+ assert.equal(t.getMission().shopStock.length,count-3);assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));
+});
+
+test('the primary button lifts and rotates a physical crystal, the wheel changes reach and releasing drops it',()=>{
+ const {t}=cropForTray(Array(5).fill('emerald'));
+ const c=t.cargos[4];c.body.position.set(.1,.05,-.65);c.body.velocity.setZero();c.body.angularVelocity.setZero();
+ const eye=[.1,.66,-.35];t.setLook({camera:eye,yaw:0,pitch:Math.atan2(-.61,.30)});
+ t.onCanvasMouseDown({button:0,preventDefault(){}});assert.equal(t.getFarmHand(),c);
+ t.setLook({camera:eye,yaw:0,pitch:.55});
+ for(let i=0;i<80;i++)t.stepSimulation(1/60);
+ assert.ok(c.body.position.y>.65);
+ const z=c.body.position.z;t.handleWheel({deltaY:-120,preventDefault(){}});
+ for(let i=0;i<45;i++)t.stepSimulation(1/60);
+ assert.ok(c.body.position.z<z-.025);
+ t.handleKey({code:'ShiftLeft',preventDefault(){}});t.handleKey({code:'KeyQ',shiftKey:true,preventDefault(){}});
+ const prev=c.body.quaternion.clone();
+ for(let i=0;i<90;i++)t.stepSimulation(1/60);
+ const q=c.body.quaternion;assert.ok(Math.abs(prev.x*q.x+prev.y*q.y+prev.z*q.z+prev.w*q.w)<.96);
+ t.onCanvasMouseUp({button:0,preventDefault(){}});assert.equal(t.getFarmHand(),null);
+ const height=c.body.position.y;for(let i=0;i<60;i++)t.stepSimulation(1/60);
+ assert.ok(c.body.position.y<height-.3&&c.body.position.y>=.04);
+});
+
+test('an existing condenser works during an autonomous attempt without supplying its contract',()=>{
+ const {completePractice,buildIndependentLine}=require('./automation-mission-fixture.cjs');
+ const game=buildIndependentLine(completePractice()),{t}=game,f=t.getFarm();
+ assert.ok(t.farmChooseOrder('ramp'));
+ assert.ok(t.missionStartAttempt());const attempt=t.getMission().ledger.attempt;
+ assert.equal(t.startCreationTool('quick-condenser'),false);assert.equal(t.startCreationTool('quick-mineral-shelf'),false);
+ const round=f.round;
+ // Isolate the farm clock from the unrelated conveyor during this observation.
+ for(let i=0;i<90*60&&f.round===round;i++){
+  if(t.navigationJobs.size)game.navigationUntilIdle();
+  t.farmTick(1/60);
+  if(f.phase==='charging')f.time=Math.max(f.time,59);
+ }
+ assert.ok(f.round>round);assert.equal(attempt.acceptedProducts,0);assert.equal(attempt.batches.length,0);
 });
