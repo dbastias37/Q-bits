@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),createGame=require('./game
 const output=process.argv[2]||'/tmp/qbits-furniture/commands.json',width=Number(process.argv[3])||640,height=Number(process.argv[4])||480;
 const constants={VERTEX_SHADER:0x8b31,FRAGMENT_SHADER:0x8b30,COMPILE_STATUS:0x8b81,LINK_STATUS:0x8b82,ARRAY_BUFFER:0x8892,STATIC_DRAW:0x88e4,DYNAMIC_DRAW:0x88e8,FLOAT:0x1406,TRIANGLES:4,LINES:1,DEPTH_TEST:0xb71,BLEND:0xbe2,CULL_FACE:0xb44,COLOR_BUFFER_BIT:0x4000,DEPTH_BUFFER_BIT:0x100,SRC_ALPHA:0x302,ONE_MINUS_SRC_ALPHA:0x303,ONE:1,ZERO:0,LESS:0x201,LEQUAL:0x203,MAX_TEXTURE_SIZE:0xd33,FRAMEBUFFER:0x8d40,TEXTURE0:0x84c0,TEXTURE_2D:0xde1};
 let next=0,commands=[],bound=null,current=null,depthWritable=true;
-const locations=new Map(),buffers=new Map(),attributes=new Map(),enabled=new Set(),validation=[];
+const locations=new Map(),attributeLocations=new Map(),buffers=new Map(),attributes=new Map(),enabled=new Set(),validation=[];
 const serialize=value=>ArrayBuffer.isView(value)?Array.from(value):value;
 const record=(name,args)=>commands.push([name,...args.map(serialize)]);
 const gl=new Proxy({...constants},{get(target,name){
@@ -17,7 +17,13 @@ const gl=new Proxy({...constants},{get(target,name){
  if(name==='getSupportedExtensions')return()=>[];
  if(name==='isContextLost')return()=>false;
  if(name==='createShader'||name==='createProgram'||name==='createBuffer')return(...args)=>{const id=++next;record(name,[id,...args]);return id;};
- if(name==='getUniformLocation'||name==='getAttribLocation')return(program,key)=>{const id=++next;record(name,[id,program,key]);if(name==='getUniformLocation')locations.set(key,id);return id;};
+ if(name==='getUniformLocation'||name==='getAttribLocation')return(program,key)=>{
+  const address=program+':'+key;
+  if(name==='getAttribLocation'&&attributeLocations.has(address))return attributeLocations.get(address);
+  const id=++next;record(name,[id,program,key]);
+  if(name==='getUniformLocation')locations.set(key,id);else attributeLocations.set(address,id);
+  return id;
+ };
  if(name==='bindBuffer')return(...args)=>{bound=args[1];record(name,args);};
  if(name==='bufferData')return(...args)=>{buffers.set(bound,args[1].byteLength);record(name,args);};
  if(name==='useProgram')return(...args)=>{current=args[0];record(name,args);};

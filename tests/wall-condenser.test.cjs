@@ -50,6 +50,72 @@ function collect(t,bed,all=false) {
   return t.getFarm().pocket;
 }
 
+test('discharge passes behind the receiver, lands flat and keeps each slot through partial collection and save',()=>{
+  const cab=rules.cabinet;
+  for(let slot=0;slot<5;slot++){
+    for(let i=0;i<=140;i++){
+      const p=cab.dropPose(slot,i/100);
+      assert.ok(p.y-p.side/2>=cab.outletFloor-1e-8);
+      if(p.y<-.14&&p.y>-.47)assert.ok(p.z+p.side*.87<-.087,'the whole turning cube clears the receiver');
+    }
+    const end=cab.dropPose(slot,1.25),rest=cab.dropSlot(slot);
+    for(const axis of ['x','y','z'])assert.ok(Math.abs(end[axis]-rest[axis])<1e-8);
+    assert.equal(end.spin,0);assert.ok(Math.abs(end.y-end.side/2-cab.outletFloor)<1e-8);
+  }
+  const {t}=bank(),bed=install(t,north(t,0));workers(t,bed);
+  tick(t,61.4);assert.ok(t.farmWallCollect(bed,false,2));
+  const [saved]=reloadBank(t);
+  assert.deepEqual(Array.from(saved.dispenser,ore=>ore.slot),[0,1,3,4]);
+  const legacy=plain(t.saveLab());delete legacy.mineralFarm.autoCycle;
+  for(const ore of legacy.mineralFarm.dispenser)delete ore.slot;
+  assert.ok(rules.valid(legacy.mineralFarm,legacy));
+  t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(legacy);t.enterLab(false);
+  assert.equal(t.getFarm().autoCycle,false);
+  assert.deepEqual(Array.from(t.getFarm().dispenser,ore=>ore.slot),[0,1,2,3]);
+  const invalid=plain(t.saveLab());invalid.mineralFarm.dispenser[1].slot=0;
+  assert.equal(rules.valid(invalid.mineralFarm,invalid),false);
+});
+
+test('automatic and single-batch neighbors keep independent modes, receipts and identities across a reload',()=>{
+  const {t,sandbox}=bank(),receipt=()=>sandbox.document.getElementById('farm-pocket-receipt').textContent;
+  let left=install(t,north(t,-2)),right=install(t,north(t,2));
+  workers(t,left);workers(t,right);left.rolls.fill('gold');right.rolls.fill('copper');
+  assert.equal(right.autoCycle,false);assert.ok(t.farmWallSetAutomatic(left,true));
+  tick(t,60.5);const firstIds=ids(left.dispenser),manualIds=ids(right.dispenser);
+  assert.equal(firstIds.length,5);assert.equal(t.getFarm().pocket?.ores.length||0,0);
+  [left,right]=reloadBank(t);assert.equal(left.autoCycle,true);assert.equal(right.autoCycle,false);
+  tick(t,1.2);assert.deepEqual(ids(left.pocket.ores),firstIds);
+  assert.equal(left.phase,'charging');assert.equal(right.phase,'harvest');
+  assert.deepEqual(ids(right.dispenser),manualIds);assert.match(receipt(),/Al inventario · \+5 Oro/);
+  const firstSlot=sandbox.document.getElementById('farm-pocket-items').children[0];
+  assert.equal(left.pocket.selected,'gold');assert.equal(firstSlot.children[2].textContent,'5');
+  assert.equal(sandbox.document.getElementById('pocket-hand').hidden,false);
+  for(let i=0;i<4;i++)assert.ok(t.farmWallDock(left,i));
+  tick(t,4);const paid=ids(left.pocket.qbits);
+  assert.equal(paid.length,15);assert.equal(new Set(paid).size,15);assert.equal(left.available,0);
+  assert.match(receipt(),/\+15 Q-bits/);
+  tick(t,60);assert.equal(left.round,2);assert.equal(left.pocket.ores.length,6);
+  assert.equal(right.round,1);assert.deepEqual(ids(right.dispenser),manualIds);
+  assert.ok(t.farmWallSetAutomatic(left,false));tick(t,62);
+  assert.equal(left.round,3);assert.equal(left.phase,'harvest');assert.equal(left.dispenser.length,5);
+  tick(t,61);assert.equal(left.round,3);assert.equal(right.round,1);
+  assert.ok(t.farmWallCollect(right,true));assert.match(receipt(),/\+5 Cobre/);
+  tick(t,3.2);assert.equal(receipt(),'');
+  [left,right]=reloadBank(t);assert.equal(left.autoCycle,false);assert.deepEqual(ids(left.pocket.qbits),paid);
+});
+
+test('a full inventory holds automatic output in the chute and picks up only what fits until it can restart',()=>{
+  const {t}=bank(),bed=install(t,north(t,0));workers(t,bed);bed.rolls.fill('silver');
+  t.farmWallSetAutomatic(bed,true);tick(t,60.25);const batch=ids(bed.dispenser);
+  for(let i=0;i<1998;i++)assert.ok(t.farmPocketReceiveOre({id:5000+i,kind:'silver',bed:0}));
+  tick(t,2);assert.equal(bed.phase,'harvest');assert.deepEqual(ids(bed.dispenser),batch.slice(2));
+  assert.deepEqual(ids(bed.pocket.ores.slice(-2)),batch.slice(0,2));assert.equal(bed.pocket.ores.length,2000);
+  tick(t,62);assert.equal(bed.round,1);assert.deepEqual(ids(bed.dispenser),batch.slice(2));
+  bed.pocket.ores.splice(0,3);tick(t,.3);
+  assert.equal(bed.phase,'charging');assert.equal(bed.dispenser.length,0);
+  assert.deepEqual(ids(bed.pocket.ores.slice(-5)),batch);
+});
+
 test('wall fixtures reject the floor and a second machine in the same space; each installed machine survives reload',()=>{
   const {t}=bank();
   assert.ok(t.startCreationTool('quick-condenser'));
@@ -223,6 +289,8 @@ test('clicking a visible outlet picks the mineral under the crosshair; a nearer 
   t.onCanvasMouseUp({button:0,preventDefault(){}});t.removeGroup(blocker);
   t.onCanvasMouseDown({button:0,preventDefault(){}});
   assert.deepEqual(ids(bed.pocket.ores),[oreId]);assert.equal(bed.pocket.ores[0].kind,'copper');
+  t.onCanvasMouseDown({button:0,preventDefault(){}});
+  assert.deepEqual(ids(bed.pocket.ores),[oreId],'clicking the now empty slot cannot take its neighbor');
   const cell=rules.cabinet.trayShelf(5),receiver=t.farmWallPoint(bed,cell.x,cell.y,0);
   t.setLook({camera:[receiver.x,receiver.y,receiver.z+1],yaw:0,pitch:0});
   t.onCanvasMouseDown({button:0,preventDefault(){}});

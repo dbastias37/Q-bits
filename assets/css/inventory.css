@@ -1,10 +1,18 @@
 /* Smoked recesses and a satin metal rim match the wall condenser. */
-#farm-pocket {
+#pocket-dock {
   --cell: clamp(43px, 4.2vw, 56px);
   position: fixed; z-index: 26; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%;
   transform: translateX(-50%); color: #ecf6f5; font: 12px/1.2 system-ui, sans-serif;
-  user-select: none; touch-action: manipulation;
+  display: grid; justify-items: center; gap: 4px; width: max-content; max-width: 96vw;
+  user-select: none; pointer-events: none;
 }
+#farm-pocket { pointer-events: auto; touch-action: manipulation }
+#farm-pocket-receipt {
+  max-width: min(92vw,390px); box-sizing: border-box; padding: 4px 8px; border-left: 2px solid #76dacc;
+  border-radius: 2px; background: #172528ef; color: #b9f6e9; text-align: center; font-weight: 600;
+}
+#farm-pocket-receipt:empty, body:has(#panel:not([hidden])) #farm-pocket-receipt,
+body:not([data-game-mode="playing"]) #farm-pocket-receipt, body[data-transitioning="true"] #farm-pocket-receipt { display: none }
 #farm-pocket[hidden], #pocket-hand[hidden], #farm-pocket [hidden], #page-inventory [hidden],
 body:not([data-game-mode="playing"]) :is(#farm-pocket,#pocket-hand),
 body[data-transitioning="true"] :is(#farm-pocket,#pocket-hand) { display: none !important }
@@ -74,18 +82,22 @@ body[data-transitioning="true"] :is(#farm-pocket,#pocket-hand) { display: none !
 #pocket-bindings { width: min(100%,250px); margin: 7px 0 }
 #panel.tablet #pocket-bindings .pocket-slot { width: 100%; padding: 0; height: 42px; text-align: center }
 #pocket-unequip:disabled { opacity: .5 }
+@media (min-width: 761px) and (min-height: 521px) {
+  body:has(#farm-hud:not([hidden])) #pocket-hand { bottom: max(26%,208px) }
+}
 @media (max-width: 760px) {
-  #farm-pocket { --cell: clamp(37px,8.3vw,47px) }
+  #pocket-dock { --cell: clamp(37px,8.3vw,47px) }
   #pocket-hand { right: 17%; bottom: 33%; --hand-size: clamp(44px,7.5vw,62px) }
 }
 @media (max-width: 620px) and (pointer: coarse) {
-  #farm-pocket { bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 7px) }
+  #pocket-dock { bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 7px) }
   body:has(#farm-pocket:not([hidden])) #farm-hud { bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 85px) }
+  body:has(#farm-pocket:not([hidden])):has(#farm-pocket-receipt:not(:empty)) #farm-hud { bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 122px) }
   #farm-pocket .pocket-caption > button { padding: 5px 8px }
   #pocket-hand { right: 12%; bottom: 45% }
 }
 @media (max-height: 520px) and (min-width: 621px) {
-  #farm-pocket { --cell: 38px; bottom: 6px }
+  #pocket-dock { --cell: 38px; bottom: 6px }
   #pocket-hand { right: 25%; bottom: 26%; --hand-size: 44px }
 }
 @media (prefers-reduced-motion: reduce) {
