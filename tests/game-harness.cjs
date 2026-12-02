@@ -101,6 +101,10 @@ module.exports = function createGame(options = {}) {
   }
   if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['campaign-supply','factory-passage','mentor-tutorial','automation-missions','mission-workshop','mission-workshop-panel','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','mineral-farm','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
   const hook = `window.__testGame={
+    ...(typeof farmWallPreview==='function'?{farmWallPreview,farmDesignateWall,farmWallPoint}:{}),
+    ...(typeof farmWallInsertWorker==='function'?{farmWallInsertWorker,farmWallDock,farmWallCollect}:{}),
+    ...(typeof farmPocketSelect==='function'?{farmPocketSelect,farmPocketPrepareMechanism}:{}),
+    cancelUnitCreation,
     farmCameraView,farmBeginZone,farmBeginStation,farmUpgrade,farmSelectOre,farmHandMove,farmReserved,farmBeds,getFarmZone:()=>mineralZone,
     farmBegin,farmDesignate,farmChooseOrder,farmTick,farmPick,farmDrop,farmSell,farmDeposit,farmStartCycle,farmMenu,farmHit,farmMouse,farmDraw,farmTrayPoint,farmLocked,farmWithdraw,runNavigationJobs,getFarm:()=>mineralFarm,getFarmWork:()=>farmWork,getFarmFormation:()=>farmFormation,getFarmHand:()=>farmHand,feederPlacementIssue,newHubTray,dispatchHubLoad,missionInitShop,missionCheckpoint,missionGoal,missionNextContract,missionStartChallenge,missionLeaveChallenge,missionStorePlan,missionRememberPlan,missionLedgerEvent,missionConfigureOrder,missionProductForSource,missionConfirmShelf,missionPrice,missionEquipment,missionTrackStalls,missionDeactivate,missionAttachMentor,missionRender,
     enterAutomationMission,missionSnapshot,missionRequestMaterial,missionInventory,missionPrepare,missionConfirmPlacement,missionCanPrepare,missionRecipe,missionStartAttempt,missionStopAttempt,missionRestoreCheckpoint,missionRestoreSnapshot,missionSave,missionTick,missionStartDemo,missionRepeatSolo,missionInitUI,missionHubIssue,missionReward,missionDelivered,missionEmit,missionObserve,missionCompleteBuilds,selectConveyorLine,conveyorWholeLineSelected,drawSelectedConveyorArrows,

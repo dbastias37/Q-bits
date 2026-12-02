@@ -335,7 +335,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
   <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
-<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261201-mineral-1">
+<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261202-pocket-1">
 <link rel="stylesheet" href="assets/css/mission-workshop-panel.css?v=20261201-ac1">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -352,6 +352,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     </div>
     <noscript>Activa JavaScript para entrar a Q-bits.</noscript>
   </section>
+  <nav id="farm-pocket" hidden aria-label="Inventario del condensador"><span id="farm-pocket-items"></span><small id="farm-pocket-hint"></small> <button type="button" id="farm-pocket-place">N · Colocar</button></nav>
   <aside id="farm-hud" hidden aria-label="Granja mineral"><strong>Granja mineral</strong><p id="farm-status"></p><p id="farm-counts"></p><button type="button" id="farm-orders">Órdenes de la granja</button></aside>
   <aside id="mission-hud" hidden aria-label="Misión actual"><strong id="mission-hud-title"></strong><p id="mission-hud-objective"></p><button id="mission-call" type="button">Llamar al Primordial · Ayuda</button></aside>
   <div id="scene-veil" aria-hidden="true"></div><div id="eye-top" aria-hidden="true"></div><div id="eye-bottom" aria-hidden="true"></div>
@@ -788,17 +789,21 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     </div>
     <div id="page-cargo" role="tabpanel" hidden>
       <section aria-labelledby="farm-zone-title">
-        <h3 id="farm-zone-title">Zona de condensación</h3>
-        <div class="room-dimensions">
-          <label>Ancho (m)<input id="farm-zone-width" type="number" min="2.15" max="40" step="0.05" value="2.15"></label>
-          <label>Largo (m)<input id="farm-zone-length" type="number" min="1.6" max="40" step="0.1" value="1.6"></label>
+        <h3 id="farm-zone-title">Condensadores de pared</h3>
+        <p id="farm-zone-status" aria-live="polite">Puedes instalar hasta cuatro módulos en la sala.</p>
+        <button type="button" id="farm-zone-station">Colocar condensador en pared</button>
+        <p>Apunta a una pared y confirma el plano con clic. Al acercarlo al costado de otro condensador, los dos quedan alineados.</p>
+        <p>Encaja cuatro Q-bits alrededor del disco. Retira la cosecha por la ranura inferior y coloca cuatro minerales iguales en el panel frontal.</p>
+        <p id="farm-zone-tray">Ocho puestos por módulo.</p>
+        <div id="farm-legacy-zone" hidden>
+          <h4>Zona de suelo guardada</h4>
+          <div class="room-dimensions">
+            <label>Ancho (m)<input id="farm-zone-width" type="number" min="2.15" max="40" step="0.05" value="2.15"></label>
+            <label>Largo (m)<input id="farm-zone-length" type="number" min="1.6" max="40" step="0.1" value="1.6"></label>
+          </div>
+          <button type="button" id="farm-zone-designate">Actualizar dimensiones de la zona anterior</button>
+          <button type="button" id="farm-upgrade" disabled>Ampliar bandeja de suelo a 6 puestos · 0 Dodecaedros</button>
         </div>
-        <p id="farm-zone-status" aria-live="polite">Cada 1,60 m de largo admite un condensador, hasta cuatro en fila.</p>
-        <div class="actions"><button type="button" id="farm-zone-designate">Designar zona</button><button type="button" id="farm-zone-station">Colocar condensador</button></div>
-        <p>Gira el plano con Shift + Q o Shift + E y confirma con clic. Cada condensador necesita cuatro Q-bits libres.</p>
-        <p id="farm-zone-tray">Bandeja compartida · 4 puestos iniciales</p><button type="button" id="farm-upgrade" disabled>Ampliar bandeja a 6 puestos · 0 Dodecaedros</button>
-        <p>Cuatro minerales iguales completan un lote. Si se llena la bandeja sin un cuarteto, se disuelve un mineral distinto del predominante. En un empate cuenta el primer puesto.</p>
-        <p>En Catálogo → Equipo puedes encajar hasta cuatro condensadores y colocar repisas de minerales gratis. Alt muestra la zona reservada. En las órdenes elige la bandeja, el borde o un acopio en el suelo o en una repisa. Usa Ctrl + clic o arrastra una selección alrededor de las gemas sueltas. Clic derecho en un compartimento de la repisa para guardarlas.</p>
       </section>
       <form id="room-settings" aria-labelledby="room-settings-title">
         <h3 id="room-settings-title">Sala del banco</h3>
@@ -829,8 +834,8 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <p>Selecciona el equipo → clic derecho en el cuerpo → Arrastrar → clic derecho en el suelo → Llevar carga a este punto. Para sumar participantes, selecciona más y abre otra vez las órdenes del cuerpo.</p>
     </div>
     <div id="page-puzzle" role="tabpanel" hidden>
-      <h3>Granja mineral</h3><p id="farm-tablet-status">Elige un suelo libre. Cuatro Q-bits condensan minerales y un quinto puede empujarlos a la bandeja.</p><button type="button" id="farm-tablet">Condensar minerales</button>
-      <p>Cada puesto se ilumina al recibir un mineral. Cuatro iguales se disuelven juntos y los Q-bits aparecen por la salida. Si llegan tres iguales y uno distinto, los tres quedan y el puesto del distinto vuelve a abrirse. Cada bandeja de cobre entrega 1 Q-bit, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50.</p>
+      <h3>Granja mineral</h3><p id="farm-tablet-status">Elige una pared libre y encaja cuatro Q-bits alrededor del disco. El condensador entrega cinco minerales por cosecha.</p><button type="button" id="farm-tablet">Condensar minerales</button>
+      <p>Cada puesto se ilumina al recibir un mineral. Cuatro iguales se disuelven juntos y los Q-bits aparecen por la salida. Los demás minerales conservan su puesto. Si se llena el panel sin un cuarteto se despeja un puesto de otro mineral. Cada cuarteto de cobre entrega 1 Q-bit, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50.</p>
       <p id="puzzle-description">Monta la primera cadena dentro de la sala. Al salir se recupera el contenido de tu banco de pruebas.</p>
       <p>Empiezas con cuatro Q-bits. Calipso necesita 1, Violeta 5 y Ámbar 9 para arrastrar su material. Son valores de esta prueba. Cada entrega concede cuatro Q-bits.</p>
       <p>Los primeros portales permanecen abiertos. En Ámbar, mantén 1 u en Marco y 2 u en Energía. El aro luminoso muestra el peso reunido: en Energía, 1 Q-bit carga la mitad y 2 completan el círculo. Al retirar el peso, su carga se pierde; sin Marco también desaparece la energía.</p>
@@ -1030,6 +1035,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261201-ac-5" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
-  <script src="assets/js/boot.js?v=20261202-cristales-2" defer></script>
+  <script src="assets/js/boot.js?v=20261202-condensador-mural-1" defer></script>
 </body>
 </html>

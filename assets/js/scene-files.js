@@ -76,6 +76,18 @@
         mechanisms.push(ref);
       }
     }
+    if(snap.mineralFarm){
+      const farm=snap.mineralFarm,modules=[farm,...(farm.extra||[])].filter(bed=>bed.wall);
+      if(modules.length){
+        systems.wallCondensers=modules.length;stored.dispensers=0;stored.pocket=0;
+        for(const p of farm.pocket?.qbits||[])addStored(p,'pocket');
+        for(const bed of modules){
+          mechanisms.push({type:'condenser',wall:bed.wall,u:bed.u,height:bed.v,phase:bed.phase,
+            crew:bed.crew.filter(Boolean),minerals:bed.dispenser.length,pendingQbits:bed.rewardQueue.length});
+          for(const p of bed.rewardQueue)addStored(p,'dispensers');
+        }
+      }
+    }
     if(snap.deliveryHub){
       systems.deliveryTrays=snap.deliveryHub.trays.length;
       for(const t of snap.deliveryHub.trays)mechanisms.push({type:'delivery-hub',id:t.id,wall:t.wall,u:t.u,height:t.v,

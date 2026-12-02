@@ -297,6 +297,26 @@ assert second[48][3]>140 and second[32][3]==0,'the centre is the last point to f
 assert full[32][3]>140 and full[32][:3]==full[63][:3] and full[32][2]>full[32][0]+150,'the finished bed is uniformly blue'
 print(json.dumps({'farm_quarters_and_inward_fill':'PASS','centre_rgba':full[32]}))
 
+# Use the same platter that is mounted vertically in the cabinet. Compare the
+# light added by its moving particle heads and wakes with an unlit filled disc.
+uniform1f(getUniform(bed,b'uKind'),28)
+def platter(turn,inward,strength):
+ clear(0x4000);uniform4f(getUniform(bed,b'uFarmDisc'),1,turn,inward,strength)
+ draw(0x0004,0,len(bed_data)//24)
+ data=(C.c_ubyte*(W*H*4))();read(0,0,W,H,0x1908,0x1401,data);assert error()==0
+ return list(data[1::4])
+base=platter(0,0,0)
+def bright_pixels(values):
+ return {i for i,(v,b) in enumerate(zip(values,base)) if v>b+40}
+def mean_radius(points):
+ return sum(math.hypot((p%W+.5)*2/W-1,(p//W+.5)*2/H-1) for p in points)/len(points)
+orbit=bright_pixels(platter(0,0,1))
+rotated=bright_pixels(platter(.095,0,1))
+spiral=bright_pixels(platter(.095,1,1))
+assert len(orbit)>20 and len(rotated-orbit)>10 and len(spiral)>5
+assert mean_radius(orbit)>.62 and mean_radius(spiral)<.30,'particle trails must converge on the spindle'
+print(json.dumps({'cabinet_disc_rotation_and_inward_spiral':'PASS'}))
+
 # Render a mineral face through the production ore shader. A mismatch
 # and a successful quartet lose the same fragments, with distinct edges.
 ore_vertex=scene_vertex.rstrip().removesuffix('}')+'''
@@ -317,6 +337,8 @@ def ore_pixels(cut,kind=24):
 for kind in (24,25):
  whole=ore_pixels(0,kind);matched=ore_pixels(.5,kind);rejected=ore_pixels(-.5,kind);gone=ore_pixels(1,kind)
  kept=sum(bool(p[3]) for p in matched)
+ if kind==24:assert all(p[3]==255 for p in whole),'copper, silver and gold are opaque'
+ if kind==25:assert all(0<p[3]<255 for p in whole),'the three gemstones transmit light'
  assert all(p[3] for p in whole) and .25*W*H<kept<.75*W*H and not any(p[3] for p in gone)
  assert [bool(p[3]) for p in matched]==[bool(p[3]) for p in rejected]
  assert sum(m[1]>r[1]+45 and r[0]>m[0]+45 for m,r in zip(matched,rejected))>45,'cyan and amber edges must be distinguishable'
