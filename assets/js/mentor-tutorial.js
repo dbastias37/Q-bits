@@ -26,7 +26,7 @@
       'Apunta a una zona libre del piso y confirma el plano azul con {primary}. Si marca una obstrucción, muévelo antes de confirmar.'
     ], 'table_ready'),
     step('receive_material', 'La primera cosecha', 'Designa una granja y envía cuatro minerales iguales en su bandeja.', 'material', 'source', [
-      'En Misiones y tienda pulsa Condensar minerales y elige un suelo libre. Cada compañero ilumina su tramo del borde. Con los cuatro en posición, el azul avanza hacia el centro y el toroide condensa un cristal. Tarda un minuto.',
+      'En la tableta, abre Archivo y luego Misiones y tienda. Pulsa Condensar minerales y elige un suelo libre. Cada compañero ilumina su tramo del borde. Con los cuatro en posición, el azul avanza hacia el centro y el toroide condensa un cristal. Tarda un minuto.',
       'Clic derecho en la granja y elige Llevar al borde. Cuando el quinto compañero saque un mineral, tómalo con un clic y pulsa la bandeja baja para dejarlo. Repite con cuatro del mismo color.',
       'Abre la bandeja y elige el mineral que tenga cuatro. Verás cuántos Q-bits recibes. Esa primera entrega habilita las cintas listas en la tienda y la ruta automática a la rampa.'
     ], 'material_received', [
