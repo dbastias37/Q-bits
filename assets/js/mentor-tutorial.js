@@ -27,11 +27,12 @@
     ], 'table_ready'),
     step('receive_material', 'La primera cosecha', 'Encaja cuatro Q-bits en el condensador mural y canjea cuatro minerales iguales.', 'material', 'source', [
       'Pulsa Colocar condensador y apunta a una pared libre. Confirma el plano. ¿Ves los cuatro encajes alrededor del disco? Toma un compañero y suéltalo en uno. Repite con los otros tres.',
-      'El cuarto enciende el disco. Tienes un minuto para mirar cómo las partículas giran detrás del vidrio. Cuando caigan los cinco minerales, haz clic en uno para recogerlo o usa Shift + clic para retirar todos.',
+      'El cuarto enciende el disco. Al cabo de un minuto caen cinco minerales. Haz clic en uno o usa Shift + clic para recogerlos todos. Verás qué recibes sobre el inventario.',
       'Selecciona un mineral del inventario inferior y haz clic en un puesto vacío del panel. Coloca cuatro del mismo tipo. Sus luces se encenderán juntas y la recompensa aparecerá en la ranura inferior.'
     ], 'material_received', [
       'Si el disco sigue apagado, mira los encajes de arriba, derecha, abajo e izquierda. Cada uno necesita un Q-bit entero. Puedes llevarlo en la mano y soltarlo apuntando al encaje vacío.',
-      'Usa los corchetes para elegir el mineral que vas a insertar. Los cuatro iguales pueden ocupar cualquier puesto del panel. Este primer canje abre la dotación de la tienda.'
+      'Usa los corchetes para elegir el mineral que vas a insertar. Los cuatro iguales pueden ocupar cualquier puesto del panel. Este primer canje abre la dotación de la tienda.',
+      'Con clic derecho en cada condensador puedes activar Automático. Los cubos vendrán a ti y el disco empezará otra tanda. Para que se detenga después de la cosecha actual, elige Cambiar a una tanda.'
     ]),
     step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [
       'Tu primera cosecha abrió la tienda. Elige Cinta recta y pulsa Colocar cinta lista. Oriéntala y confirma con un clic. Sus rodillos ya vienen montados.'

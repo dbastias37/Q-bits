@@ -102,7 +102,7 @@ module.exports = function createGame(options = {}) {
   if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['campaign-supply','factory-passage','mentor-tutorial','automation-missions','mission-workshop','mission-workshop-panel','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','mineral-farm','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
   const hook = `window.__testGame={
     ...(typeof farmWallPreview==='function'?{farmWallPreview,farmDesignateWall,farmWallPoint}:{}),
-    ...(typeof farmWallInsertWorker==='function'?{farmWallInsertWorker,farmWallDock,farmWallCollect}:{}),
+    ...(typeof farmWallInsertWorker==='function'?{farmWallInsertWorker,farmWallDock,farmWallCollect,farmWallSetAutomatic}:{}),
     ...(typeof farmPocketSelect==='function'?{farmPocketSelect,farmPocketPrepareMechanism}:{}),
     cancelUnitCreation,
     farmCameraView,farmBeginZone,farmBeginStation,farmUpgrade,farmSelectOre,farmHandMove,farmReserved,farmBeds,getFarmZone:()=>mineralZone,

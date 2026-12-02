@@ -2,10 +2,9 @@
  * completed harvest enters the physics world. */
 (function(root, factory) {
   'use strict';
-  const farm = factory();
-  if (typeof module === 'object' && module.exports) module.exports = farm;
-  else root.QBitsMineralFarm = farm;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function() {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./furniture-models.js'));
+  else root.QBitsMineralFarm = factory(root.QBitsFurniture);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function(furniture) {
   'use strict';
   const ores = Object.freeze({
     copper:  {name:'Cobre', color:'#c17840', reward:1},
@@ -169,6 +168,7 @@
   }
   function validWallState(bed){
     if(!Array.isArray(bed.dispenser)||bed.dispenser.length>5||!Array.isArray(bed.rewardQueue)||
+       (bed.autoCycle!==undefined&&typeof bed.autoCycle!=='boolean')||
        bed.rewardQueue.length!==bed.available||!Number.isFinite(bed.dropTime)||bed.dropTime<0||bed.dropTime>1.25||
        !validSales(bed.sold)||!validTray(bed.tray)||bed.tray.slots.length!==8||
        !Number.isSafeInteger(bed.rejected)||bed.rejected<0||bed.order!=='manual')return false;
@@ -176,6 +176,8 @@
        bed.phase==='harvest'&&(bed.round<1||bed.time!==duration)||bed.phase!=='harvest'&&bed.dispenser.length||
        bed.lastSale!==null&&(!isOre(bed.lastSale)||!bed.sold[bed.lastSale])||
        bed.tray.phase==='issue'&&(bed.tray.kind!==bed.lastSale||bed.tray.time>trayTiming.flight+.65))return false;
+    const positions=bed.dispenser.map((ore,i)=>ore?.slot===undefined?i:ore.slot);
+    if(positions.some(i=>!Number.isInteger(i)||i<0||i>4)||new Set(positions).size!==positions.length)return false;
     if(bed.available>kinds.reduce((sum,k)=>sum+bed.sold[k]*ores[k].reward,0))return false;
     return bed.rewardQueue.every(p=>p&&Number.isSafeInteger(p.id)&&p.id>0&&p.shape==='cube'&&p.weight===1&&
       Number.isFinite(p.mood?.energy)&&p.mood.energy>=0&&p.mood.energy<=1);
@@ -287,65 +289,54 @@
 
   // All fixture coordinates are in metres, relative to the wall face. Positive
   // depth points into the room. Picking, socket poses and rendering share them.
+  const outletFloor=-.676,oreSide=.09;
+  const rewardSlot={x:.359,y:outletFloor+oreSide/2,z:-.088};
+  function rewardPose(i,time){
+    const t=i?1:Math.min(1,Math.max(0,time/.55)),fall=Math.min(1,t/.65),slide=Math.max(0,(t-.65)/.35);
+    return {x:rewardSlot.x,y:rewardSlot.y+.18*(1-fall*fall),z:rewardSlot.z-i*.091-.14*(1-slide)};
+  }
+  function dropSlot(i){return {x:(i-2)*.124,y:outletFloor+oreSide/2,z:-.092};}
+  function dropPose(i,elapsed){
+    const slot=dropSlot(i),t=Math.min(1,Math.max(0,(elapsed-i*.09)/.88));
+    const smooth=v=>v*v*(3-2*v);
+    // Feed the grain into the rear channel, let it fall behind the receiver,
+    // then slide it forward across the shelf. The cube lands with a flat face.
+    const fall=Math.min(1,t/.76),slide=Math.max(0,(t-.76)/.24);
+    const feed=smooth(Math.min(1,t/.46));
+    return {x:slot.x*smooth(fall),y:.28+(slot.y-.28)*fall*fall+.011*Math.sin(Math.PI*slide),
+      z:-.061-.169*feed+(.23+slot.z)*smooth(slide),side:oreSide*(.14+.86*fall),
+      spin:(1-smooth(fall))*(1.7+i)};
+  }
   const cabinet = Object.freeze({
     width:.96, height:1.54, discY:.28, radius:.29, socketZ:-.003,
     sockets:[[0,.63],[.35,.28],[0,-.07],[-.35,.28]],
-    outlet:{x:0,y:-.60}, rewardSlot:{x:.362,y:-.60,z:-.042},
+    outlet:{x:0,y:-.598},outletFloor,rewardSlot,rewardPose,
     trayShelf(i){return {x:(i%4-1.5)*.157,y:-.228-Math.floor(i/4)*.142,z:-.014};},
-    dropSlot(i){return {x:(i-2)*.124,y:-.60,z:-.055};}
+    dropSlot,dropPose
   });
 
   function cabinetGeometry(){
     // The four materials are batched once for every installed machine. The
     // display well, receiver and delivery mouth have real side and back faces.
-    const batches={charcoal:[],alloy:[],silver:[],shadow:[]};
-    function quad(material,a,b,c,d){
-      const u=b.map((v,i)=>v-a[i]),v=d.map((k,i)=>k-a[i]);
-      const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-      const length=Math.hypot(...n)||1,normal=n.map(k=>k/length);
-      for(const p of [a,b,c,a,c,d])batches[material].push(...p,...normal);
-    }
-    function loop(x,y,w,h,z,bevel=.008){
-      const l=x-w/2,r=x+w/2,b=y-h/2,t=y+h/2,k=Math.min(bevel,w/3,h/3);
-      return [[l+k,b],[r-k,b],[r,b+k],[r,t-k],[r-k,t],[l+k,t],[l,t-k],[l,b+k]].map(([a,c])=>[a,c,z]);
-    }
-    function surround(material,outer,inner){
-      for(let i=0;i<outer.length;i++){
-        const j=(i+1)%outer.length;quad(material,outer[i],outer[j],inner[j],inner[i]);
-      }
-    }
-    function plate(material,x,y,w,h,z,bevel=.008){
-      const points=loop(x,y,w,h,z,bevel);
-      for(let i=1;i<points.length-1;i++)batches[material].push(...points[0],0,0,1,...points[i],0,0,1,...points[i+1],0,0,1);
-    }
-    function screw(x,y,z,r){
-      const rim=[],cap=[];
-      for(let i=0;i<12;i++){
-        const a=2*Math.PI*i/12;rim.push([x+r*Math.cos(a),y+r*Math.sin(a),z]);
-        cap.push([x+.75*r*Math.cos(a),y+.75*r*Math.sin(a),z+.002]);
-      }
-      surround('silver',rim,cap);
-      for(let i=1;i<cap.length-1;i++)batches.alloy.push(...cap[0],0,0,1,...cap[i],0,0,1,...cap[i+1],0,0,1);
-      plate('shadow',x,y,r*.95,r*.22,z+.003,.0005);
-    }
+    const mesh=furniture.panelMesh(),{quad,loop,surround,plate,screw}=mesh;
     const front=loop(0,0,cabinet.width,cabinet.height,.024,.023);
     const inside=loop(0,0,.91,1.49,.027,.016);
     surround('charcoal',loop(0,0,.965,1.545,-.01,.024),front);
     surround('alloy',front,inside);
     surround('silver',inside,loop(0,0,.893,1.475,.012,.014));
     // The liner closes the wall cavity even when seen at a grazing angle.
-    surround('shadow',loop(0,0,.952,1.532,.004,.010),loop(0,0,.952,1.532,-.222,.010));
-    plate('shadow',0,0,.954,1.534,-.223,.008);
+    surround('shadow',loop(0,0,.952,1.532,.004,.010),loop(0,0,.952,1.532,-.358,.010));
+    plate('shadow',0,0,.954,1.534,-.359,.008);
     // Deep black rubber seal, sloping silver reveals, smoked upper window.
     const glazing=loop(0,.295,.875,.844,.012,.020);
     surround('charcoal',loop(0,.295,.90,.882,.013,.016),glazing);
     const well=loop(0,.295,.815,.795,-.103,.028);
     surround('alloy',glazing,well);
-    surround('shadow',well,loop(0,.295,.815,.795,-.178,.028));
-    plate('charcoal',0,.295,.818,.80,-.18,.024);
+    surround('shadow',well,loop(0,.295,.815,.795,-.314,.028),0);
+    plate('charcoal',0,.295,.818,.80,-.316,.024);
     // The optical pickup and two guide rails are visible behind the platter.
-    for(const y of [.258,.30])plate('silver',.191,y,.377,.005,-.151,.001);
-    plate('shadow',.264,.28,.171,.068,-.14,.012);
+    for(const y of [.258,.30])plate('silver',.191,y,.377,.005,-.296,.001);
+    plate('shadow',.264,.28,.171,.068,-.283,.012);
     for(const [x,y] of cabinet.sockets){
       const lip=loop(x,y,.127,.127,.006,.012);
       surround('silver',lip,loop(x,y,.111,.111,.001,.008));
@@ -364,17 +355,24 @@
       plate('shadow',x,y,.108,.100,-.061);
     }
     // Recessed drop chute with five ore positions and a narrow Q-bit pocket.
-    const mouth=loop(0,-.60,.834,.171,.007,.014);
+    const mouth=loop(0,-.593,.848,.202,.007,.012);
     surround('alloy',loop(0,-.604,.896,.285,.014),mouth);
-    const back=loop(0,-.583,.754,.131,-.189,.007);
-    surround('charcoal',mouth,back);
-    plate('shadow',0,-.583,.757,.134,-.192);
+    const throat=loop(0,-.582,.826,.188,-.042,.008);
+    const back=loop(0,-.582,.816,.188,-.318,.008);
+    surround('alloy',mouth,throat);
+    surround('charcoal',throat,back,0,4);
+    plate('shadow',0,-.582,.818,.190,-.320);
+    const y=outletFloor;
+    quad('alloy',[-.405,y,.002],[.405,y,.002],[.405,y,-.317],[-.405,y,-.317]);
+    quad('silver',[-.405,y-.008,.003],[.405,y-.008,.003],[.405,y,.002],[-.405,y,.002]);
+    // The roof ends before the vertical feed. The divider runs along the bed.
+    quad('charcoal',[-.401,-.488,-.042],[-.401,-.488,-.136],[.401,-.488,-.136],[.401,-.488,-.042]);
+    quad('silver',[.307,y,-.29],[.307,y+.022,-.29],[.307,y+.022,-.017],[.307,y,-.017]);
     for(let i=0;i<5;i++){
-      const {x}=cabinet.dropSlot(i);plate('silver',x,-.675,.038,.004,.000,.001);
+      const {x}=dropSlot(i);plate('silver',x,-.680,.038,.002,.004,.0005);
     }
-    quad('silver',[.309,-.679,.002],[.315,-.679,.002],[.315,-.538,-.145],[.309,-.538,-.145]);
     for(const x of [-.418,.418])screw(x,-.727,.017,.009);
-    return Object.fromEntries(Object.entries(batches).map(([key,data])=>[key,new Float32Array(data)]));
+    return mesh.finish();
   }
 
   function geometry({includeTorus=true}={}) {

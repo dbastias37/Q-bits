@@ -335,7 +335,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
   <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
-<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261202-pocket-1">
+<link rel="stylesheet" href="assets/css/automation-missions.css?v=20261202-taller-condensador-2">
 <link rel="stylesheet" href="assets/css/mission-workshop-panel.css?v=20261201-ac1">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -352,7 +352,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     </div>
     <noscript>Activa JavaScript para entrar a Q-bits.</noscript>
   </section>
-  <nav id="farm-pocket" hidden aria-label="Inventario del condensador"><span id="farm-pocket-items"></span><small id="farm-pocket-hint"></small> <button type="button" id="farm-pocket-place">N · Colocar</button></nav>
+  <nav id="farm-pocket" hidden aria-label="Inventario del condensador"><span id="farm-pocket-receipt" role="status" aria-live="polite" aria-atomic="true"></span><span id="farm-pocket-items"></span><small id="farm-pocket-hint"></small> <button type="button" id="farm-pocket-place">N · Colocar</button></nav>
   <aside id="farm-hud" hidden aria-label="Granja mineral"><strong>Granja mineral</strong><p id="farm-status"></p><p id="farm-counts"></p><button type="button" id="farm-orders">Órdenes de la granja</button></aside>
   <aside id="mission-hud" hidden aria-label="Misión actual"><strong id="mission-hud-title"></strong><p id="mission-hud-objective"></p><button id="mission-call" type="button">Llamar al Primordial · Ayuda</button></aside>
   <div id="scene-veil" aria-hidden="true"></div><div id="eye-top" aria-hidden="true"></div><div id="eye-bottom" aria-hidden="true"></div>
@@ -793,7 +793,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <p id="farm-zone-status" aria-live="polite">Puedes instalar hasta cuatro módulos en la sala.</p>
         <button type="button" id="farm-zone-station">Colocar condensador en pared</button>
         <p>Apunta a una pared y confirma el plano con clic. Al acercarlo al costado de otro condensador, los dos quedan alineados.</p>
-        <p>Encaja cuatro Q-bits alrededor del disco. Retira la cosecha por la ranura inferior y coloca cuatro minerales iguales en el panel frontal.</p>
+        <p>Encaja cuatro Q-bits para encender el disco. En Controles del condensador elige una tanda o activa el envío automático al inventario. Coloca cuatro minerales iguales en el panel para cobrar su valor.</p>
         <p id="farm-zone-tray">Ocho puestos por módulo.</p>
         <div id="farm-legacy-zone" hidden>
           <h4>Zona de suelo guardada</h4>
@@ -1035,6 +1035,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261201-ac-5" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
-  <script src="assets/js/boot.js?v=20261202-condensador-mural-1" defer></script>
+  <script src="assets/js/boot.js?v=20261202-taller-condensador-2" defer></script>
 </body>
 </html>
