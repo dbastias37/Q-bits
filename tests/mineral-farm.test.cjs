@@ -66,25 +66,92 @@ test('the first sale enables direct hauling, rolling into the ramp and condensin
  advance(g,()=>{const w=t.getFarmWork();return w?.stage==='push'&&w.leg&&Math.abs(w.cargo.body.quaternion.x)+Math.abs(w.cargo.body.quaternion.z)>.15&&w.cargo.body.position.y>.048;});
  const mid=plain(t.missionSnapshot());assert.ok(t.missionRestoreSnapshot(mid,{}));
  assert.equal(t.getFarm().order,'ramp');assert.equal(t.getFarm().round,f.round);
- // With six kinds, four extra five-cube crops guarantee another quartet.
- advance(g,()=>Object.values(t.getFarm().sold).reduce((a,b)=>a+b,0)>1,4*(rules.duration+40));
+ // Use a known second vein to exercise autonomous matching and credit.
+ advance(g,()=>{
+  const farm=t.getFarm();
+  if(farm.round===1&&(farm.phase==='forming'||farm.phase==='charging'))farm.rolls.fill('silver');
+  return Object.values(farm.sold).reduce((a,b)=>a+b,0)>1;
+ },3*(rules.duration+40));
  assert.ok(t.getFarm().round>=2);
  const expected=rules.kinds.reduce((n,k)=>n+t.getFarm().sold[k]*rules.ores[k].reward,0);
  assert.equal(t.getMission().shopStock.filter(p=>p.mood.automation.grant==='mineral').length,expected);
 });
-test('each tray consumes exactly four matching units and credits only its published Q-bit reward',()=>{
- const g=planted(),{t}=g;advance(g,()=>t.getFarm().phase==='harvest');
- const f=t.getFarm(),rewards={copper:1,silver:5,gold:15,ruby:25,emerald:35,diamond:50};
- // Represent six previously harvested batches so all prices can be checked in one transaction fixture.
- f.round+=6;for(const k of rules.kinds)f.bins[k]=3;
- for(const k of rules.kinds)assert.equal(t.farmSell(k),false);
- let total=280;
- for(const [kind,amount]of Object.entries(rewards)){
-  f.bins[kind]++;assert.ok(t.farmSell(kind));assert.equal(f.bins[kind],0);assert.equal(f.sold[kind],1);
-  total+=amount;assert.equal(t.getMission().shopStock.length,total);assert.equal(t.farmSell(kind),false);
+function cropForTray(rolls){
+ const game=planted(),{t}=game;
+ t.getFarm().rolls=rolls.slice();
+ advance(game,()=>t.getFarm().phase==='harvest');
+ return game;
+}
+function deposit(t,c){
+ c.body.position.copy(t.farmTrayPoint());
+ return t.farmDeposit(c);
+}
+test('one transporter can leave all five ores at the edge before the player takes any',()=>{
+ const game=cropForTray(['silver','silver','silver','silver','copper']),{t}=game,f=t.getFarm();
+ assert.ok(t.farmChooseOrder('edge'));
+ advance(game,()=>!t.getFarmWork()&&t.cargos.every(c=>Math.hypot(c.body.position.x-f.x,c.body.position.z-f.z)>.64),45);
+ assert.equal(t.cargos.length,5);assert.deepEqual(Array.from(f.tray.slots),[null,null,null,null]);
+});
+test('all six rewards require four occupied matching sockets and one completed dissolve',()=>{
+ const prices={copper:1,silver:5,gold:15,ruby:25,emerald:35,diamond:50};
+ for(const [kind,amount]of Object.entries(prices)){
+  const game=cropForTray(Array(5).fill(kind)),{t}=game,f=t.getFarm(),cargo=[...t.cargos];
+  for(const c of cargo.slice(0,3))assert.ok(deposit(t,c));
+  assert.equal(t.farmSell(kind),false);assert.equal(t.getMission().shopStock.length,0);
+  assert.ok(deposit(t,cargo[3]));assert.equal(f.tray.phase,'match');
+  assert.equal(deposit(t,cargo[4]),false);assert.equal(t.farmSell(kind),false);
+  assert.deepEqual(Array.from(f.tray.slots),Array(4).fill(kind));
+  advance(game,()=>f.tray.time>=2.5,3);assert.equal(f.sold[kind],0);
+  advance(game,()=>f.sold[kind]===1,1);
+  assert.equal(f.tray.phase,'issue');assert.equal(t.getMission().shopStock.length,280+amount);
+  assert.equal(t.getMission().shopStock.filter(p=>p.mood.automation.grant==='mineral').length,amount);
+  assert.equal(new Set(t.getMission().shopStock.map(p=>p.id)).size,280+amount);
+  assert.equal(t.farmSell(kind),false);assert.ok(t.cargos.includes(cargo[4]));assert.ok(t.missionSave().ok);
  }
- assert.equal(new Set(t.getMission().shopStock.map(p=>p.id)).size,total);
- assert.equal(f.available,0);assert.ok(t.missionSave().ok);
+});
+test('a minority delivered first dissolves in its own slot, the three stay lit and save/resume never double pays',()=>{
+ const game=cropForTray(['copper','ruby','ruby','ruby','ruby']),{t}=game;
+ const cargo=[...t.cargos];for(const c of cargo.slice(0,4))assert.ok(deposit(t,c));
+ let f=t.getFarm();assert.equal(f.tray.phase,'reject');assert.equal(f.tray.kind,'ruby');
+ for(let i=0;i<55;i++)t.advanceSimulation(1/60);
+ assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));f=t.getFarm();
+ assert.equal(f.tray.phase,'reject');
+ const pausedAt=f.tray.time;t.story.mode='pause';t.advanceSimulation(15);t.story.mode='playing';
+ assert.equal(f.tray.time,pausedAt);
+ advance(game,()=>f.tray.phase==='loading',2);
+ assert.deepEqual(Array.from(f.tray.slots),[null,'ruby','ruby','ruby']);assert.equal(f.rejected,1);
+ assert.equal(f.sold.ruby,0);assert.equal(t.getMission().shopStock.length,0);assert.equal(t.cargos.length,1);
+ assert.ok(deposit(t,t.cargos[0]));advance(game,()=>f.tray.time>=1.8,2);
+ assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));f=t.getFarm();assert.equal(f.tray.phase,'match');
+ advance(game,()=>f.tray.phase==='issue',2);assert.equal(f.sold.ruby,1);
+ const ids=Array.from(t.getMission().shopStock,p=>p.id);assert.equal(ids.length,305);
+ assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));f=t.getFarm();
+ advance(game,()=>f.tray.phase==='loading',10);
+ assert.equal(f.sold.ruby,1);assert.deepEqual(Array.from(t.getMission().shopStock,p=>p.id),ids);
+});
+test('ties retain the earliest tied socket and a legacy bin is never silently discarded on load',()=>{
+ for(const [ores,winner]of [[['ruby','gold','gold','ruby'],'ruby'],[['copper','silver','ruby','gold'],'copper'],[['ruby','emerald','silver','silver'],'silver']]){
+  const tray=rules.newTray();for(const k of ores)assert.ok(rules.dock(tray,k));
+  assert.equal(tray.phase,'reject');assert.equal(tray.kind,winner);assert.equal(rules.dock(tray,winner),false);
+ }
+ const game=planted(),{t}=game,save=plain(t.missionSnapshot()),old=save.world.mineralFarm;
+ old.version=2;old.round=2;old.bins.silver=7;old.bins.ruby=2;delete old.tray;delete old.rejected;delete old.lastSale;
+ assert.ok(t.missionRestoreSnapshot(save,{}));const f=t.getFarm();
+ assert.deepEqual(Array.from(f.tray.slots),Array(4).fill('silver'));assert.equal(f.bins.silver,3);
+ advance(game,()=>f.tray.phase==='loading',8);
+ assert.deepEqual(Array.from(f.tray.slots),['silver','silver','silver',null]);assert.equal(f.bins.ruby,2);assert.equal(f.rejected,0);
+ const broken=plain(t.missionSnapshot());broken.world.mineralFarm.tray.phase='issue';
+ assert.throws(()=>t.missionRestoreSnapshot(broken,{}));assert.equal(t.getFarm().sold.silver,1);
+});
+test('a full shop holds the four intact and resumes the same payment once space is available',()=>{
+ const game=cropForTray(Array(5).fill('diamond')),{t}=game,f=t.getFarm();
+ const original=t.room.partLimit;t.room.partLimit=299;
+ for(const c of [...t.cargos].slice(0,4))assert.ok(deposit(t,c));
+ for(let i=0;i<65;i++)t.advanceSimulation(.1);
+ assert.equal(f.tray.time,rules.trayTiming.matchHold);assert.equal(f.sold.diamond,0);
+ assert.deepEqual(Array.from(f.tray.slots),Array(4).fill('diamond'));
+ t.room.partLimit=original;advance(game,()=>f.tray.phase==='issue',3);
+ assert.equal(f.sold.diamond,1);assert.equal(t.getMission().shopStock.length,330);
 });
 test('ordinary draws are independent, guided draws contain a quartet, and the edge roll lifts each face',()=>{
  const seq=[.01,.18,.35,.52,.69],random=()=>seq.shift();
@@ -248,7 +315,12 @@ test('Puzle 01 can work the farm and withdraw earned companions while keeping th
  t.getFarm().rolls=['silver','silver','silver','silver','ruby'];
  assert.ok(t.farmChooseOrder('ramp'));
  advance(g,()=>t.getFarm().sold.silver===1,120);assert.equal(t.getFarm().available,5);
- assert.ok(t.farmWithdraw());assert.equal(t.getFarm().available,4);assert.equal(t.groups.length,6);
+ assert.equal(t.groups.length,5);advance(g,()=>t.groups.length===6,2);
+ assert.equal(t.getFarm().available,4);assert.equal(t.farmWithdraw(),false);
+ const atOutlet=t.groups.at(-1);for(let i=0;i<50;i++)t.stepSimulation(1/60);
+ assert.equal(t.groups.length,6,'the occupied outlet holds the remaining four');
+ atOutlet.body.position.z+=.4;atOutlet.body.aabbNeedsUpdate=true;
+ advance(g,()=>t.groups.length===7,2);assert.equal(t.getFarm().available,3);
  assert.equal(t.puzzle.stage,0);assert.ok(portals.every(id=>t.cargos.some(c=>c.id===id)));
  t.leavePuzzle();assert.equal(t.getFarm(),null);
 });
