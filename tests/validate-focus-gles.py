@@ -4,7 +4,7 @@
 Run from any directory:
     python tests/validate-focus-gles.py [path/to/assets/js/game.js]
 
-Requires Python 3 standard library and a system libEGL.so.1 implementation
+Requires Python 3, Node.js for the game geometry fixture, and a system libEGL.so.1 implementation
 supporting EGL_EXT_platform_base + surfaceless OpenGL ES (for example Mesa
 llvmpipe). No Python/Node packages, app dependencies, network or display server
 are needed. Capability failures are errors, never silent passes.
@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 E=C.CDLL('libEGL.so.1')
@@ -246,29 +247,55 @@ for phase,(radius,height) in enumerate(((R-r,0),(R,h),(R+r,0),(R,-h),(R-r,0))):
  samples.append([round(measured,3),round(y,3)])
 print(json.dumps({'torus_material_path':'PASS','radius_height':samples}))
 
-# Sample a floor inscription along its length with the actual fragment
-# shader. Moving the light must leave the unfinished part transparent.
-trace_vertex=scene_vertex.rstrip().removesuffix('}')+'''
- gl_Position=vec4(aPosition.xy,0.,1.);
- vLocalNormal.x=.5+.5*aPosition.x;
-}'''
-trace=createProgram();attach(trace,compile_stage(0x8B31,trace_vertex,'farmTraceFixture'))
-attach(trace,compiled['fragmentSource']);link(trace);getProgram(trace,0x8B82,C.byref(status));assert status.value
-use(trace)
-attr=getAttrib(trace,b'aPosition');bindBuffer(0x8892,b);enableAttrib(attr);vertexAttribPointer(attr,2,0x1406,0,0,None)
-uniform1f(getUniform(trace,b'uKind'),23)
-gl('glUniform4f',None,C.c_int,C.c_float,C.c_float,C.c_float,C.c_float)(getUniform(trace,b'uTint'),.04,.44,.58,.8)
+# One bevelled vertex starts on a sphere and ends on the crystal's cube.
+corner=.44+.06/math.sqrt(3)
+set_attr(getAttrib(probe,b'aPosition'),corner,corner,corner)
+set_attr(getAttrib(probe,b'aNormal'),*[1/math.sqrt(3)]*3)
+uniform3f(getUniform(probe,b'uDimensions'),1,1,1)
+uniform1f(getUniform(probe,b'uKind'),26)
+samples=[]
+for morph in (0,.5,1):
+ uniform2f(getUniform(probe,b'uFarmCrystal'),morph,1)
+ draw(0x0000,0,1)
+ read(W//2,H//2,1,1,0x1908,0x1401,pixel);assert error()==0
+ x=pixel[0]/255-.25
+ assert abs(x-(.5/math.sqrt(3)*(1-morph)+corner*morph))<.007,(morph,x)
+ samples.append(round(x,3))
+print(json.dumps({'grain_sphere_to_cube':'PASS','corner_x':samples}))
+
+# Project the actual bed mesh and read back the production floor shader.
+# Its station indices, winding and angles come from the same mesh as the game.
+bed_data=subprocess.check_output(['node','-e',
+ 'const a=require(process.argv[1]).geometry().bed;process.stdout.write(Buffer.from(a.buffer,a.byteOffset,a.byteLength))',
+ str(game_path.with_name('mineral-farm.js').resolve())])
+bed_vertex=scene_vertex.rstrip().removesuffix('}')+'gl_Position=vec4(aPosition.xz,0.,1.); }'
+bed=createProgram();attach(bed,compile_stage(0x8B31,bed_vertex,'farmBedFixture'))
+attach(bed,compiled['fragmentSource']);link(bed);getProgram(bed,0x8B82,C.byref(status));assert status.value
+use(bed)
+bed_buffer=C.c_uint();genBuffers(1,C.byref(bed_buffer));bindBuffer(0x8892,bed_buffer)
+bufferData(0x8892,len(bed_data),bed_data,0x88E4)
+for name,offset in ((b'aPosition',0),(b'aPiecePosition',0),(b'aPieceNormal',12)):
+ loc=getAttrib(bed,name);assert loc>=0
+ enableAttrib(loc);vertexAttribPointer(loc,3,0x1406,0,24,C.c_void_p(offset))
+uniform1f(getUniform(bed,b'uKind'),23)
+uniform4f=gl('glUniform4f',None,C.c_int,C.c_float,C.c_float,C.c_float,C.c_float)
+uniform4f(getUniform(bed,b'uTint'),.06,.43,.86,1)
 clear=gl('glClear',None,C.c_uint)
-def trace_alpha(phase):
+def bed_row(perimeter,fill,mask):
  clear(0x4000)
- uniform2f(getUniform(trace,b'uFarmTrace'),.62,phase)
- draw(0x0005,0,4)
+ uniform4f(getUniform(bed,b'uFarmBed'),perimeter,fill,0,mask)
+ draw(0x0004,0,len(bed_data)//24)
  row=(C.c_ubyte*(W*4))();read(0,H//2,W,1,0x1908,0x1401,row);assert error()==0
- return row[3::4]
-early,late=trace_alpha(.23),trace_alpha(.48)
-assert early[6]>late[6]+60 and late[14]>early[14]+60,'highlight must travel forward'
-assert all(row[39]>0 and max(row[40:])==0 for row in (early,late)),'unwritten stroke must stay clear'
-print(json.dumps({'farm_trace':'PASS','tip_pixel':39,'moving_glint_pixels':[6,14]}))
+ return [tuple(row[i:i+4]) for i in range(0,len(row),4)]
+east,west=bed_row(0,0,2),bed_row(0,0,8)
+assert east[63][3]>west[63][3]+65 and west[0][3]>east[0][3]+65,'each worker lights its own quarter'
+drawing=bed_row(.5,0,15)
+assert drawing[63][3]>drawing[0][3]+60 and drawing[32][3]==0,'the activation must run along the rim first'
+first,second,full=(bed_row(1,f,15) for f in (.45,.75,1))
+assert first[58][3]>140 and first[48][3]==0 and first[32][3]==0,'blue must advance from the outside'
+assert second[48][3]>140 and second[32][3]==0,'the centre is the last point to fill'
+assert full[32][3]>140 and full[32][:3]==full[63][:3] and full[32][2]>full[32][0]+150,'the finished bed is uniformly blue'
+print(json.dumps({'farm_quarters_and_inward_fill':'PASS','centre_rgba':full[32]}))
 
 egl('eglMakeCurrent',C.c_uint,C.c_void_p,C.c_void_p,C.c_void_p,C.c_void_p)(d,None,None,None)
 egl('eglDestroyContext',C.c_uint,C.c_void_p,C.c_void_p)(d,ctx)

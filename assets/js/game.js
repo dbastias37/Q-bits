@@ -4,7 +4,7 @@ let missionPending=null,missionRestoring=false,missionInternal=false,missionUiSt
 const minerals=QBitsMineralFarm;
 let mineralFarm=null,farmDraft=false,farmHand=null,farmWork=null,farmMeshes=null;
 let farmFormation=[],farmClock=0,farmHint='',farmHudStamp='';
-let farmRampBody=null,farmCinema=false,farmViewTime=0,farmOutro=0,farmHoldTime=0;
+let farmRampBody=null,farmCinema=false,farmViewTime=0,farmOutro=0;
 const MISSION_STORAGE='qbits.automation.v1';
 const MISSION_A={id:'A',name:'La primera entrega',construction:{cube:208,coupler:72},production:20,room:{width:8,length:8,height:4,partLimit:900,cargoLimit:32},source:[.41,2,.99],hub:{wall:'east',u:0,v:.034,intake:true},recommended:{'conveyor-straight':[.58,0,.99,0],'conveyor-left':[1.21,0,.855,0],'conveyor-right':[1.39,0,.045,Math.PI/2]}};
 const MISSION_C={id:'C',name:'Taller en crecimiento',construction:{cube:376,coupler:124,pyramid:40},production:60,room:{width:8,length:8,height:4,partLimit:900,cargoLimit:32},sources:[[-.97,2,-2.97],[-.97,2,-1.71]],hubs:[{wall:'east',u:-1.35,v:.034,intake:true},{wall:'east',u:1.35,v:.034,intake:true}],recommended:{}};
@@ -177,6 +177,7 @@ const vertexSource = `
   uniform vec3 uCamera;
   uniform vec2 uLook;
   uniform vec2 uTorusPhase;
+  uniform vec2 uFarmCrystal;
   uniform float uAspect;
   uniform float uFocal;
   uniform vec2 uOutlineStroke;
@@ -211,6 +212,10 @@ const vertexSource = `
       float radius = dimensions.x - dimensions.z*c;
       world = center + vec3(radius*radial.x,dimensions.y*s,radius*radial.y);
       surfaceNormal = normalize(vec3(-dimensions.y*c*radial.x,dimensions.z*s,-dimensions.y*c*radial.y));
+    } else if (uKind > 25.5) {
+      vec3 sphere = normalize(aPosition);
+      world = center + rotate(mix(.5*sphere,aPosition,uFarmCrystal.x)*dimensions,rotation);
+      surfaceNormal = mix(sphere,aNormal,uFarmCrystal.x);
     } else if (uKind > 21.5 && uKind < 22.5) {
       // Soft shadow stream: centre XZ + scale, local corner XZ + opacity.
       world = vec3(aPosition.x, .001, aPosition.z) + vec3(aNormal.x, 0., aNormal.z) * aPosition.y;
@@ -266,7 +271,8 @@ const fragmentSource = `
   precision highp float;
   uniform vec3 uCamera;
   uniform float uTime;
-  uniform vec2 uFarmTrace;
+  uniform vec4 uFarmBed;
+  uniform vec2 uFarmCrystal;
   uniform vec3 uLightPos[4];
   uniform vec3 uLightColor[4];
   uniform float uGlow;
@@ -335,36 +341,46 @@ const fragmentSource = `
       gl_FragColor=vec4(color,alpha*uTint.a);
       return;
     }
-    if (uKind > 25.5) {
-      float facing=max(0.,dot(normalize(vNormal),normalize(uCamera-vPosition)));
-      float glint=smoothstep(.78,.98,dot(normalize(vLocalNormal),vec3(.8,.6,0.)));
-      gl_FragColor=vec4(mix(uTint.rgb,vec3(.83,1.,1.),glint),uTint.a*facing*facing*(.40+.60*glint));
-      return;
-    }
     if (uKind > 23.5) {
+      bool growing=uKind>25.5;
+      bool isGlass=growing ? uFarmCrystal.y>.5 : uKind>24.5;
       vec3 n=normalize(vNormal), eye=normalize(uCamera-vPosition), reflected=reflect(-eye,n);
       float rim=pow(1.-abs(dot(n,eye)),2.4);
       float strip=smoothstep(.80,.97,abs(dot(reflected,normalize(vec3(-.4,.8,.4)))));
       vec3 edges=vec3(.5)-abs(vLocal)+abs(vLocalNormal);
       float edge=1.-smoothstep(.008,.045,min(edges.x,min(edges.y,edges.z)));
-      if(uKind>24.5){
+      vec4 material;
+      if(isGlass){
         vec3 glass=mix(uTint.rgb*.65,vec3(.95,1.,1.),min(.96,.50*edge+.32*rim+.46*strip));
-        gl_FragColor=vec4(glass,uTint.a*(.47+.20*rim+.22*edge+.09*strip));
+        material=vec4(glass,uTint.a*(.47+.20*rim+.22*edge+.09*strip));
       }else{
         float light=.43+.37*max(0.,n.y)+.22*max(0.,reflected.y);
-        gl_FragColor=vec4(mix(uTint.rgb*light,vec3(.99,.99,.96),.38*strip+.16*edge),uTint.a);
+        material=vec4(mix(uTint.rgb*light,vec3(.99,.99,.96),.38*strip+.16*edge),uTint.a);
       }
+      if(growing){
+        float glint=smoothstep(.62,.98,dot(normalize(vLocal),vec3(.8,.6,0.)));
+        vec3 seed=mix(vec3(.025,.40,.86),vec3(.82,.96,1.),glint);
+        material=mix(vec4(seed,uTint.a*(.76+.24*glint)),material,uFarmCrystal.x);
+      }
+      gl_FragColor=material;
       return;
     }
     if(uKind>22.5){
-      // Clip at the actual writing tip. Two glints independently follow
-      // the length already inscribed on the floor.
-      float along=vLocalNormal.x;
-      if(along>uFarmTrace.x)discard;
-      float tip=(1.-smoothstep(0.,.035,uFarmTrace.x-along))*(1.-step(1.,uFarmTrace.x));
-      float wake=1.-smoothstep(.025,.25,fract(uFarmTrace.y-along*2.));
-      float light=max(tip,wake);
-      gl_FragColor=vec4(mix(uTint.rgb,vec3(.015,.73,.81),light),uTint.a*(.50+.50*light));return;
+      float r=length(vLocal.xz);
+      if(uFarmBed.y<=0. && r<.945)discard;
+      float along=vLocalNormal.x, station=floor(vLocalNormal.y+.5);
+      float ready=mod(floor(uFarmBed.w/exp2(station)),2.);
+      float traced=uFarmBed.x>=1. ? 1. : 1.-smoothstep(uFarmBed.x-.012,uFarmBed.x,along);
+      float joints=smoothstep(.004,.025,abs(fract(along*4.+.5)-.5));
+      float wake=1.-smoothstep(.025,.22,fract(uFarmBed.z-2.*along));
+      float rim=smoothstep(.945,.972,r)*mix(joints,1.,traced)*(.18+.36*ready+.35*traced+.11*wake*traced);
+      // A pale leading edge settles to the same blue as the perimeter.
+      float front=mix(1.035,-.035,uFarmBed.y);
+      float covered=smoothstep(front-.025,front+.025,r);
+      float lip=covered*(1.-smoothstep(front+.025,front+.09,r))*(1.-smoothstep(.94,1.,uFarmBed.y));
+      vec3 color=mix(uTint.rgb,vec3(.34,.82,.97),lip*.82);
+      float opacity=(1.-smoothstep(.988,1.,r))*max(.64*covered,rim);
+      gl_FragColor=vec4(color,opacity*uTint.a);return;
     }
     if (uKind > 21.5) {
       vec2 uv = (vPosition.xz - vLocal.xz) / vLocal.y;
@@ -571,7 +587,7 @@ for (const [name, offset] of [['aPosition', 0], ['aNormal', 12], ['aPiecePositio
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 24, offset);
 }
-const uniforms = Object.fromEntries(['uUseInstances','uTorusPhase','uFarmTrace','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
+const uniforms = Object.fromEntries(['uUseInstances','uTorusPhase','uFarmBed','uFarmCrystal','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
 // The postprocessing framebuffer uses texture unit 0. Keep the route sampler
 // on its own unit even before the first marker allocates the glyph atlas.
 gl.uniform1i(uniforms.uTrajectoryAtlas,3);
@@ -10600,7 +10616,7 @@ function completePendingPickup(){
 }
 function openFloorOrders(point){
  const team=[...selectedTeam()],count=team.reduce((n,g)=>n+g.parts.length,0),items=[];
- if(farmAvailable()&&!mineralFarm&&team.filter(farmWorker).length>=4)items.push({label:'Designar granja aquí',run:()=>{farmDesignate(point);captureMouse();}});
+ if(farmAvailable()&&!mineralFarm&&team.filter(farmWorker).length>=4)items.push({label:'Condensar minerales aquí',run:()=>{farmDesignate(point);captureMouse();}});
  if(pendingCargo){const order=pendingCargo;
   items.push({label:'Llevar carga a este punto',run:()=>{pendingCargo=null;beginHaul(order.cargo,order.team,point);captureMouse();}});
   items.push({label:'Cancelar destino de la carga',run:()=>{pendingCargo=null;captureMouse();}});
@@ -18017,8 +18033,8 @@ function farmClear(){
  if(farmRampBody){world.removeBody(farmRampBody);farmRampBody=null;}
  farmReleaseTask();for(const slot of farmFormation){cancelNavigation(slot);if(groups.includes(slot.g))farmBody(slot.g.body,false);}
  if(farmHand)farmBody(farmHand.body,false);
- farmCinema=false;farmViewTime=0;farmOutro=0;farmHoldTime=0;farmFormation=[];farmHand=null;mineralFarm=null;farmDraft=false;farmClock=0;farmHint='';farmHudStamp='';
- const hud=document.getElementById('farm-hud');if(hud)hud.hidden=true;
+ farmCinema=false;farmViewTime=0;farmOutro=0;farmFormation=[];farmHand=null;mineralFarm=null;farmDraft=false;farmClock=0;farmHint='';farmHudStamp='';
+ farmUpdateHud();
 }
 function farmWorkers(p){
  const preferred=selectedTeam().filter(farmWorker),team=groups.filter(farmWorker);
@@ -18026,7 +18042,7 @@ function farmWorkers(p){
  return [...new Set([...preferred,...team])];
 }
 function farmPlacementIssue(p){
- if(!p||!inRoomXZ(p.x,p.z,0)||Math.abs(p.x)>room.width/2-1.38||Math.abs(p.z)>room.length/2-1.05)return 'Deja espacio alrededor del círculo y a su derecha para la bandeja.';
+ if(!p||!inRoomXZ(p.x,p.z,0)||Math.abs(p.x)>room.width/2-1.38||Math.abs(p.z)>room.length/2-1.05)return 'Deja espacio alrededor de la granja y a su derecha para la bandeja.';
  const area=new CANNON.AABB({lowerBound:V(p.x-.83,.002,p.z-.85),upperBound:V(p.x+1.31,.64,p.z+.85)}),near=[];
  world.broadphase.aabbQuery(world,area,near);
  if(near.some(body=>body!==floor&&!roomWalls.has(body)&&body.collisionResponse&&body.collisionFilterMask&&!farmWorker(body.qubitGroup)))return 'Ese suelo está ocupado. Busca una zona despejada.';
@@ -18036,7 +18052,7 @@ function farmBegin(){
  if(!farmAvailable()){announce('La granja se designa en el banco o mientras preparas una misión.');return false;}
  if(automationMission?.id==='A'&&!workshopBench){missionMessage('Coloca primero la mesa de trabajo.');return false;}
  if(mineralFarm){farmMenu();return true;}
- if(farmWorkers(V(...position)).length<4){announce('Reúne cuatro Q-bits individuales para formar la cruz.');return false;}
+ if(farmWorkers(V(...position)).length<4){announce('Reúne cuatro Q-bits individuales para ocupar los cuatro puestos.');return false;}
  if(held)return false;
  cancelUnitCreation();cancelShelfPlacement();farmDraft=true;stowTablet();captureMouse();
  farmInform('Apunta a un suelo despejado. Clic para designar la granja y reunir a cuatro Q-bits.');return true;
@@ -18045,7 +18061,7 @@ function farmDesignate(p){
  if(!farmAvailable()||mineralFarm||automationMission?.id==='A'&&!workshopBench)return false;
  const issue=farmPlacementIssue(p);if(issue){farmInform(issue);return false;}
  const workers=farmWorkers(p);if(workers.length<4){farmInform('Faltan Q-bits libres para ocupar los cuatro puntos.');return false;}
- // Match the closest free worker to each successive arm of the cross.
+ // Match the closest free worker to each successive station.
  const chosen=[],preferred=new Set(selectedTeam().filter(farmWorker));
  for(const [x,z]of minerals.directions.slice(0,4)){
   const target=add(p,V(x*minerals.radius,0,z*minerals.radius));
@@ -18076,7 +18092,7 @@ function farmForm(){
   let g=rotorPart(f.crew[i])?.g;
   if(!farmWorker(g)){g=farmWorkers(goal).find(w=>!f.crew.includes(w.parts[0].id));if(!g)continue;f.crew[i]=g.parts[0].id;}
   stopRoute(g);farmBody(g.body,true);
-  farmFormation.push({g,goal,yaw:Math.atan2(-dx,-dz),ready:false});
+  farmFormation.push({g,goal,station:i,yaw:Math.atan2(-dx,-dz),ready:false});
  }
  const team=farmFormation.map(s=>s.g);
  for(const s of farmFormation){
@@ -18105,7 +18121,7 @@ function farmWalk(task,body,dt,floorHeight=()=>0,pushing=null){
 }
 function farmStartCycle(){
  const f=mineralFarm;if(!f||!farmAvailable()||farmWork||f.phase!=='harvest'||farmHand)return false;
- if(cargos.some(c=>c.mineral&&farmInside(c.body.position))){farmInform('Ordena llevar los minerales al borde o a la rampa antes de otra invocación.');return false;}
+ if(cargos.some(c=>c.mineral&&farmInside(c.body.position))){farmInform('Ordena llevar los minerales al borde o a la rampa antes de la próxima condensación.');return false;}
  if(cargos.length+5>room.cargoLimit){farmInform('La sala necesita cinco espacios para la próxima cosecha. Entrega minerales.');return false;}
  f.phase='forming';f.time=0;f.rolls=minerals.harvest(false);farmCinema=false;farmOutro=0;farmForm();farmHint='';noteSaveActivity();return true;
 }
@@ -18122,7 +18138,7 @@ function farmEject(){
  }catch{for(const c of out)deleteCargo(c,true);f.phase='waiting';return false;}
  farmOutro=farmCinema?2.4:0;f.round++;f.phase='harvest';farmHint='';for(const slot of farmFormation)farmBody(slot.g.body,false);farmFormation=[];
  const deliveryHint=f.order==='ramp'?'El transportista sigue su ruta a la rampa.':
-  f.order==='edge'?'El transportista ya lleva los minerales al borde.':'Ordena «Llevar al borde» y recoge los minerales fuera del círculo.';
+  f.order==='edge'?'El transportista ya lleva los minerales al borde.':'Ordena «Llevar al borde» y recoge los minerales fuera de la zona azul.';
  farmInform('Cosecha lista. '+deliveryHint);
  noteSaveActivity();return true;
 }
@@ -18191,14 +18207,14 @@ function farmWithdraw(){
 }
 function farmPick(c){
  if(!farmAvailable()||!c?.mineral||held||farmHand||c.robotHeld||!cargos.includes(c))return false;
- if(farmInside(c.body.position)){farmInform('Dentro del círculo sólo el equipo mueve la materia. Ordena «Llevar al borde».');return false;}
+ if(farmInside(c.body.position)){farmInform('Dentro de la granja, sólo el equipo mueve la materia. Ordena «Llevar al borde».');return false;}
  if(farmWork?.cargo===c){farmInform('El compañero está empujando. Recógelo cuando lo deje en el borde.');return false;}
  stopHaul(c);farmHand=c;farmBody(c.body,true);return true;
 }
 function farmDrop(){
  if(!farmHand)return false;
  const c=farmHand,p=c.body.position;
- if(mineralFarm&&farmInside(p)){farmInform('Elige un punto fuera del círculo.');return false;}
+ if(mineralFarm&&farmInside(p)){farmInform('Elige un punto fuera de la zona azul.');return false;}
  farmHand=null;farmBody(c.body,false);noteSaveActivity();return true;
 }
 function farmHeldPose(){
@@ -18226,9 +18242,8 @@ function farmTick(dt,extraSeconds=0){
   if(!farmFormation.length){f.phase='forming';farmForm();return;}
   if(farmFormation.some(s=>!groups.includes(s.g))){f.phase='forming';farmForm();return;}
   f.time+=dt+extraSeconds;
-  if(minerals.duration-f.time<=1e-8){f.time=minerals.duration;farmHoldTime=0;farmEject();}
+  if(minerals.duration-f.time<=1e-8){f.time=minerals.duration;farmEject();}
  }else if(f.phase==='waiting'){
-  farmHoldTime+=dt+extraSeconds;
   if(inspect&&cargos.length+5<=room.cargoLimit)farmEject();
  }else if(f.phase==='harvest'){
   if(farmWork){
@@ -18238,7 +18253,7 @@ function farmTick(dt,extraSeconds=0){
    }else if(t.stage==='approach'&&farmWalk(t,t.worker.body,dt,farmRampHeight)){
     t.stage='push';farmBody(c.body,true);farmPlan(t,c.body.position,t.goal,[t.worker],c);
    }else if(t.stage==='push'&&farmWalk(t,c.body,dt,farmRampHeight,{worker:t.worker,speed:.68})){
-    farmReleaseTask();if(f.order==='ramp')farmDeposit(c);else{c.body.velocity.setZero();farmHint='Mineral fuera del círculo. Tómalo y déjalo en la bandeja.';}
+    farmReleaseTask();if(f.order==='ramp')farmDeposit(c);else{c.body.velocity.setZero();farmHint='Mineral fuera de la zona azul. Tómalo y déjalo en la bandeja.';}
    }
   }else if(inspect)farmDispatch();
  }
@@ -18268,18 +18283,18 @@ function farmRestore(s){
 }
 function farmStatus(){
  const f=mineralFarm;
- if(farmDraft)return 'Elige un suelo libre. Clic para confirmar la cruz y la bandeja.';
- if(!f)return 'Cuatro Q-bits invocan minerales. El quinto los transporta.';
- if(f.phase==='forming')return farmFormation.some(s=>s.blocked)||farmFormation.length<4?'Hace falta un camino libre y cuatro Q-bits. Despeja el paso y elige Reunir equipo.':'Reuniendo la cruz · '+farmFormation.filter(s=>s.ready).length+' de 4 en posición';
+ if(farmDraft)return 'Elige un suelo libre. Clic para colocar la granja y su bandeja.';
+ if(!f)return 'Cuatro Q-bits condensan minerales. El quinto los transporta.';
+ if(f.phase==='forming')return farmFormation.some(s=>s.blocked)||farmFormation.length<4?'Hace falta un camino libre y cuatro Q-bits. Despeja el paso y elige Reunir equipo.':'Reuniendo al equipo · '+farmFormation.filter(s=>s.ready).length+' de 4 en posición';
  if(f.phase==='charging'){
   const t=minerals.phases(f.time);
-  const label=t.circle<1?'Cerrando el círculo':t.pentagon<1?'Trazando el pentágono':
-   t.star<1?'Dibujando la estrella':t.inner<1?'Encendiendo la estrella interior':
-   t.field===0?'Elevando la chispa':t.flash===0?'Condensando el toroide':'Cristalizando el mineral';
+  const label=t.perimeter<1?'Encendiendo el borde':t.fill<1?'El azul avanza hacia el centro':
+   t.spark===0?'Formando el toroide':t.facets===0?'Crece la partícula':
+   t.collapse===0?'El mineral toma forma':'El toroide se recoge hacia el cristal';
   return label+' · '+Math.ceil(minerals.duration-f.time-1e-8)+' s para la cosecha';
  }
  if(f.phase==='waiting')return 'Cosecha lista · libera cinco espacios para los minerales.';
- return farmHint||(f.order==='ramp'?'Ruta directa a la rampa activa.':farmSaleCount()?'Puedes repetir la invocación o activar la ruta directa.':'Lleva los minerales al borde, toma uno y haz clic en la bandeja. Reúne cuatro iguales.');
+ return farmHint||(f.order==='ramp'?'Ruta directa a la rampa activa.':farmSaleCount()?'Puedes condensar más minerales o activar la ruta directa.':'Lleva los minerales al borde, toma uno y haz clic en la bandeja. Reúne cuatro iguales.');
 }
 function farmUpdateHud(){
  const hud=document.getElementById('farm-hud');if(!hud)return;
@@ -18289,15 +18304,16 @@ function farmUpdateHud(){
  const stamp=[visible,status,counts,f?.available,f?.order].join('|');if(stamp===farmHudStamp)return;farmHudStamp=stamp;
  document.getElementById('farm-status').textContent=status;
  document.getElementById('farm-counts').textContent=[counts,f?.available?f.available+' Q-bits disponibles':''].filter(Boolean).join(' · ');
+ document.getElementById('farm-tablet').textContent=f?'Órdenes de la granja':'Condensar minerales';
  document.getElementById('farm-tablet-status').textContent=[status,counts].filter(Boolean).join(' · ');
 }
 function farmMenu(){
  if(!mineralFarm||!farmAvailable())return false;
  if(!panel.hidden)stowTablet();
  const f=mineralFarm,items=[],action=(label,run,disabled=false)=>items.push({label,disabled,run:()=>{run();captureMouse();farmUpdateHud();}});
- if(f.phase==='charging'||f.phase==='waiting')action(farmCinema?'Volver a mi vista':'Ver invocación de cerca',()=>{farmCinema=!farmCinema;farmViewTime=0;});
+ if(f.phase==='charging'||f.phase==='waiting')action(farmCinema?'Volver a mi vista':'Ver condensación de cerca',()=>{farmCinema=!farmCinema;farmViewTime=0;});
  if(f.phase==='forming')action('Reunir equipo · reintentar recorrido',()=>farmForm());
- if(f.phase==='harvest')action('Invocar cinco minerales',farmStartCycle);
+ if(f.phase==='harvest')action('Condensar minerales',farmStartCycle);
  action('Llevar al borde · recogida manual',()=>farmChooseOrder('edge'));
  action('Ruta directa a la rampa · envío automático',()=>farmChooseOrder('ramp'),automationMission?.id==='A'&&!farmSaleCount());
  if(f.order!=='manual')action('Detener transporte',()=>farmChooseOrder('manual'));
@@ -18346,9 +18362,9 @@ function farmDraw(){
   farmMeshes={};for(const [id,data]of Object.entries(minerals.geometry()))farmMeshes[id]={buffer:buffer(data),count:data.length/6};
   boundGeometry=null;
  }
- const q=Q(),one=V(1,1,1);
- const draw=(name,p,color,scale=one,kind=3,rotation=q,count=farmMeshes[name].count)=>{
-  bindGeometry(farmMeshes[name].buffer);setPose(p,rotation,scale);gl.uniform1f(uniforms.uKind,kind);tint(...color);submitDraw(gl.TRIANGLES,0,count);
+ const q=Q();
+ const draw=(name,p,color,scale,kind,rotation=q)=>{
+  bindGeometry(farmMeshes[name].buffer);setPose(p,rotation,scale);gl.uniform1f(uniforms.uKind,kind);tint(...color);submitDraw(gl.TRIANGLES,0,farmMeshes[name].count);
  };
  const ramp=(x,y,z)=>V(center.x+x,y,center.z+z),tilt=Q();tilt.setFromAxisAngle(V(0,0,1),Math.atan2(.06,.23));
  const base=f?[.12,.2,.23,1]:[.29,.64,.70,.55],inlay=[.16,.85,.86,1];
@@ -18362,39 +18378,30 @@ function farmDraw(){
  }
  gl.depthMask(false);
  const charging=f?.phase==='charging'||f?.phase==='waiting';
- const accent=farmDraft&&farmPlacementIssue(center)?[.86,.21,.18,.8]:[.06,.5,.60,charging ? .17 : .64];
- draw('circle',center,accent);
- for(const [dx,dz]of minerals.directions.slice(0,4))drawRing(ramp(dx*minerals.radius,.012,dz*minerals.radius),.072,charging ? .22 : .7,[.1,.72,.74]);
- if(charging){
-  const t=minerals.phases(f.time+(f.phase==='waiting'?farmHoldTime:0),tabletReducedMotion.matches);
-  const blue=[.04,.44,.58,.60+.20*t.intensity],mint=[.06,.57,.52,.60+.20*t.intensity];
-  const stroke=(name,color,offset)=>{
-   const end=t[name];if(end<=0)return;
-   // Each triangular ribbon segment has 18 vertices. Draw through the
-   // current segment and let the shader end the line between its vertices.
-   const count=Math.ceil(farmMeshes[name].count/18*end)*18;
-   gl.uniform2f(uniforms.uFarmTrace,end,(t.flow+offset)%1);
-   draw(name,center,color,one,23,q,count);
-  };
-  stroke('circle',blue,0);stroke('pentagon',blue,.25);
-  stroke('star',mint,.50);stroke('inner',mint,.75);
-  const height=.035+.095*t.spark+.24*t.field;
-  if(t.field>0){
-   const size=.06+.94*t.field,profile=minerals.torus,phase=2*Math.PI*t.turns;
-   const dimensions=V(profile.majorRadius*size,profile.halfHeight*size,profile.tubeRadius*size);
-   gl.uniform2f(uniforms.uTorusPhase,Math.cos(phase),Math.sin(phase));
-   draw('torus',ramp(0,height,0),[.035,.65,.75,.42+.35*t.field],dimensions,27);
-  }
-  if(t.spark>0){
-   const angle=2*Math.PI*t.orbitTurns,orbit=.075*t.spark*(1-t.flash);
-   const p=ramp(Math.cos(angle)*orbit,height+.012*t.spark*Math.sin(angle),Math.sin(angle)*orbit);
-   const spin=Q();spin.setFromAxisAngle(farmSpinAxis,2*Math.PI*t.spinTurns);
-   const color=farmOreColor(f.rolls[0]),mix=t.flash;
-   const c=[.12+(color[0]-.12)*mix,.77+(color[1]-.77)*mix,.96+(color[2]-.96)*mix,t.spark*(.72+.28*mix)];
-   const side=.023*t.spark+.074*t.field,halo=side*1.12;
-   draw('orb',p,[c[0],c[1],c[2],.32],V(halo,halo,halo),26,spin);
-   drawBox(p,spin,V(side,side,side),c,minerals.ores[f.rolls[0]].glass?25:24);
-  }
+ const t=charging?minerals.phases(f.time,tabletReducedMotion.matches):null;
+ let readyMask=15;
+ if(f?.phase==='forming'){
+  readyMask=0;
+  for(const slot of farmFormation)if(slot.ready&&groups.includes(slot.g))readyMask|=1<<slot.station;
+ }
+ const bedColor=farmDraft&&farmPlacementIssue(center)?[.86,.21,.18,.85]:[.06,.43,.86,1];
+ gl.uniform4f(uniforms.uFarmBed,t?.perimeter||0,t?.fill||0,(t?.flow||0)%1,readyMask);
+ draw('bed',ramp(0,.008,0),bedColor,V(minerals.radius,1,minerals.radius),23);
+ if(t?.field>0){
+  const profile=minerals.torus,phase=2*Math.PI*t.turns;
+  const dimensions=V(profile.majorRadius*t.field,profile.halfHeight*t.field,profile.tubeRadius*t.field);
+  gl.uniform2f(uniforms.uTorusPhase,Math.cos(phase),Math.sin(phase));
+  draw('torus',ramp(0,t.height,0),[.035,.65,.75,.27+.47*t.field],dimensions,27);
+ }
+ if(t?.spark>0){
+  const angle=2*Math.PI*t.orbitTurns;
+  const p=ramp(Math.cos(angle)*t.orbitRadius,t.height+Math.sin(angle)*t.orbitRadius/6,Math.sin(angle)*t.orbitRadius);
+  const spin=Q();spin.setFromAxisAngle(farmSpinAxis,2*Math.PI*t.spinTurns);
+  const centralOre=f.rolls[4],color=farmOreColor(centralOre),mix=t.oreColor;
+  const tint=[.025+(color[0]-.025)*mix,.40+(color[1]-.40)*mix,.86+(color[2]-.86)*mix,t.spark];
+  const side=CUBE_SIZE*t.diameter;
+  gl.uniform2f(uniforms.uFarmCrystal,t.facets,minerals.ores[centralOre].glass?1:0);
+  draw('grain',p,tint,V(side,side,side),26,spin);
  }
  gl.depthMask(true);gl.disable(gl.BLEND);
 }
@@ -19107,7 +19114,10 @@ function missionRender(force=false){
  set('mission-help-text',v.dialogue?.text||v.objective+' Puedes pedirme una pista en cualquier momento.');
  set('mission-target-note',v.stepId==='place_table'?'Mesa: deja libre el recorrido y coloca el taller a un costado.':v.stepId==='receive_material'?farmStatus():v.stepId==='first_conveyor'?'La marca sobre el piso indica la recta bajo la toma. Las curvas completan el recorrido hacia la bandeja.':'Selecciona toda la línea para ver sus flechas. El HUB verifica producto, cantidad y autonomía.');
  document.getElementById('mission-talk').disabled=!v.canContinue;document.getElementById('mission-demo').hidden=!['bad_demo','good_demo','autonomy_demo'].includes(v.stepId);document.getElementById('mission-repeat-solo').hidden=!v.canSolo||m.seenSolo;
- document.getElementById('mission-test').disabled=!m.seenSolo||ledger.phase!=='building';document.getElementById('mission-stop').disabled=m.phase!=='running'&&!m.demo;document.getElementById('mission-material').disabled=m.supplyRequested||!workshopBench;document.getElementById('mission-material').textContent=m.shopStock&&m.id==='A'&&!m.seenSolo?'Designar granja mineral':'Retirar dotación de la tienda';
+ document.getElementById('mission-test').disabled=!m.seenSolo||ledger.phase!=='building';document.getElementById('mission-stop').disabled=m.phase!=='running'&&!m.demo;
+ const materialButton=document.getElementById('mission-material');
+ materialButton.disabled=m.supplyRequested||!workshopBench;
+ materialButton.textContent=m.supplyRequested?'Dotación en la tienda':m.shopStock&&m.id==='A'&&!m.seenSolo?(mineralFarm?'Órdenes de la granja':'Condensar minerales'):'Retirar dotación de la tienda';
  document.getElementById('mission-challenges').hidden=!m.completed;
  document.getElementById('mission-next-contract').hidden=ledger.phase!=='contract_complete';document.getElementById('mission-leave-challenge').hidden=ledger.mode!=='challenge';
  document.getElementById('mission-store-plan').disabled=m.phase==='running'||m.demo;document.getElementById('mission-cable').disabled=m.phase==='running'||m.demo;
