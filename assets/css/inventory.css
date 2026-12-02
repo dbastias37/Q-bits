@@ -99,6 +99,7 @@ body[data-transitioning="true"] :is(#farm-pocket,#pocket-hand) { display: none !
 @media (max-height: 520px) and (min-width: 621px) {
   #pocket-dock { --cell: 38px; bottom: 6px }
   #pocket-hand { right: 25%; bottom: 26%; --hand-size: 44px }
+  body:has(#farm-hud:not([hidden])) #pocket-hand { right: max(25%,min(calc(44vw + 26px),324px)) }
 }
 @media (prefers-reduced-motion: reduce) {
   .pocket-solid, #pocket-hand .pocket-model { animation: none }
