@@ -178,7 +178,7 @@ test('opening and cancelling the detach list preserves a routed assembly and its
 test('Escape closes an operational menu first, and the next Escape still pauses actual physics', () => {
   const game = lab(), {t, doc} = game;
   const g = t.addQubit([0,1.5,0]);
-  secondary(game, g.parts[0].id);
+  secondary(game, g.parts[0].id,{shiftKey:true});
   const escape = () => doc.dispatchEvent({type:'keydown', code:'Escape', repeat:false});
   escape();
   assert.equal(game.el('command-menu').hidden, true);

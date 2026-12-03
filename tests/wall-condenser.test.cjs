@@ -421,18 +421,65 @@ test('number keys, wheel, reserve stacks, swapping and tablet controls share one
   press(game,'KeyI');assert.equal(doc.getElementById('page-inventory').hidden,false);
   assert.equal(doc.getElementById('pocket-hand').hidden,true);
   const stacks=doc.getElementById('pocket-stacks').children,slots=doc.getElementById('pocket-bindings').children;
-  assert.equal(stacks.filter(b=>!b.hidden).length,7);
-  stacks[rules.pocketKinds.indexOf('diamond')].click();slots[3].click();
+  assert.equal(stacks.length,rules.reserveSize);
+  assert.equal([...stacks,...slots].filter(b=>b.dataset.filled==='true').length,7);
+  stacks[pocket.reserve.indexOf('diamond')].click();slots[3].click();
   assert.equal(pocket.selected,'diamond');assert.equal(pocket.slots.includes('ruby'),false);
-  stacks[rules.pocketKinds.indexOf('emerald')].click();slots[0].click();
+  assert.ok(pocket.reserve.includes('ruby'));
+  slots[pocket.slots.indexOf('emerald')].click();slots[0].click();
   assert.deepEqual(plain(pocket.slots),['emerald','qbit','silver','diamond','copper']);
   wheel(t,100);press(game,'Digit3');assert.equal(pocket.selected,'emerald','tablet actions own the input');
   press(game,'KeyI');assert.equal(doc.getElementById('panel').hidden,true);
   const [loaded]=reloadBank(t);
   assert.deepEqual(plain(loaded.pocket.slots),plain(pocket.slots));
+  assert.deepEqual(plain(loaded.pocket.reserve),plain(pocket.reserve));
   assert.equal(loaded.pocket.selected,'emerald');assert.deepEqual(ids(loaded.pocket.ores),identities);
   const invalid=plain(t.saveLab());invalid.mineralFarm.pocket.slots.fill('ruby');
   assert.equal(rules.valid(invalid.mineralFarm,invalid),false);
+});
+
+test('secondary stows the original Q-bit and each primary press places just one equipped unit',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document;
+  const first=t.addQubit([1,.4,2.4]).parts[0],second=t.addQubit([2,.4,2.4]).parts[0];
+  first.mood.name='Nube';first.mood.energy=.42;
+  const live=t.world.bodies.length;
+  function click(button){
+    t.canvas.dispatchEvent({type:'mousedown',button});doc.dispatchEvent({type:'mouseup',button});
+  }
+  for(const x of [1,2]){t.setLook({camera:[x,.4,3],yaw:0,pitch:0});click(2);}
+  const snapshot=()=>plain(t.saveLab().playerPocket||rules.newPocket());
+  assert.deepEqual(ids(snapshot().qbits),[first.id,second.id]);assert.equal(snapshot().selected,null);
+  press(game,'Digit1');click(2);
+  assert.equal(snapshot().selected,null);assert.equal(t.world.bodies.length,live-2);
+  press(game,'Digit1');t.setLook({camera:[1,1,2],yaw:0,pitch:.6});click(0);
+  assert.deepEqual(ids(snapshot().qbits),[first.id,second.id],'invalid surface retains both units');
+  t.setLook({camera:[1,1,2],yaw:0,pitch:-Math.PI/4});click(0);
+  assert.deepEqual(ids(snapshot().qbits),[second.id]);assert.equal(snapshot().selected,'qbit');
+  assert.equal(t.rotorPart(first.id).part.mood.name,'Nube');assert.equal(t.rotorPart(first.id).part.mood.energy,.42);
+  t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});click(0);
+  assert.ok(t.rotorPart(second.id));assert.equal(t.world.bodies.length,live);assert.equal(snapshot().selected,null);
+});
+
+test('drag swaps stacks, can clear a hotbar slot, and a cancelled drop preserves both layout and units',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document,bed=install(t,north(t,0));
+  workers(t,bed);bed.rolls=['gold','silver','ruby','gold','silver'];tick(t,61.4);collect(t,bed,true);
+  press(game,'KeyI');
+  const bag=doc.getElementById('pocket-stacks').children,bar=doc.getElementById('pocket-bindings').children;
+  const pocket=bed.pocket,original=ids(pocket.ores),a=pocket.slots[0],b=pocket.slots[1];
+  function drag(from,to,cancel=false){
+    doc.elementFromPoint=()=>({closest:()=>to});
+    from.dispatchEvent({type:'pointerdown',button:0,pointerId:4,clientX:2,clientY:4});
+    from.dispatchEvent({type:'pointermove',pointerId:4,clientX:20,clientY:14});
+    from.dispatchEvent({type:cancel?'pointercancel':'pointerup',pointerId:4,clientX:20,clientY:14});
+  }
+  drag(bar[0],bag[8],true);assert.equal(pocket.slots[0],a);assert.equal(pocket.reserve[8],null);
+  drag(bar[0],bag[8]);assert.equal(pocket.selected,null);assert.equal(pocket.slots[0],null);
+  assert.equal(pocket.reserve[8],a);assert.equal(rules.validPocket(pocket),true);
+  drag(bag[8],bar[1]);assert.equal(pocket.reserve[8],b);assert.equal(pocket.slots[1],a);
+  drag(bag[8],bag[3]);assert.equal(pocket.reserve[8],null);assert.equal(pocket.reserve[3],b);
+  drag(bar[1],null);assert.equal(pocket.slots[1],a);assert.deepEqual(ids(pocket.ores),original);
+  press(game,'KeyI');const [loaded]=reloadBank(t);
+  assert.deepEqual(plain(loaded.pocket),plain(pocket));
 });
 
 test('legacy pockets retain the equipped stack when the first five types would omit it',()=>{
@@ -442,6 +489,7 @@ test('legacy pockets retain the equipped stack when the first five types would o
   const loaded=rules.restorePocket(legacy);
   assert.equal(loaded.selected,'diamond');assert.ok(loaded.slots.includes('diamond'));
   assert.equal(loaded.slots.length,5);assert.deepEqual(loaded.ores,before);
+  assert.deepEqual(loaded.reserve.filter(Boolean),rules.pocketKinds.filter(k=>k!=='qbit'&&!loaded.slots.includes(k)));
   assert.ok(rules.validPocket(loaded));
 });
 

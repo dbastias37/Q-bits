@@ -67,7 +67,9 @@ window.QBitsTabletView = (() => {
       scale*sy, -scale*sx*cy, cx*cy, -cx*cy/distance, 0,0,0,1];
     const margin = Math.min(20, viewWidth*.025, viewHeight*.025);
     const portrait = inventory && viewWidth <= 600 && viewHeight > viewWidth;
-    const baseWidth = portrait ? 390 : 760, baseHeight = portrait ? 640 : 460;
+    const landscape = inventory && viewHeight <= 520 && viewWidth > viewHeight;
+    const baseWidth = portrait ? 390 : landscape ? 900 : 760;
+    const baseHeight = portrait ? 640 : landscape ? 385 : 460;
     const fit = Math.min(1, (viewWidth-2*margin)/(baseWidth*scale*1.10), (viewHeight-2*margin)/(baseHeight*scale*1.15));
     const width = baseWidth*fit, height = baseHeight*fit;
     const depth = width;
