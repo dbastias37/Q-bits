@@ -2,7 +2,7 @@
 (function(){'use strict';
  function context(canvas,transparent=false){
   const options={alpha:false,antialias:true,depth:true,powerPreference:'high-performance'};
-  if(transparent){options.alpha=true;options.premultipliedAlpha=false;}
+  if(transparent){options.alpha=true;options.premultipliedAlpha=true;}
   // The existing GLSL ES 1.00 shaders are also accepted by WebGL 2. Keep the
   // WebGL 1 path for older devices; no simulation or save data lives here.
   for(const [type,version]of [['webgl2',2],['webgl',1]]){

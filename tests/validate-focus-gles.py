@@ -338,7 +338,22 @@ for kind in (24,25):
  whole=ore_pixels(0,kind);matched=ore_pixels(.5,kind);rejected=ore_pixels(-.5,kind);gone=ore_pixels(1,kind)
  kept=sum(bool(p[3]) for p in matched)
  if kind==24:assert all(p[3]==255 for p in whole),'copper, silver and gold are opaque'
- if kind==25:assert all(0<p[3]<255 for p in whole),'the three gemstones transmit light'
+ if kind==25:
+  assert all(0<p[3]<255 for p in whole),'the three gemstones transmit light'
+  centre=(H//2)*W+W//2
+  # Both diagonals of the same planar face must interpolate to the same RGBA.
+  alternate=(C.c_float*8)(1,-1,1,1,-1,-1,-1,1)
+  bufferData(0x8892,C.sizeof(alternate),alternate,0x88E4)
+  alternate_pixels=ore_pixels(0,kind)
+  bufferData(0x8892,C.sizeof(quad),quad,0x88E4)
+  assert max(abs(a-b) for p,q in zip(whole,alternate_pixels) for a,b in zip(p,q))<=1,'triangle seam'
+  # Reverse the winding to measure the rear surface at identical local coordinates.
+  front_face=gl('glFrontFace',None,C.c_uint)
+  front_face(0x0900)
+  rear=ore_pixels(0,kind)
+  front_face(0x0901)
+  assert 0<rear[centre][3]<whole[centre][3]/3,'the far face must transmit more than its front'
+  assert rear[W//2][3]>rear[centre][3]+35,'the rear edge must remain visible through the body'
  assert all(p[3] for p in whole) and .25*W*H<kept<.75*W*H and not any(p[3] for p in gone)
  assert [bool(p[3]) for p in matched]==[bool(p[3]) for p in rejected]
  assert sum(m[1]>r[1]+45 and r[0]>m[0]+45 for m,r in zip(matched,rejected))>45,'cyan and amber edges must be distinguishable'
