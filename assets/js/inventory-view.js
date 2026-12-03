@@ -1,110 +1,211 @@
-// The quick bar, tablet and held preview share the same lightweight model.
-// Its six faces are presentation only. Equipping never enters the physics world.
+// The pocket owns each unit. Cells move references to whole stacks.
 (function(root){
   'use strict';
   function create(doc,rules,actions){
     const byId=id=>doc.getElementById(id);
-    const element=(tag,cls)=>{const el=doc.createElement(tag);el.className=cls;return el;};
+    function element(tag,cls){
+      const el=doc.createElement(tag);el.className=cls;return el;
+    }
     const name=kind=>kind==='qbit'?'Q-bit':rules.ores[kind].name;
     const bar=byId('farm-pocket'),hand=byId('pocket-hand'),caption=byId('pocket-equipped-name');
     const place=byId('farm-pocket-place'),stow=byId('pocket-stow'),open=byId('pocket-open');
     const hint=byId('pocket-assign-hint'),empty=byId('pocket-empty'),free=byId('pocket-unequip');
-    let layout=[],counts={},equipped=null,chosen=null,placing=false,labels={};
+    const detail=byId('pocket-inspect-model'),detailName=byId('pocket-inspect-name');
     const reducedMotion=root.matchMedia('(prefers-reduced-motion: reduce)');
-    function model(){
-      const view=element('span','pocket-model'),solid=element('span','pocket-solid');
-      view.setAttribute('aria-hidden','true');view.append(solid);
-      for(let i=0;i<6;i++)solid.append(element('i','pocket-face'));
-      return view;
+    let pocket=rules.newPocket(),counts={},equipped=null,chosen=null,inspected=null,placing=false,panelOpen=false,labels={};
+    let drag=null,suppressClick=null;
+    const cells=new Map(),pictures=new Map();
+    const live=element('canvas','pocket-live-model');
+    live.width=live.height=192;live.setAttribute('aria-hidden','true');
+    let renderer,appearance,lastKind=null,lastTime=-Infinity;
+    function render(kind,angle){
+      if(renderer===undefined)renderer=actions.createRenderer(live);
+      if(!renderer)return false;
+      renderer(kind,angle);return true;
+    }
+    // Each material is rendered once for all its cells. Only the hand or the
+    // inventory inspector needs a moving camera-space view between changes.
+    function picture(kind){
+      if(pictures.has(kind))return pictures.get(kind);
+      if(!render(kind,0))return null;
+      const copy=element('canvas','pocket-picture');
+      copy.width=copy.height=96;
+      copy.getContext('2d').drawImage(live,0,0,96,96);
+      pictures.set(kind,copy);lastKind=null;
+      return copy;
     }
     function paint(view,kind){
       view.hidden=!kind;
-      if(!kind||view.dataset.kind===kind)return;
-      view.dataset.kind=kind;
-      view.dataset.finish=kind==='qbit'?'graphite':rules.ores[kind].glass?'glass':'metal';
-      view.style.setProperty('--ore',kind==='qbit'?'#323a3c':rules.ores[kind].color);
+      if(!kind){view.dataset.kind='';return;}
+      const source=picture(kind);
+      if(!source)return;
+      if(view.dataset.kind===kind&&view.picture===source)return;
+      view.dataset.kind=kind;view.picture=source;
+      view.width=view.height=source.width;
+      view.getContext('2d').drawImage(source,0,0);
     }
-    const heldModel=model();hand.append(heldModel);
-    function makeSlots(list,assigning){
-      return Array.from({length:rules.hotbarSize},(_,i)=>{
-        const button=element('button','pocket-slot'),key=element('kbd','pocket-key');
-        const view=model(),quantity=element('span','pocket-quantity');
-        button.type='button';key.textContent=String(i+1);
-        button.append(key,view,quantity);list.append(button);
-        button.addEventListener('click',()=>{
-          if(assigning&&chosen)actions.assign(chosen,i);
-          else actions.equip(layout[i]||null);
-        });
-        return {button,view,quantity};
-      });
+    function inspectedKind(){
+      return [chosen,inspected,equipped,...pocket.reserve,...pocket.slots].find(kind=>counts[kind])||null;
     }
-    const slots=makeSlots(byId('farm-pocket-items'),false);
-    const bindings=makeSlots(byId('pocket-bindings'),true);
-    const stacks=rules.pocketKinds.map(kind=>{
-      const button=element('button','pocket-stack'),view=model(),label=element('span','pocket-stack-name');
-      const quantity=element('b','pocket-stack-count'),where=element('small','pocket-location');
-      button.type='button';paint(view,kind);label.textContent=name(kind);
-      button.append(view,label,quantity,where);byId('pocket-stacks').append(button);
-      button.addEventListener('click',()=>{chosen=kind;updateTablet();});
-      return {kind,button,quantity,where};
-    });
-    function updateSlots(list,assigning){
-      list.forEach(({button,view,quantity},i)=>{
-        const kind=layout[i],occupied=!!counts[kind];
-        paint(view,occupied?kind:null);
-        quantity.textContent=occupied?String(counts[kind]):'';
-        button.dataset.filled=String(occupied);
-        button.setAttribute('aria-pressed',String(occupied&&equipped===kind));
-        const item=occupied?name(kind)+' ×'+counts[kind]:'vacía';
-        const label='Casilla '+(i+1)+' · '+item+(assigning&&chosen?' · asignar '+name(chosen):'');
-        button.setAttribute('aria-label',label);button.title=label;
-      });
+    function draw(){
+      const kind=panelOpen?inspectedKind():!hand.hidden?equipped:null;
+      if(!kind){lastKind=null;return;}
+      const host=panelOpen?detail:hand,time=performance.now();
+      if(live.parentNode!==host){host.append(live);lastKind=null;}
+      if(lastKind===kind&&(reducedMotion.matches||time-lastTime<50))return;
+      const angle=reducedMotion.matches?0:.26*Math.sin(time/2500);
+      if(render(kind,angle)){lastKind=kind;lastTime=time;}
+    }
+    function updateDetail(){
+      const kind=inspectedKind();
+      detail.hidden=!kind;detailName.hidden=!kind;empty.hidden=!!kind;hint.hidden=!kind;
+      if(kind){
+        const unit=kind==='qbit'&&pocket.qbits[0]?.mood?.name;
+        detailName.textContent=(unit?name(kind)+' · '+unit:name(kind))+' ×'+counts[kind];
+      }
+      hint.textContent=chosen?name(chosen)+' · Elige una casilla de destino.':'Arrastra la pila a otra casilla o toca el origen y el destino.';
+      free.disabled=!equipped;
+    }
+    function cellName(area,index){
+      return (area==='slots'?'Barra rápida':'Mochila')+', casilla '+(index+1);
+    }
+    function paintCells(list){
+      for(const cell of list){
+        const {area,index,button,view,quantity,label}=cell,kind=pocket[area][index];
+        paint(view,kind);
+        quantity.textContent=kind?String(counts[kind]):'';
+        if(label)label.textContent=kind?name(kind):'';
+        const title=cellName(area,index)+', '+(kind?name(kind)+' ×'+counts[kind]:'vacía');
+        button.title=title;button.setAttribute('aria-label',title);
+        button.dataset.filled=String(!!kind);
+        button.dataset.equipped=String(!!kind&&kind===equipped);
+        button.setAttribute('aria-pressed',String(!!kind&&kind===(label?chosen:equipped)));
+      }
     }
     function updateTablet(){
-      for(const {kind,button,quantity,where} of stacks){
-        button.hidden=!counts[kind];if(button.hidden)continue;
-        quantity.textContent='×'+counts[kind];
-        const slot=layout.indexOf(kind);
-        where.textContent=slot<0?'En reserva':'Casilla '+(slot+1);
-        button.setAttribute('aria-pressed',String(chosen===kind));
+      paintCells(reserve);paintCells(bindings);updateDetail();
+    }
+    function clickCell(cell){
+      if(suppressClick===cell){suppressClick=null;return;}
+      const {area,index}=cell,kind=pocket[area][index];
+      if(chosen){
+        const source=chosen;chosen=null;
+        if(source!==kind)actions.move(source,area,index);
+      }else if(kind){
+        chosen=kind;inspected=kind;
+        if(area==='slots')actions.equip(kind);
       }
-      hint.textContent=chosen?'Elige la casilla para equipar '+name(chosen)+'.':'Elige una pila y después su casilla.';
-      empty.hidden=stacks.some(({kind})=>counts[kind]>0);
-      free.disabled=!equipped;
-      updateSlots(bindings,true);
+      updateTablet();draw();
     }
+    function targetAt(event){
+      const button=doc.elementFromPoint(event.clientX,event.clientY)?.closest('button');
+      return cells.get(button)||null;
+    }
+    function markTarget(cell){
+      if(drag.target===cell)return;
+      if(drag.target)delete drag.target.button.dataset.drop;
+      drag.target=cell;
+      if(cell)cell.button.dataset.drop='true';
+    }
+    function endDrag(){
+      if(!drag)return;
+      const {cell,ghost,id}=drag;
+      markTarget(null);drag=null;ghost?.remove();
+      delete cell.button.dataset.dragging;
+      if(cell.button.hasPointerCapture?.(id))cell.button.releasePointerCapture(id);
+    }
+    function bindDrag(cell){
+      const {button,area,index}=cell;
+      button.addEventListener('pointerdown',event=>{
+        if(drag||event.button!==0)return;
+        suppressClick=null;
+        const kind=pocket[area][index];if(!kind)return;
+        drag={cell,kind,id:event.pointerId,x:event.clientX,y:event.clientY,ghost:null,target:null};
+        button.setPointerCapture?.(event.pointerId);
+      });
+      button.addEventListener('pointermove',event=>{
+        if(!drag||drag.id!==event.pointerId||drag.cell!==cell)return;
+        if(!drag.ghost){
+          if(Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<5)return;
+          chosen=null;inspected=drag.kind;updateTablet();
+          const ghost=element('div','pocket-drag-ghost'),view=element('canvas','pocket-model'),amount=element('b','pocket-quantity');
+          ghost.setAttribute('aria-hidden','true');paint(view,drag.kind);amount.textContent=String(counts[drag.kind]);
+          ghost.append(view,amount);doc.body.append(ghost);drag.ghost=ghost;
+          button.dataset.dragging='true';
+        }
+        drag.ghost.style.left=event.clientX+'px';drag.ghost.style.top=event.clientY+'px';
+        markTarget(targetAt(event));event.preventDefault();
+      });
+      button.addEventListener('pointerup',event=>{
+        if(!drag||drag.id!==event.pointerId||drag.cell!==cell)return;
+        const {ghost,kind}=drag;
+        const target=ghost?targetAt(event):null;
+        endDrag();
+        if(!ghost)return;
+        suppressClick=cell;
+        if(target&&target!==cell&&pocket[area][index]===kind)actions.move(kind,target.area,target.index);
+        updateTablet();event.preventDefault();
+      });
+      for(const type of ['pointercancel','lostpointercapture'])button.addEventListener(type,event=>{
+        if(drag?.id===event.pointerId){suppressClick=cell;endDrag();}
+      });
+    }
+    function makeCells(container,area,size,tablet){
+      return Array.from({length:size},(_,index)=>{
+        const button=element('button','pocket-slot'),key=element('kbd','pocket-key');
+        const view=element('canvas','pocket-model'),quantity=element('span','pocket-quantity');
+        button.type='button';button.hidden=false;view.setAttribute('aria-hidden','true');
+        key.textContent=String(index+1);key.hidden=area!=='slots';
+        button.append(key,view,quantity);
+        const label=tablet?element('span','pocket-item-name'):null;
+        const cell={area,index,button,view,quantity,label};container.append(button);
+        if(tablet){
+          button.append(label);cells.set(button,cell);
+          button.addEventListener('click',()=>clickCell(cell));
+          for(const type of ['pointerenter','focus'])button.addEventListener(type,()=>{
+            if(!drag&&pocket[area][index]){inspected=pocket[area][index];updateDetail();draw();}
+          });
+          bindDrag(cell);
+        }else button.addEventListener('click',()=>actions.equip(pocket.slots[index]));
+        return cell;
+      });
+    }
+    const slots=makeCells(byId('farm-pocket-items'),'slots',rules.hotbarSize,false);
+    const reserve=makeCells(byId('pocket-stacks'),'reserve',rules.reserveSize,true);
+    const bindings=makeCells(byId('pocket-bindings'),'slots',rules.hotbarSize,true);
     function actionLabels(){
-      place.textContent=placing?labels.confirm+' · Colocar':labels.place+' · Plano';
+      place.textContent=placing==='draft'?labels.stow+' · Rellenar':labels.place+' · Colocar';
+      place.title=placing==='draft'?'Coloca todas las unidades trazadas':placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
       stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
-      stow.title=placing?'Guardar sin colocar':'Guardar el cubo o mineral que llevas o al que apuntas';
+      stow.title=placing?'Descartar el plano y guardar la pila':'Guardar en la mochila · '+labels.stow;
     }
-    let wasOpen=false;
+    live.addEventListener('webglcontextlost',event=>{event.preventDefault();renderer=null;lastKind=null;});
+    live.addEventListener('webglcontextrestored',()=>{
+      renderer=undefined;pictures.clear();paintCells(slots);if(panelOpen)updateTablet();draw();
+    });
     return {
-      visibility(visible,showHand,panelOpen,preview){
+      draw,
+      visibility(visible,showHand,openPanel,preview){
         if(placing!==preview){placing=preview;actionLabels();}
         if(bar.hidden===visible)bar.hidden=!visible;
         if(hand.hidden===showHand)hand.hidden=!showHand;
-        if(panelOpen!==wasOpen){chosen=null;wasOpen=panelOpen;if(panelOpen)updateTablet();}
+        if(panelOpen!==openPanel){
+          endDrag();chosen=null;inspected=null;suppressClick=null;panelOpen=openPanel;
+          if(panelOpen)updateTablet();
+        }
       },
-      update(pocket,amounts,controls){
-        const previous=counts,previousKind=equipped;
-        labels=controls;layout=pocket.slots;counts=amounts;equipped=counts[pocket.selected]?pocket.selected:null;
+      update(next,amounts,controls,style){
+        if(appearance!==style){appearance=style;pictures.clear();lastKind=null;}
+        pocket=next;labels=controls;counts=amounts;equipped=counts[pocket.selected]?pocket.selected:null;
         if(!counts[chosen])chosen=null;
-        updateSlots(slots,false);paint(heldModel,equipped);
+        if(drag&&pocket[drag.cell.area][drag.cell.index]!==drag.kind)endDrag();
+        paintCells(slots);
         caption.textContent=equipped?name(equipped):'Manos libres';
         place.hidden=!equipped;actionLabels();
-        if(!bar.hidden&&!reducedMotion.matches){
-          layout.forEach((kind,i)=>{
-            if(kind&&counts[kind]>(previous[kind]||0))slots[i].view.animate?.(
-              [{transform:'translateY(3px) scale(.8)'},{transform:'translateY(-2px) scale(1.12)'},{transform:'none'}],260);
-          });
-          if(equipped&&equipped!==previousKind)hand.animate?.(
-            [{transform:'translateY(12px)',opacity:.3},{transform:'none',opacity:1}],170);
-        }
         open.querySelector('kbd').textContent=labels.inventory;
         open.title='Inventario · '+labels.inventory;open.setAttribute('aria-label',open.title);
-        empty.textContent='Apunta a un Q-bit suelto y usa '+labels.stow+' para guardarlo, o recoge material del condensador.';
-        if(wasOpen)updateTablet();
+        empty.textContent='Apunta a un Q-bit suelto o a un mineral y guárdalo con '+labels.stow+' o '+labels.pickup+'.';
+        if(panelOpen)updateTablet();
       }
     };
   }

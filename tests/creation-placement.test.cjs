@@ -58,7 +58,7 @@ test('large rigid bodies are heavier than one cube, receive gentler contact resp
 });
 test('workpiece receives the context click, E opens the bench, and packing leaves its objects in the world',()=>{
  const {t,sandbox}=lab(),bench=t.setupWorkshop(),p=bench.p,part=t.addQubit([p.x,p.y+.045,p.z]);
- aim(t,part.body.position);t.handleSecondary({clientX:640,clientY:360});
+ aim(t,part.body.position);t.handleSecondary({clientX:640,clientY:360,shiftKey:true});
  assert(t.getCommandState()?.items.some(i=>i.label.startsWith('Tomar ')));assert(!t.getWorkshopPanel()?.isOpen);
  assert(t.openWorkshopMenu(t.V(0,p.y-2.5,-2).unit()));assert(t.getWorkshopPanel().isOpen);t.closeWorkshopPanel(false);
  sandbox.document.pointerLockElement=t.canvas;aim(t,t.V(p.x+.4,p.y,p.z));t.handleSecondary({clientX:640,clientY:360});

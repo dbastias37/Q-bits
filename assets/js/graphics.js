@@ -1,7 +1,8 @@
 /* Compatible WebGL 2/1 setup, post effects and a mipmapped surface texture. */
 (function(){'use strict';
- function context(canvas){
+ function context(canvas,transparent=false){
   const options={alpha:false,antialias:true,depth:true,powerPreference:'high-performance'};
+  if(transparent){options.alpha=true;options.premultipliedAlpha=false;}
   // The existing GLSL ES 1.00 shaders are also accepted by WebGL 2. Keep the
   // WebGL 1 path for older devices; no simulation or save data lives here.
   for(const [type,version]of [['webgl2',2],['webgl',1]]){

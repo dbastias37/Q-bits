@@ -74,7 +74,7 @@ test('raw pointerlockerror cannot cancel a context-menu pickup before the suppor
   t.setLook({camera:[0,1,0],yaw:0,pitch:0});
   const g=t.addQubit([0,1,-.7]);
   lock(game);
-  t.handleSecondary({clientX:640,clientY:360});
+  t.handleSecondary({clientX:640,clientY:360,shiftKey:true});
   const take=sandbox.document.querySelector('#command-actions').children.find(button=>button.textContent==='Tomar Q-bit');
   assert(take,'the actual context menu offers a pending pickup');
   assert.equal(sandbox.document.pointerLockElement,null);
