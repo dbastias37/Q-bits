@@ -149,11 +149,21 @@ Ajusta **Carga máxima de la pinza (u)** y suelta la barra para guardar el valor
 2. Crea una Batería I, II o III desde el catálogo rápido. Estas copias de prueba aparecen cargadas y apagadas.
 3. Toma la batería, acércala a una cara libre del chasis y suelta con Shift para unirla. Clic derecho sobre la batería → Activar batería. Estar cerca no basta para transmitir energía.
 4. Clic derecho sobre la cinta → «Configurar cinta y extender…». Pulsa Iniciar marcha de la línea para arrancar los tramos unidos al mismo chasis. Clic derecho en un tramo permite detenerlo o invertir solo ese tramo.
-5. Deja un cubo suelto sobre la banda y mantén libre la salida. Si la batería se agota, apágala y apóyala en el suelo para recargar.
+5. Deja un cubo suelto sobre la banda y mantén libre la salida. Si la batería se agota, apágala, sepárala del chasis y encájala en el rack de carga.
 
 En el taller también puedes fabricar baterías con uno, dos o tres cubos normales unidos en línea sobre la mesa. Las baterías fabricadas conservan los julios de esas piezas; no aparecen llenas por fabricarlas.
 
 **Clic derecho sobre una batería → Encender todas las baterías / Apagar todas las baterías** cambia los interruptores del mismo montaje. **E** sobre una batería hace ese cambio conjunto; sobre un mecanismo enciende o apaga sus baterías y controladores. Si hay estados mezclados, enciende todos. Los diálogos, la mesa y las colocaciones conservan su prioridad. [Alcance, cables y controles de energía](CONTROLES_ENERGIA.md).
+
+### Rack de carga
+
+En **Tienda → Equipo**, coloca la columna sobre el suelo. Usa la rueda para orientar el frente hacia el pasillo y deja espacio para acceder al puerto trasero. Enciende un depósito grande y tiende un cable de Q-bits desde su salida al conector de la parte trasera.
+
+Cada una de las cuatro bahías empieza en nivel I. Acerca una batería apagada y suéltala frente al encaje de su nivel. También puedes apuntar a la bahía y pulsar **E** para elegir la batería cercana. La barra y el porcentaje indican la carga. **E** sobre una bahía ocupada extrae el mismo bloque por delante. Si hay otra pieza en la salida, despéjala para extraerlo.
+
+Cada celda recibe hasta 20 J/s y almacena 1.800 J. Una carga completa desde vacío tarda 90 segundos con alimentación continua. El depósito comparte su energía restante entre las celdas en carga. Al desconectarlo, cada batería conserva lo que ya recibió.
+
+Con clic derecho sobre una bahía vacía puedes ampliarla. El banco incluye el equipo y todas sus mejoras. En el taller de la misión C, la licencia permanente cuesta 48 dodecaedros e incluye un rack por taller. Ampliar una bahía de I a II utiliza cuatro cobres de la mochila. Pasar de II a III utiliza ocho cobres y dos platas.
 
 ## 4 · Tomar, unir, separar y mover
 

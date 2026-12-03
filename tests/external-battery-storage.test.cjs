@@ -17,7 +17,7 @@ test('battery templates preserve identity links and switches, but copies receive
  exported.mechanisms[0].groups[0].parts[0].battery.enabled=false;assert.equal(t.savedMechanisms[0].groups[0].parts[0].battery.enabled,true,'import must own its metadata');
  const copy=t.spawnSavedMechanism(t.savedMechanisms[0],t.V(2,0,0));assert(copy);assert.equal(copy.parts.length,3);
  for(const part of copy.parts){assert(!ids.includes(part.id));assert.equal(part.mood.energy,0);assert.equal(part.mood.externalBattery.ownerId,part.id);assert.equal(part.mood.externalBattery.packId,copy.parts[0].id);assert.equal(part.mood.externalBattery.enabled,true);}
- assert.deepEqual(original.parts.map(p=>p.mood.energy),before);assert.match(sandbox.document.querySelector('#notice').textContent,/baterías vacías.*piso/);
+ assert.deepEqual(original.parts.map(p=>p.mood.energy),before);assert.match(sandbox.document.querySelector('#notice').textContent,/baterías vacías.*rack/);
 });
 
 test('lab snapshots own battery metadata and restore the exact original charge',()=>{
