@@ -5,6 +5,25 @@ const near=(a,b)=>assert(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 function lab(){const game=createGame(),{t,sandbox}=game;Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle',progress:{}});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;return game;}
 function commandButton(game,label){const found=game.sandbox.document.querySelector('#command-actions').children.find(button=>button.textContent===label);assert(found,`missing command ${label}`);return found;}
 
+test('an idle player loaded inside a desk, an energy tank or a white cargo body recovers into walkable space',()=>{
+ const {t}=lab(),desk=t.setupWorkshop(),tank=t.createPowerReservoir(t.V(4,0,0)),cargo=t.newCargo(t.V(-4,0,0),6);
+ assert(desk&&tank&&cargo);
+ t.setRunning(true);t.setLook({yaw:0,pitch:0});let now=0;
+ for(const w of [desk.wall,tank.wall,{p:cargo.body.position,
+   min:cargo.body.position.vsub(t.V(.27,.27,.27)),max:cargo.body.position.vadd(t.V(.27,.27,.27))}]){
+  t.position[0]=w.p.x;t.position[2]=w.p.z;
+  t.frame(now+=17);
+  assert(t.position[0]<=w.min.x-.28||t.position[0]>=w.max.x+.28||t.position[2]<=w.min.z-.28||t.position[2]>=w.max.z+.28);
+  const safe=[...t.position];t.frame(now+=17);near(t.position[0],safe[0]);near(t.position[2],safe[2]);
+ }
+ t.position[0]=cargo.body.position.x;t.position[2]=.8;t.keys.add('KeyW');
+ for(let i=0;i<20;i++)t.frame(now+=17);
+ assert(t.position[2]>=.55-1e-7&&t.position[2]<.552,'feet stop at the front of the white body');
+ t.keys.add('KeyD');for(let i=0;i<5;i++)t.frame(now+=17);
+ assert(t.position[0]>cargo.body.position.x+.15,'diagonal input slides along its face');
+ t.keys.delete('KeyW');t.keys.add('KeyS');t.frame(now+=17);assert(t.position[2]>.57);
+});
+
 test('wall aim resolves all four room planes with inward normals and matching shelf orientation',()=>{
  const {t}=lab();
  for(const [wall,camera,direction,normal]of [

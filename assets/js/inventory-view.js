@@ -74,7 +74,7 @@
       updateSlots(bindings,true);
     }
     function actionLabels(){
-      place.textContent=labels.place+' · '+(placing?'Confirmar':'Colocar');
+      place.textContent=placing?labels.confirm+' · Colocar':labels.place+' · Plano';
       stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
       stow.title=placing?'Guardar sin colocar':'Guardar el cubo o mineral que llevas o al que apuntas';
     }

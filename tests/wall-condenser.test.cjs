@@ -208,31 +208,39 @@ test('a mixed harvest goes through the hand, eight front sockets and one payout 
   assert.deepEqual(ids(left.pocket.qbits),rewards.filter(id=>!installed.includes(id)));
 });
 
-test('N can cancel, place and snap pocket minerals to the face of a Q-bit or another mineral using Ctrl',()=>{
-  const {t}=bank(),bed=install(t,north(t,0));
+test('E previews pocket minerals and the brush stacks a finite batch on Q-bits and mineral faces',()=>{
+  const game=bank(),{t}=game,bed=install(t,north(t,0));
   workers(t,bed);bed.rolls.fill('emerald');tick(t,61.4);
   const pocket=collect(t,bed),ore=pocket.ores[0];assert.ok(ore);
   t.farmPocketSelect(ore.kind);
   t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});
-  const n=()=>t.handleKey({code:'KeyN',preventDefault(){}});
-  n();assert.ok(t.getCreationPreview());
-  t.cancelUnitCreation();assert.deepEqual(ids(pocket.ores),[ore.id]);
-  n();assert.ok(t.updateCreationPlacement({point:t.V(2,0,1),normal:t.V(0,1,0)}));
-  assert.ok(t.confirmCreationPlacement());
+  press(game,'KeyE');assert.ok(t.getCreationPreview());
+  press(game,'Escape');assert.deepEqual(ids(pocket.ores),[ore.id]);
+  press(game,'KeyE');assert.ok(t.updateCreationPlacement({point:t.V(2,0,1),normal:t.V(0,1,0)}));
+  clickWorld(game,0);
   assert.equal(pocket.ores.length,0);
   assert.deepEqual(Array.from(t.cargos,c=>[c.id,c.mineral]),[[ore.id,ore.kind]]);
   assert.equal(bed.dispenser.length,4);
   const remaining=ids(bed.dispenser);collect(t,bed,true);
   const base=t.addQubit([3,.045,1]);assert.ok(base);
   t.setLook({camera:[3,.045,2],yaw:0,pitch:0});
-  t.handleKey({code:'ControlLeft',preventDefault(){}});
+  press(game,'KeyE');
+  game.sandbox.document.dispatchEvent({type:'keydown',code:'ControlLeft'});
   for(const z of [1.09,1.18]){
-    n();assert.ok(t.updateCreationPlacement());
+    assert.ok(t.updateCreationPlacement());
     assert.ok(t.getCreationPreview().poses[0].p.distanceTo(t.V(3,.045,z))<1e-6);
-    assert.ok(t.confirmCreationPlacement());
+    clickWorld(game,0);
   }
+  assert.deepEqual(ids(pocket.ores),remaining);
+  game.sandbox.document.dispatchEvent({type:'keyup',code:'ControlLeft'});
+  clickWorld(game,2);
   assert.deepEqual(ids(t.cargos),[ore.id,...remaining.slice(0,2)]);
   assert.deepEqual(ids(pocket.ores),remaining.slice(2));
+  game.sandbox.document.dispatchEvent({type:'keydown',code:'ControlLeft'});
+  assert.ok(t.updateCreationPlacement());
+  assert.ok(t.getCreationPreview().poses[0].p.distanceTo(t.V(3,.045,1.27))<1e-6);
+  clickWorld(game,0);clickWorld(game,2);
+  assert.equal(t.cargos.at(-1).id,remaining[2]);
 });
 
 test('the first mural exchange in mission A opens construction stock while its reward stays in the outlet until collected',()=>{
@@ -372,9 +380,41 @@ test('four adjacent spinning discs retain independent draws, material identities
 function press(game,code,options={}) {
   for(const type of ['keydown','keyup'])game.sandbox.document.dispatchEvent({type,code,repeat:false,...options});
 }
+function clickWorld({t,sandbox},button){
+  const event={button,clientX:640,clientY:360};
+  t.canvas.dispatchEvent({type:'mousedown',...event});
+  sandbox.document.dispatchEvent({type:'mouseup',...event});
+}
 function wheel(t,deltaY,options={}) {
   t.canvas.dispatchEvent({type:'wheel',deltaY,deltaMode:0,...options});
 }
+
+test('one inventory preview places successive original cubes and fills only affordable, unobstructed face cells',()=>{
+  const game=bank(),{t,sandbox}=game,records=[];
+  for(let i=0;i<4;i++){
+    const g=t.addQubit([1,.4,1]),p=g.parts[0];p.mood.energy=.2+i*.1;p.mood.name='Reserva '+i;
+    records.push([p.id,p.mood.energy,p.mood.name]);t.setLook({camera:[1,.4,2],yaw:0,pitch:0});press(game,'KeyH');
+  }
+  press(game,'Digit1');t.setLook({camera:[0,1,1],yaw:0,pitch:-Math.PI/4});press(game,'KeyE');
+  const preview=t.getCreationPreview();assert.equal(preview.pocketKind,'qbit');
+  clickWorld(game,0);t.setLook({camera:[1,1,1],yaw:0,pitch:-Math.PI/4});clickWorld(game,0);
+  assert.equal(t.getCreationPreview(),preview);
+  const base=t.rotorPart(records[0][0]).g,center=base.body.position;
+  t.setLook({camera:[center.x,center.y,center.z+.6],yaw:0,pitch:0});
+  sandbox.document.dispatchEvent({type:'keydown',code:'ControlLeft'});
+  for(let i=0;i<3;i++)clickWorld(game,0);
+  assert.equal(preview.faceBuild.parts.length,2);
+  sandbox.document.dispatchEvent({type:'keyup',code:'ControlLeft'});
+  assert.equal(t.groups.length,2);assert.deepEqual(ids(t.saveLab().playerPocket.qbits),records.slice(2).map(r=>r[0]));
+  const obstruction=t.addQubit([center.x,center.y,center.z+.09]);clickWorld(game,2);
+  assert.equal(t.groups.length,3);assert.equal(t.saveLab().playerPocket.qbits.length,2);
+  t.removeGroup(obstruction);clickWorld(game,2);
+  assert.equal(t.getCreationPreview(),null);assert.equal(t.groups.length,2);
+  assert.equal(t.rotorPart(records[0][0]).g.parts.length,3);
+  for(const [id,energy,name] of records){
+    const part=t.rotorPart(id).part;assert.equal(part.mood.energy,energy);assert.equal(part.mood.name,name);
+  }
+});
 
 test('a loose Q-bit can be equipped before building a condenser and placed again with its original name, energy and ID',()=>{
   const game=bank(),{t,sandbox}=game;
@@ -395,9 +435,11 @@ test('a loose Q-bit can be equipped before building a condenser and placed again
   sandbox.document.pointerLockElement=t.canvas;
   assert.equal(t.saveLab().playerPocket.selected,'qbit');
   t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});
-  press(game,'KeyN');assert.equal(t.getCreationPreview().pocketKind,'qbit');
+  press(game,'KeyN');assert.equal(t.getCreationPreview(),null);
+  press(game,'KeyE');assert.equal(t.getCreationPreview().pocketKind,'qbit');
   press(game,'Escape');assert.equal(t.saveLab().playerPocket.qbits.length,1);
-  press(game,'KeyN');press(game,'KeyN');
+  press(game,'KeyE');press(game,'KeyN');assert.equal(t.rotorPart(id),null);
+  clickWorld(game,0);
   assert.equal(t.rotorPart(id).part.mood.name,'Cobre chico');
   assert.equal(t.rotorPart(id).part.mood.energy,.37);
   assert.equal(t.saveLab().playerPocket,undefined);
@@ -477,7 +519,7 @@ test('the wheel keeps the real grip and placement controls and a remapped number
   wheel(t,100);press(game,'Digit2');
   assert.notEqual(grip.distance,before);assert.equal(pocket.selected,'gold');
   t.releaseQubit(false);
-  t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});press(game,'KeyN');
+  t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});press(game,'KeyE');
   const preview=t.getCreationPreview();wheel(t,100);assert.equal(preview.turns,1);assert.equal(pocket.selected,'gold');
   press(game,'Escape');
   const prefs=require('../assets/js/preferences.js').defaults();

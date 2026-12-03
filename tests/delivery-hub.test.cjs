@@ -17,6 +17,37 @@ function until(t,condition,s=12){
 }
 function add(t,u=0,v=.7){const tray=t.createHubTray({wall:'north',u,v});assert(tray);return tray;}
 function begin(t){assert.equal(t.startHubOrder(),'');advance(t,1);}
+test('an opening drawer moves a stationary player away from each wall and leaves them there when closing',()=>{
+ for(const wall of Object.keys(hub.walls)){
+  const {t}=lab(),tray=t.createHubTray({wall,u:0,v:wall==='east'?.034:.7});
+  const start=hub.at(tray,room,.1,0,.42),end=hub.at(tray,room,.1,0,hub.size.depth+.031+.28);
+  t.position[0]=start.x;t.position[2]=start.z;
+  t.toggleHubTray(tray);
+  for(let i=0;i<60;i++){
+   const before=[...t.position];t.tickDeliveryHub(1/60);
+   assert(Math.hypot(t.position[0]-before[0],t.position[2]-before[2])<.07);
+  }
+  assert.equal(tray.phase,'open');
+  assert(Math.hypot(t.position[0]-end.x,t.position[2]-end.z)<1e-7);
+  t.toggleHubTray(tray);t.tickDeliveryHub(1);
+  assert.equal(tray.phase,'closed');assert(Math.hypot(t.position[0]-end.x,t.position[2]-end.z)<1e-7);
+ }
+});
+test('the drawer waits before pinning the player against a tank and resumes when the player leaves sideways',()=>{
+ const {t}=lab(),tray=add(t),point=hub.at(tray,room,0,0,.42);
+ const tank=t.createPowerReservoir(t.V(0,0,point.z+1.95));assert(tank);
+ t.position[0]=point.x;t.position[2]=point.z;t.toggleHubTray(tray);
+ for(let i=0;i<60;i++)t.tickDeliveryHub(1/60);
+ assert.equal(tray.phase,'opening');assert(t.position[2]<=tank.wall.min.z-.28);
+ const stalled=tray.time;t.tickDeliveryHub(.3);assert.equal(tray.time,stalled);
+ t.position[0]+=2;const z=t.position[2];t.tickDeliveryHub(1);
+ assert.equal(tray.phase,'open');assert.equal(t.position[2],z);
+});
+test('a high drawer clears the player below it',()=>{
+ const {t}=lab(),tray=add(t,0,2.2),point=hub.at(tray,room,0,0,.4);
+ t.position[0]=point.x;t.position[2]=point.z;t.toggleHubTray(tray);t.tickDeliveryHub(1);
+ assert.equal(tray.phase,'open');assert.equal(t.position[2],point.z);
+});
 function drop(t,tray,shape='cube',offset=0){
  const p=hub.at(tray,room,offset,.27,.95);
  return t.addQubit([p.x,p.y,p.z],1,shape);
