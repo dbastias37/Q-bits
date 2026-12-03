@@ -179,7 +179,7 @@ const dependencies=[
   'guide-audio.js','footsteps.js','join-audio.js','selection-hud.js','preferences.js',
   'graphics.js','culling.js','glass.js','settings.js','campaign-supply.js','factory-passage.js','save-games.js',
   'route-geometry.js','trajectory-model.js','trajectory-drive.js','trajectory-controller.js',
-  'trajectory-runtime.js','trajectory-panel.js','mentor-tutorial.js','automation-missions.js','mission-workshop.js','mission-workshop-panel.js','mineral-farm.js','inventory-view.js'
+  'trajectory-runtime.js','trajectory-panel.js','mentor-tutorial.js','automation-missions.js','mission-workshop.js','mission-workshop-panel.js','mineral-farm.js','pneumatic-tubes.js','tube-planner.js','inventory-view.js'
 ];
 for(const module of dependencies)test(`a missing ${module} blocks game preparation, 100 percent and Comenzar even when music is ready`, async () => {
   const e=environment();

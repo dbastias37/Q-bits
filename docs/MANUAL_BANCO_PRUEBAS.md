@@ -243,3 +243,14 @@ Mueve la palanca con un pulgar y arrastra el fondo 3D con el otro para girar. **
 En **Escena y acciones**, deja marcada **Emociones de los cubos** y pulsa **Reproducir**. Al terminar, desmarca la casilla y vuelve a reproducir con las mismas cantidades y la cámara fija. El segundo resultado añade los FPS de la primera pasada junto a cada fase. **Copiar resultado** incluye ambos valores, el modo de la pasada, el tiempo de desarme y las piezas presentes al terminar. Puedes hacer las dos pasadas en el orden inverso. Mantén la misma orientación del teléfono.
 
 La casilla también está en **Configuración → Rendimiento**. El ajuste se recuerda en el navegador. Al apagarlo, los Q-bits usan su pose física y suspenden gestos, reacciones espontáneas y temporizadores emocionales. La carga, el agotamiento por trabajo, los motores, las colisiones y las órdenes siguen activos. Al encenderlo se retoma el estado emocional que tenía cada pieza. El prólogo y el encuentro guiado de cuidado de la campaña conservan las reacciones que necesita el guion.
+
+## Tubería neumática subterránea
+
+En el banco, abre la tableta, entra en **Catálogo → Equipo** y elige **Tubería neumática · lote de 100**. En las misiones A y C se compra en **Transporte** cuando la tienda habilita el suministro. Cada lote contiene 100 módulos y cuesta 10 Dodecaedros. El banco utiliza su saldo infinito.
+
+1. Equipa la pila de módulos y pulsa **E** o el botón **Trazar tubería**. Si apuntas a una pared cercana, el plano preselecciona esa entrada. También puedes tocar un borde o elegir la pared y el número de casilla.
+2. Avanza una casilla con **Recto**, **Izquierda** o **Derecha**, o pulsa una casilla alineada para extender varios tramos. Cada casilla mide un metro. **Deshacer** y **Rehacer** editan el extremo. La primera casilla y las siguientes cuestan un módulo cada una.
+3. Llega a otra casilla del perímetro y pulsa **Instalar salida y construir**. Ambas bocas pueden estar en la misma pared. En una esquina puedes elegir por qué pared sale el cubo. **Cancelar** devuelve el control al jugador con el inventario intacto.
+4. Acerca un Q-bit suelto, un mineral o una carga de una unidad a la boca con luz calipso. El cubo acelera hacia la entrada, gira al atravesar los codos y sale por la boca ámbar. Mantén **Alt** y apunta a cualquiera de las dos bocas para seguir esa línea bajo el piso.
+
+Si algo tapa la salida, los cubos esperan en orden. Despeja la boca para reanudar la descarga. El clic derecho sobre una boca permite cerrar la aspiración mientras se vacía la línea. Una vez vacía, **Retirar y recuperar** devuelve a la pila todos los módulos del recorrido.

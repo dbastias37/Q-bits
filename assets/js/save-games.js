@@ -157,6 +157,10 @@
       const farm=load?load('./mineral-farm.js'):root.QBitsMineralFarm;
       check(farm?.valid(snapshot.mineralFarm,snapshot),'El inventario o la granja mineral no son válidos.');
     }
+    if(own(snapshot,'pneumaticLines')){
+      const tubes=load?load('./pneumatic-tubes.js'):root.QBitsTubes;
+      check(tubes?.validSnapshot(snapshot.pneumaticLines,snapshot.room,snapshot.groups,snapshot.cargos),'El trazado o la carga de la tubería no es válido.');
+    }
     if (own(snapshot,'ceilingSupply')) {
       const feederModel=load ? load('./ceiling-feeder.js') : root.QBitsCeilingFeeder;
       check(feederModel?.validSnapshot(snapshot.ceilingSupply,snapshot.groups,snapshot.room),'Los datos de la toma de Q-bits no son válidos.');

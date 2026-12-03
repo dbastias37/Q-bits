@@ -174,7 +174,7 @@
     const reserve=makeCells(byId('pocket-stacks'),'reserve',rules.reserveSize,true);
     const bindings=makeCells(byId('pocket-bindings'),'slots',rules.hotbarSize,true);
     function actionLabels(){
-      place.textContent=placing==='draft'?labels.stow+' · Rellenar':labels.place+' · Colocar';
+      place.textContent=equipped==='tube'?'Trazar tubería':placing==='draft'?labels.stow+' · Rellenar':labels.place+' · Colocar';
       place.title=placing==='draft'?'Coloca todas las unidades trazadas':placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
       stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
       stow.title=placing?'Descartar el plano y guardar la pila':'Guardar una unidad · '+labels.stow+' | Recoger varias · mantén '+labels.sweep+' y pasa la mira';
