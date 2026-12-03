@@ -106,6 +106,6 @@ test('leaving and returning to an empty workshop target requires a fresh traject
  const game=lab(),{t}=game,g=benchCube(t);assert(t.openWorkshopPanel('upgrades'));const panel=t.getWorkshopPanel();panel.choose('upgrade:receiver');
  const oldPosition=g.body.position.clone();g.body.position.x+=4;panel.refresh();assert.equal(panel.draft.choice,'');assert.equal(panel.model.allowed,false);
  g.body.position.copy(oldPosition);panel.refresh();assert.equal(panel.model.allowed,false);assert.equal(g.parts[0].mood.trajectory,undefined);
- panel.setMode('research');assert.equal(panel.draft.choice,'research:sensor');assert.equal(panel.model.action.kind,'research');panel.setMode('adapt');assert.equal(panel.draft.choice,'upgrade:sensor');assert.equal(panel.model.action.kind,'upgrade');
+ panel.setMode('research');assert.equal(node(game,'panel').dataset.mode,'store');t.openWorkshopPanel('upgrades');panel.setMode('adapt');assert.equal(panel.draft.choice,'upgrade:sensor');assert.equal(panel.model.action.kind,'upgrade');
  panel.choose('upgrade:receiver');assert.equal(panel.model.allowed,true);apply(game);assert.equal(g.parts[0].mood.trajectory.role,'receiver');
 });

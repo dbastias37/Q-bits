@@ -261,6 +261,9 @@
         ids.add(c.id);
       }
     }
+    const issued=pocket.storeIssued;
+    if(issued!==undefined&&(!issued||typeof issued!=='object'||Array.isArray(issued)||Object.keys(issued).length>200||
+       Object.entries(issued).some(([key,count])=>!/^[a-z][a-z0-9-]{0,63}$/.test(key)||!Number.isSafeInteger(count)||count<0||count>64)))return false;
     const ids=pocket.familyIds===undefined?[]:pocket.familyIds;
     if(!Array.isArray(ids)||ids.length>hotbarSize+reserveSize||ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length)return false;
     const validKinds=pocketKinds.concat(ids.map(familyKey));
