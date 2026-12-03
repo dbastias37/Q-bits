@@ -20,18 +20,21 @@
     return {x:horizontal?slot:wall==='west'?0:room.width-1,
       z:horizontal?(wall==='north'?0:room.length-1):slot,dir:(walls.indexOf(wall)+2)%4};
   }
+  function advance(cell,turn){
+    const dir=(cell.dir+turns[turn])%4;
+    return {x:cell.x+dx[dir],z:cell.z+dz[dir],dir};
+  }
   function trace(room,entry,steps,occupied=new Set()){
     const first=start(room,entry);
     if(!first||!Array.isArray(steps)||steps.length>=room.width*room.length)return null;
     const cells=[first],used=new Set();
     for(let i=0;i<cells.length;i++){
-      const {x,z,dir}=cells[i],k=key(x,z);
+      const {x,z}=cells[i],k=key(x,z);
       if(x<0||z<0||x>=room.width||z>=room.length||used.has(k)||occupied.has(k))return null;
       used.add(k);
       if(i<steps.length){
         if(!Object.hasOwn(turns,steps[i]))return null;
-        const d=(dir+turns[steps[i]])%4;
-        cells.push({x:x+dx[d],z:z+dz[d],dir:d});
+        cells.push(advance(cells[i],steps[i]));
       }
     }
     return cells;
@@ -50,11 +53,11 @@
   const lerp=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
   function geometry(room,entry,cells,wall){
-    const inlet=mouth(room,entry),outlet=mouth(room,portAt(wall,cells[cells.length-1]));
+    const inlet=mouth(room,entry),outlet=wall?mouth(room,portAt(wall,cells[cells.length-1])):null;
     const at=(m,y,d)=>[m.x+m.n[0]*d,y,m.z+m.n[2]*d];
     const knots=[at(inlet,mouthHeight,.14),at(inlet,mouthHeight,.035),at(inlet,depth,.035),
-      ...cells.map(({x,z})=>[x+.5-room.width/2,depth,z+.5-room.length/2]),
-      at(outlet,depth,.035),at(outlet,mouthHeight,.035),at(outlet,mouthHeight,.215)];
+      ...cells.map(({x,z})=>[x+.5-room.width/2,depth,z+.5-room.length/2])];
+    if(outlet)knots.push(at(outlet,depth,.035),at(outlet,mouthHeight,.035),at(outlet,mouthHeight,.215));
     const points=[knots[0]],lengths=[0];
     function push(p){lengths.push(lengths[lengths.length-1]+dist(points[points.length-1],p));points.push(p);}
     for(let i=1;i<knots.length-1;i++){
@@ -113,6 +116,19 @@
     }
     return {glass,edges,arrows,datum};
   }
+  // Split the continuous mesh just before the new elbow. Both colours share a
+  // cross-section and the final preview follows the installed centreline.
+  function blueprint(room,port,cells,exit,fixed){
+    const path=geometry(room,port,cells,exit);
+    if(!fixed)return {ghost:mesh(path,cells,room)};
+    if(fixed===cells.length&&!exit)return {route:mesh(path,cells,room)};
+    const tail=cells[fixed-1],center=[tail.x+.5-room.width/2,depth,tail.z+.5-room.length/2];
+    const cut=path.points.findIndex(p=>dist(p,center)<.21);
+    return {
+      route:mesh({points:path.points.slice(0,cut+1)},cells.slice(0,fixed),room),
+      ghost:mesh({points:path.points.slice(cut)},cells.slice(fixed-1),room)
+    };
+  }
   // Every ride refers to a single normal inventory record in the scene snapshot.
   function validSnapshot(lines,room,groups,cargos){
     if(!room||!Array.isArray(lines)||lines.length>room.width*room.length/2)return false;
@@ -135,5 +151,5 @@
     }
     return true;
   }
-  return {depth,mouthHeight,lot,iconBoxes,walls,key,start,trace,exits,portAt,mouth,geometry,sample,mesh,validSnapshot};
+  return {depth,mouthHeight,lot,iconBoxes,walls,key,start,advance,blueprint,trace,exits,portAt,mouth,geometry,sample,mesh,validSnapshot};
 });

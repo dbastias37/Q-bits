@@ -1,18 +1,28 @@
-#tube-planner{box-sizing:border-box;width:min(960px,96vw);max-height:94dvh;padding:clamp(12px,2.3vw,26px);overflow:auto;border:1px solid #738a88;border-radius:14px;background:#15252a;color:#edf5f2;font:15px/1.4 system-ui,sans-serif;box-shadow:0 15px 60px #07151770}
+#tube-planner{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;box-sizing:border-box;border:0;background:transparent;color:#ecf5f6;font:14px/1.35 system-ui,sans-serif;overflow:hidden}
+#tube-planner::backdrop{background:transparent}
 #tube-planner[hidden],#tube-planner [hidden]{display:none}
-#tube-planner::backdrop{background:#112426b0}
-#tube-planner header,.tube-edits,.tube-turns{display:flex;align-items:center;gap:6px}
-#tube-planner header{justify-content:space-between;margin-bottom:14px}
-#tube-planner h2{margin:0;font-size:clamp(17px,2.3vw,25px);font-weight:600}
-.tube-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(205px,.45fr);gap:18px}
-#tube-map{box-sizing:border-box;width:100%;height:min(61dvh,570px);background:#102024;border-radius:6px;touch-action:manipulation;cursor:crosshair}
-.tube-controls{display:flex;flex-direction:column;gap:12px}
-#tube-planner label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
-#tube-planner :is(button,select,input){border:1px solid #526d70;border-radius:5px;background:#23383d;color:inherit;font:inherit;padding:6px 8px;min-height:34px}
-#tube-planner button{cursor:pointer}#tube-planner button:disabled{opacity:.36;cursor:default}
-#tube-planner :focus-visible{outline:2px solid #94e7d7;outline-offset:2px}
-#tube-planner input{width:4em}
-#tube-cost{color:#8de6d4;font-weight:650;font-variant-numeric:tabular-nums;margin:0}
-.tube-turns{flex-wrap:wrap}#tube-message{min-height:2.8em;margin:0;color:#c0d3d2}
-#tube-planner #tube-finish{background:#2b605d;border-color:#75b9aa;margin-top:auto}
-@media(max-width:650px){.tube-layout{grid-template-columns:1fr;gap:8px}#tube-map{height:clamp(170px,44dvh,400px)}.tube-controls{gap:7px}#tube-entry-tools,.tube-edits,.tube-turns{display:flex;flex-wrap:wrap;gap:6px}#tube-message{min-height:0}}
+#tube-viewport{position:absolute;inset:0;cursor:crosshair;touch-action:none;outline:0}
+.tube-header,.tube-controls{position:absolute;box-sizing:border-box;border:1px solid #617c86;background:#14292fee;box-shadow:0 4px 18px #08162030}
+.tube-header{top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:6px 8px 6px 15px;border-radius:9px;white-space:nowrap}
+#tube-title{font:600 15px/1.2 system-ui,sans-serif;margin:0}
+#tube-cost{font-variant-numeric:tabular-nums;color:#bed1d6}
+.tube-controls{bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 14px);padding:10px 12px;border-radius:10px}
+#tube-message{margin:0 0 8px;text-align:center;font-size:13px}
+#tube-pieces,.tube-actions{display:flex;align-items:center;justify-content:center;gap:5px}
+#tube-pieces{margin-bottom:7px}
+#tube-planner :is(button,select){font:inherit;color:inherit;background:#243c43;border:1px solid #526d74;border-radius:5px;min-height:34px;padding:4px 10px;cursor:pointer}
+#tube-pieces button{display:inline-flex;align-items:center;justify-content:center;flex:1;white-space:nowrap}
+.tube-symbol{display:inline-block;position:relative;width:14px;height:14px;margin:0 6px -2px 0}
+.tube-symbol::before,.tube-symbol::after{content:"";position:absolute;box-sizing:border-box}
+.tube-symbol::before{left:6px;bottom:1px;height:12px;border-left:2px solid}
+.tube-symbol::after{width:6px;height:6px;top:1px;left:4px;border-left:2px solid;border-top:2px solid;transform:rotate(45deg)}
+#tube-left .tube-symbol::before,#tube-right .tube-symbol::before{left:3px;bottom:1px;width:9px;height:10px;border:0;border-top:2px solid;border-right:2px solid;border-radius:0 4px 0 0}
+#tube-left .tube-symbol::after,#tube-right .tube-symbol::after{top:1px;left:2px;transform:rotate(-45deg)}
+#tube-right .tube-symbol{transform:scaleX(-1)}
+#tube-exit .tube-symbol{transform:rotate(90deg);border-top:2px solid}
+#tube-planner [aria-pressed=true],#tube-place{background:#23516c;border-color:#71c7ff}
+#tube-planner button:disabled{opacity:.42;cursor:default}
+#tube-planner :focus-visible{outline:2px solid #c2edff;outline-offset:1px}
+body[data-tube-construction] :is(#crosshair,#target,#hint,#farm-pocket,#touch-navigation,#tools,#selection-hud,#notice,#farm-pocket-receipt,#pocket-hand,#dodeca-wallet,#alpha-census,#farm-hud,#mission-hud,#story-objective,#world-label,#qbit-dialogues){visibility:hidden}
+@media(max-width:540px){.tube-header{gap:7px;padding:5px 6px 5px 8px}#tube-title{font-size:13px}#tube-cost{font-size:12px}.tube-controls{padding:8px}.tube-controls button{font-size:13px}#tube-pieces button{flex-direction:column}.tube-symbol{display:block;margin:0 auto 3px}#tube-planner :is(button,select){min-height:40px;padding:4px 7px}.tube-actions{flex-wrap:wrap}}
+@media(max-height:460px){.tube-header{top:3px}.tube-controls{bottom:3px;padding:4px 8px}#tube-message{margin-bottom:3px}#tube-pieces{margin-bottom:3px}}
