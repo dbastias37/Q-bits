@@ -389,6 +389,106 @@ function wheel(t,deltaY,options={}) {
   t.canvas.dispatchEvent({type:'wheel',deltaY,deltaMode:0,...options});
 }
 
+test('Ctrl sweeps visible loose floor cubes between aim samples and keeps their identities after reloading',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document;
+  const xs=[-.16,0,.16],cubes=xs.map(x=>t.addQubit([x,.045,0]));
+  const originals=cubes.map((g,i)=>{const p=g.parts[0];p.mood.name='Suelo '+i;p.mood.energy=.2+i*.1;return p;});
+  const hidden=t.addQubit([-.308,.045,-1]),far=t.addQubit([3,.045,-2]);
+  const receipt=()=>doc.getElementById('farm-pocket-receipt').textContent;
+  const point=x=>t.setLook({camera:[0,.045,1.5],yaw:-Math.atan2(x,1.5),pitch:0});
+  point(xs[0]);doc.dispatchEvent({type:'keydown',code:'ControlLeft'});
+  assert.equal(t.rotorPart(originals[0].id),null);
+  t.updateTarget();t.updateTarget();assert.ok(t.rotorPart(hidden.parts[0].id));
+  point(xs[2]);t.updateTarget();doc.dispatchEvent({type:'keyup',code:'ControlLeft'});
+  assert.deepEqual(ids(t.saveLab().playerPocket.qbits),ids(originals));
+  assert.equal(t.saveLab().playerPocket.selected,null);assert.match(receipt(),/\+3 Q-bits/);
+  assert.ok(t.rotorPart(far.parts[0].id));
+  tick(t,3.2);assert.equal(receipt(),'','the receipt expires even with no condenser installed');
+  reloadBank(t);const saved=t.saveLab().playerPocket;
+  assert.deepEqual(Array.from(saved.qbits,p=>[p.id,p.mood.name,p.mood.energy]),originals.map(p=>[p.id,p.mood.name,p.mood.energy]));
+});
+
+test('an equipped stack can sweep on leaving a face or releasing Ctrl and a deliberate Ctrl-click still places a cube',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document;
+  const aim=(x)=>t.setLook({camera:[x,.045,1],yaw:0,pitch:0});
+  const key=type=>doc.dispatchEvent({type,code:'ControlLeft'});
+  const stock=t.addQubit([1,.045,0]).parts[0];aim(1);press(game,'KeyH');
+  const base=t.addQubit([0,.045,0]).parts[0];aim(0);key('keydown');
+  t.updateTarget();assert.ok(t.rotorPart(base.id));clickWorld(game,0);key('keyup');
+  assert.ok(t.rotorPart(base.id));assert.ok(t.rotorPart(stock.id));
+  assert.equal(t.saveLab().playerPocket,undefined,'the support and the placed cube remain in the scene');
+  aim(3);const other=t.addQubit([3,.045,0]).parts[0];press(game,'KeyH');
+  aim(0);key('keydown');t.updateTarget();key('keyup');
+  assert.deepEqual(ids(t.saveLab().playerPocket.qbits),[other.id,stock.id]);
+  const next=t.addQubit([2,.045,0]).parts[0];aim(0);key('keydown');
+  aim(2);t.updateTarget();key('keyup');
+  assert.deepEqual(ids(t.saveLab().playerPocket.qbits),[other.id,stock.id,base.id,next.id]);
+  aim(4);const untouched=t.addQubit([4,.045,0]).parts[0];t.updateTarget();
+  assert.ok(t.rotorPart(untouched.id),'releasing Ctrl ends the sweep');
+});
+
+test('a Ctrl sweep picks the original loose minerals and respects cargo occlusion, reach and welded assemblies',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document,bed=install(t,north(t,0));
+  workers(t,bed);bed.rolls=['diamond','copper','silver','gold','ruby'];tick(t,61.4);
+  const pocket=collect(t,bed,true),records=plain(pocket.ores);
+  for(const [i,ore] of records.entries()){
+    t.farmPocketSelect(ore.kind);t.setLook({camera:[i,1,1],yaw:0,pitch:-Math.PI/4});clickWorld(game,0);
+  }
+  tick(t,3.2);
+  const blocker=t.newCargo(t.V(0,0,.6),4,3);
+  const pair=t.makeGroup([0,.09].map(x=>({id:t.allocateUnitId(),p:t.V(6+x,.045,0),q:t.Q(),shape:'cube',weight:1})));
+  const aim=(x,z=1)=>t.setLook({camera:[x,.045,z],yaw:0,pitch:0});
+  aim(0);doc.dispatchEvent({type:'keydown',code:'ControlRight'});assert.equal(pocket.ores.length,0);
+  aim(1,4);t.updateTarget();assert.equal(pocket.ores.length,0);
+  for(const x of [1,2,3,4,6]){aim(x);t.updateTarget();}
+  assert.equal(pair.parts.length,2);assert.ok(t.groups.includes(pair));assert.ok(t.cargos.includes(blocker));
+  assert.deepEqual(ids(pocket.ores),records.slice(1).map(o=>o.id));
+  blocker.body.position.x=-3;aim(0);t.updateTarget();doc.dispatchEvent({type:'keyup',code:'ControlRight'});
+  assert.deepEqual(Array.from(pocket.ores,p=>[p.id,p.kind,p.bed]).sort(),records.map(p=>[p.id,p.kind,p.bed]).sort());
+  assert.match(doc.getElementById('farm-pocket-receipt').textContent,/\+1 Diamante/);
+  assert.ok(rules.valid(t.saveLab().mineralFarm,t.saveLab()));
+});
+
+test('a one-unit cargo round-trips through a standalone pocket with its color, ID and handling requirement',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document;
+  const aim=x=>t.setLook({camera:[x,.045,1],yaw:0,pitch:0});
+  const cargo=t.newCargo(t.V(0,0,0),1,1,'#eef1fa'),id=cargo.id;
+  const heavy=t.newCargo(t.V(1,0,0),1,2),large=t.newCargo(t.V(2,0,0),2,1);
+  aim(0);doc.dispatchEvent({type:'keydown',code:'ControlLeft'});
+  for(const x of [1,2]){aim(x);t.updateTarget();}
+  doc.dispatchEvent({type:'keyup',code:'ControlLeft'});
+  const snapshot=plain(t.saveLab());
+  assert.deepEqual(snapshot.playerPocket.cargos,[{id,color:'#eef1fa',robotPhysical:false}]);
+  assert.deepEqual(snapshot.playerPocket.ores,[]);assert.deepEqual(snapshot.playerPocket.qbits,[]);
+  assert.equal(snapshot.playerPocket.slots[0],'cargo');
+  assert.deepEqual(ids(t.cargos),[heavy.id,large.id]);
+  assert.match(doc.getElementById('farm-pocket-receipt').textContent,/\+1 Carga de 1 u/);
+  const forged=plain(snapshot);forged.playerPocket.cargos[0].id=heavy.id;
+  assert.equal(rules.valid(undefined,forged),false);
+  reloadBank(t);doc.pointerLockElement=t.canvas;press(game,'Digit1');
+  t.setLook({camera:[4,1,1],yaw:0,pitch:-Math.PI/4});press(game,'KeyE');clickWorld(game,0);
+  const placed=t.cargos.find(c=>c.id===id);
+  assert.equal(placed.color,'#eef1fa');assert.equal(placed.side,1);assert.equal(placed.required,1);
+  assert.equal(placed.mineral,undefined);assert.equal(placed.hubManual,true);
+  assert.equal(t.saveLab().playerPocket,undefined);
+  aim(4);clickWorld(game,2);assert.ok(t.cargos.includes(placed),'secondary click keeps the transport orders');
+});
+
+test('a full inventory or cancelled gesture keeps its loose target and never starts a pickup',()=>{
+  const game=bank(),{t,sandbox}=game,doc=sandbox.document,bed=install(t,north(t,0));
+  const aim=x=>t.setLook({camera:[x,.045,1],yaw:0,pitch:0});
+  const first=t.addQubit([1,.045,0]).parts[0];aim(1);press(game,'KeyH');tick(t,3.2);
+  const g=t.addQubit([0,.045,0]);aim(0);
+  doc.dispatchEvent({type:'keydown',code:'ControlLeft'});press(game,'Escape');
+  doc.dispatchEvent({type:'keyup',code:'ControlLeft'});assert.ok(t.groups.includes(g));
+  assert.deepEqual(ids(bed.pocket.qbits),[first.id]);
+  doc.pointerLockElement=t.canvas;t.keys.clear();t.farmPocketSelect(null);
+  const p=bed.pocket.qbits[0];
+  for(let i=1;i<2000;i++)bed.pocket.qbits.push({...p,id:t.allocateUnitId()});
+  aim(0);press(game,'ControlLeft');assert.ok(t.groups.includes(g));assert.equal(bed.pocket.qbits.length,2000);
+  assert.equal(doc.getElementById('farm-pocket-receipt').textContent,'');
+});
+
 test('one inventory preview places successive original cubes and fills only affordable, unobstructed face cells',()=>{
   const game=bank(),{t,sandbox}=game,records=[];
   for(let i=0;i<4;i++){
@@ -531,7 +631,7 @@ test('legacy pockets retain the equipped stack when the first five types would o
   const loaded=rules.restorePocket(legacy);
   assert.equal(loaded.selected,'diamond');assert.ok(loaded.slots.includes('diamond'));
   assert.equal(loaded.slots.length,5);assert.deepEqual(loaded.ores,before);
-  assert.deepEqual(loaded.reserve.filter(Boolean),rules.pocketKinds.filter(k=>k!=='qbit'&&!loaded.slots.includes(k)));
+  assert.deepEqual(loaded.reserve.filter(Boolean),rules.kinds.filter(k=>!loaded.slots.includes(k)));
   assert.ok(rules.validPocket(loaded));
 });
 
@@ -543,7 +643,7 @@ test('room pickup during preparation conserves mission C stock and cannot pocket
   sandbox.document.pointerLockElement=t.canvas;
   const aim=g=>{const p=g.body.position;t.setLook({camera:[p.x,p.y,p.z+.25],yaw:0,pitch:0});};
   aim(t.rotorPart(m.guideId).g);press(game,'KeyH');
-  assert.ok(t.rotorPart(m.guideId));
+  assert.ok(t.rotorPart(m.guideId));press(game,'ControlLeft');assert.ok(t.rotorPart(m.guideId),'the sweep also leaves the guide');
   aim(made);press(game,'KeyH');
   assert.equal(t.rotorPart(part.id),null);assert.equal(m.shopStock.length,stockLength-1);
   assert.ok(t.missionSave().ok);assert.ok(t.missionRestoreSnapshot(plain(t.missionSnapshot()),{}));
@@ -555,6 +655,9 @@ test('room pickup during preparation conserves mission C stock and cannot pocket
   const product=t.addQubit([2,.15,2]);
   product.parts[0].mood.automation={mission:'C',role:'product',origin:product.parts[0].id};
   aim(product);press(game,'KeyH');assert.ok(t.rotorPart(product.parts[0].id));
+  aim(mounted);press(game,'ControlLeft');aim(product);press(game,'ControlLeft');
+  assert.equal(bed.crew[0],part.id);assert.ok(t.rotorPart(product.parts[0].id));
+  assert.equal(bed.pocket.qbits.length,0);
 });
 
 test('the wheel keeps the real grip and placement controls and a remapped number keeps its assigned action',()=>{
