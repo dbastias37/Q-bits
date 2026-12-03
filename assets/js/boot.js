@@ -76,7 +76,7 @@
   function loadScript(path) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = path + '?v=20261203-tienda';
+      script.src = path + '?v=20261203-directorio';
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);
@@ -165,7 +165,7 @@
       await loadScript('assets/js/campaign-automation.js');
       await loadScript('assets/js/campaign-production.js');
       await loadScript('assets/js/workshop.js');
-      await Promise.all(['furniture-models','tablet-model','tablet-view','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','diagnostics','play-benchmark','touch-navigation'].map(name=>loadScript('assets/js/'+name+'.js')));
+      await Promise.all(['furniture-models','tablet-model','tablet-view','mechanism-directory','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','diagnostics','play-benchmark','touch-navigation'].map(name=>loadScript('assets/js/'+name+'.js')));
       await loadScript('assets/js/organizers.js');
       await loadScript('assets/js/families.js');
       await loadScript('assets/js/workshop-panel.js');

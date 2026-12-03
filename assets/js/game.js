@@ -67,6 +67,7 @@ let unitRadial=null,pendingUnitCreation=null;
 let trajectorySystem=null,trajectoryPanel=null,trajectoryDraft=null,trajectoryGroundController=null,trajectoryAtlas=null,trajectoryFaceMesh=null;
 let radialGlassStamp='',radialGlassAllocated=false;
 const preferences=window.QBitsPreferences;
+const mechanismDirectory={catalog:null,items:null,key:null,ui:null,view:'list',presentation:null,observing:null,lastImage:null,nextModel:0,nextThumb:0};
 let savedPreferences=preferences.load(window.localStorage),visuals=preferences.effective(savedPreferences),settingsScreen=null,lastVisualFrame=0,lastVisualCheck=null,previewViewport=null;
 let selectionHud=null;
 const visualRGB=key=>preferences.rgb(visuals[key]);
@@ -755,6 +756,11 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
 function releaseInputSource(source){for(const [id,holders]of [...controlHolds])if(holders.has(source+':'+id))dispatchControlAction(id,false,source,{cancelled:true});}
 function resetGameInputs(){pocketSweep=null;touchNavigation?.reset();keyboardInput?.clear();releaseInputSource('gamepad');gamepadActive=false;gamepadMove=[0,0];controller?.reset();if(hudInputActive){hudReturnCapture=false;setHudInput(false);}keys.clear();}
 function onPhysicalKeyDown(event){
+ if(mechanismDirectory.observing){
+  const action=window.QBitsControls?.keyboardAction(savedPreferences.controls.keyboard,event.code);
+  if(event.code==='Escape'||action==='tablet'){event.preventDefault();if(!event.repeat)endDirectoryObservation(true);}
+  return;
+ }
  if(traceCall)traceCall('onPhysicalKeyDown');
  if((event.code==='F2'||event.code==='F3')&&!event.defaultPrevented&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&
     document.body.dataset.booting!=='true'&&!document.hidden&&!settingsScreen?.capturingBinding&&!editableTarget(event.target)&&!editableTarget(document.activeElement)){
@@ -819,6 +825,7 @@ function onPhysicalMouseDown(event){
 }
 function onPhysicalMouseUp(event){if(playBenchmark?.active)return;if(keyboardInput?.up('Mouse'+event.button,event))event.preventDefault();else if(!keyboardInput||(event.button===0&&savedPreferences.controls?.keyboard.bindings.primary==='Mouse0'&&!controlHolds.has('primary')))onCanvasMouseUp(event);}
 function inputMenuScope(){
+ if(mechanismDirectory.observing)return tabletEl('directory-observation');
  if(workshopPanel?.isOpen)return panel;
  if(settingsScreen?.isOpen)return document.querySelector(document.querySelector('#settings-confirm').hidden?'#settings-screen':'#settings-confirm');
  if(!menu.hidden)return menu;if(!commandMenu.hidden)return commandMenu;if(!panel.hidden)return panel;
@@ -826,6 +833,7 @@ function inputMenuScope(){
  return document.querySelector(({menu:'#main-screen',pause:'#pause-screen',levels:'#levels-screen',codex:'#codex-screen',complete:'#chapter-complete'})[story.mode]||'#wake-screen');
 }
 function navigateControllerMenu(id){
+ if(mechanismDirectory.observing){if(['back','pause','confirm'].includes(id))endDirectoryObservation(true);return;}
  if(id==='back'||id==='pause'){if(settingsScreen?.isOpen){if(!document.querySelector('#settings-confirm').hidden)document.querySelector('#settings-keep').click();else settingsScreen.requestClose();}else handleKey(controlEvent('Escape',{},'gamepad'));return;}
  const scope=inputMenuScope(),nodes=[...(scope?.querySelectorAll('button,input,select')||[])].filter(el=>!el.disabled&&!el.hidden&&el.getClientRects?.().length);
  if(!nodes.length)return;let at=nodes.indexOf(document.activeElement);if(at<0){at=0;nodes[at].focus({preventScroll:true});}
@@ -3572,17 +3580,6 @@ function propellerVisualPose(g,part){if(g.virtualConveyor)return virtualConveyor
 }
 function flightPanelSubject(){return selected?.g?flightForGroup(selected.g):null;}
 function flightField(id){return document.querySelector('#flight-'+id);}
-function updateFlightFleet(){
- const list=flightField('fleet-list'),seen=new Set();list.replaceChildren();
- for(const g of groups){
-  if(seen.has(g)||!propellerLayout(g).length)continue;
-  const f=flightForGroup(g);if(!f)continue;f.component.forEach(member=>seen.add(member));
-  const button=document.createElement('button'),hub=f.modules[0];
-  button.type='button';button.textContent='Dron '+f.id+' · '+f.status;
-  button.addEventListener('click',()=>openFlightPanel({g:hub.g,part:hub.hub}));list.appendChild(button);
- }
- flightField('fleet').hidden=!list.children.length;
-}
 function routeOf(f){return f.modules[0].hub.mood.flight?.route||{loop:false,points:[]};}
 let flightEditorSubject=null,flightEditorStamp='';
 function drawFlightRoute(f){
@@ -3632,7 +3629,7 @@ function updateFlightPanel(){
 }
 function openFlightPanel(hit,editor=false){
  closeCommandMenu(false);pause();clearRotorSelection();selected=hit;multiSelection=[];selectedCargo=null;showTablet();updatePanel();switchPanelTab('mechanisms');
- if(editor)flightField('editor').open=true;
+ directoryFromSelection('flight',true);if(editor)flightField('editor').open=true;
  flightField(editor?'editor':'panel').scrollIntoView?.({block:'start'});
 }
 function showFlightMenu(hit,flight){
@@ -4642,6 +4639,7 @@ function configureGripper(partOrId,patch={}){
  if(grip&&robotGrips.has(hit.part.id))for(const equation of grip.constraint.equations){
   equation.maxForce=Math.max(12,config.capacity*5);equation.minForce=-equation.maxForce;
  }
+ if(!hit.part.mood.gripper)mechanismDirectory.catalog=null;
  hit.part.mood.gripper=config;return true;
 }
 function gripperFormSignature(g){
@@ -5209,7 +5207,7 @@ function returnRobotPosePanel(){
  const grip=robotGripperHit(arm.gripperId);
  if(grip)selected={g:grip.g,part:grip.part};
  robotPanelGripperId=arm.gripperId;pause();showTablet();
- switchPanelTab('mechanisms');updatePanel();const control=document.querySelector('#arm-pose-'+name);control.scrollIntoView?.({block:'nearest'});control.focus({preventScroll:true});
+ switchPanelTab('mechanisms');directoryFromSelection('arm',true);updatePanel();const control=document.querySelector('#arm-pose-'+name);control.scrollIntoView?.({block:'nearest'});control.focus({preventScroll:true});
 }
 function updateRobotPoseDraft(time=performance.now(),force=false){
  const draft=robotPoseDraft;if(!draft||!force&&time<draft.nextUpdate)return;
@@ -9010,7 +9008,7 @@ function updatePanel(){
  if(!panel.hidden)refreshTabletCharge(performance.now(),true);
 }
 function showArmControls(){
- switchPanelTab('mechanisms');document.querySelector('#arm-panel').scrollIntoView?.({block:'start'});
+ switchPanelTab('mechanisms');directoryFromSelection('arm',true);
 }
 function openPanel(){
  cancelUnitCreation();closeWorkshopPanel(false);cancelShelfPlacement();closeCommandMenu(false);
@@ -9025,10 +9023,10 @@ function openPanel(){
   }else selected=null;
  }
  if(panel.hidden)releaseForTablet();showTablet();updatePanel();switchPanelTab(tabletTab);
- if(selectedSensor())switchPanelTab('mechanisms');
- else if(selected?.part.mood.gripper||robotArmForGroup(selected?.g,selected?.part.id))showArmControls();
- else if(tabletMechanism(selected)||selectedRotors().length)switchPanelTab('mechanisms');
- else if(selectedCargo)switchPanelTab('cargo');
+ if(selectedSensor()||tabletMechanism(selected)||selectedRotors().length){
+  switchPanelTab('mechanisms');directoryFromSelection();
+ }else if(selectedCargo)switchPanelTab('cargo');
+ else if(tabletTab==='mechanisms')directoryFromSelection();
 }
 for(const name of ['mass','gravity','bounce','force','friction','damping','speed','maxCarry','maxSelect','rotationSpeed','grip'])document.querySelector('#'+name).addEventListener('input',event=>{
  if(openingProtected()){updatePanel();return;}
@@ -9471,13 +9469,12 @@ function drawBatteriesTransparent(){
  }
  gl.depthMask(true);gl.disable(gl.BLEND);
 }
-function drawRobotArmLights(){
- for(const arm of robotArms){
-  const base=robotGripperHit(arm.baseId);if(!base)continue;
+function drawRobotArmLights(){for(const arm of robotArms)drawRobotArmLight(arm);}
+function drawRobotArmLight(arm){
+  const base=robotGripperHit(arm.baseId);if(!base)return;
   const signal=robotArmSignal(arm),pulse=.32+.68*(.5-.5*Math.cos(simTime*Math.PI*2/2.8));
   const color=signal==='blocked'?[1,.12,.08,1]:signal==='off'?[.16,.24,.22,1]:[.14*(signal==='waiting'?pulse:1),.94*(signal==='waiting'?pulse:1),.48*(signal==='waiting'?pulse:1),1];
   drawBox(add(base.p,base.q.vmult(V(0,HALF+.004,0))),base.q,V(.021,.011,.021),color);
- }
 }
 function drawGripperMark(pose){
  const active=robotGrips.has(pose.part.id),config=pose.part.mood.gripper;
@@ -10804,6 +10801,7 @@ function clearSelection(){
  speech.nextHud=0;document.querySelector('#selection').textContent='';
 }
 function onCanvasMouseDown(event){
+ if(mechanismDirectory.observing)return;
  if(pocketSweep&&[0,2].includes(event.button))pocketSweep.pending=null;
  if(event.button===2&&gameInputActive()&&pocketInPlay()&&plainPocketClick(event)&&!faceBuildActive(creationPreview)){
   if(creationPreview?.pocketKind){cancelUnitCreation();farmPocketSelect(null);event.preventDefault();return;}
@@ -10858,7 +10856,8 @@ function onCanvasMouseDown(event){
    clearSelection();selectedCargo=cargo.cargo;updatePanel();switchPanelTab('cargo');
   }else if(tabletCanInspect(hit)){
    clearSelection();selected=hit;updatePanel();
-   switchPanelTab(selectedSensor()||tabletMechanism(hit)?'mechanisms':'cube');
+   const machine=selectedSensor()||tabletMechanism(hit);switchPanelTab(machine?'mechanisms':'cube');
+   if(machine)directoryFromSelection();
   }
   event.preventDefault();return;
  }
@@ -11084,7 +11083,7 @@ function handleSecondary(event){
   const conveyor=ownedConveyor||conveyorForGroup(hit.g);
   if(conveyor){
    openCommandMenu(partPose(hit.g,hit.part).p,'Cinta Q-bits · '+conveyorStatus(conveyor),[
-    {label:'Configurar cinta y extender…',run:()=>{closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');}},
+    {label:'Configurar cinta y extender…',run:()=>{closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');directoryFromSelection('belt',true);}},
     {label:'Seleccionar línea completa · ver flechas',run:()=>{selectConveyorLine(conveyor);captureMouse();}},
     {label:'Iniciar marcha de la línea',disabled:conveyorLine(conveyor).every(c=>c.running),run:()=>{if(startConveyorLine(conveyor))announce('Línea en marcha');else announce(conveyorStatus(conveyor));captureMouse();}},
     {label:'Detener tramo',disabled:!conveyor.running,run:()=>{stopConveyor(conveyor);announce(conveyorStatus(conveyor));captureMouse();}},
@@ -11122,7 +11121,7 @@ function selectedRotor(){return selected?.g?(rotorForPart(selected.part?.id)||ro
 function rotorMenuPoint(rotor){const members=rotorGroups(rotor);return members.length?members.reduce((v,g)=>add(v,mul(g.body.position,1/members.length)),V()):V(...camera);}
 function rotorControlSubject(){return activeRotorSet()||{name:'Selección de rotores',rotorIds:controlRotors().map(r=>r.id)};}
 function individualControlRotor(){const members=controlRotors();return members.length===1?members[0]:null;}
-function openRotorControls(){closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');}
+function openRotorControls(){closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');directoryFromSelection(selectedRotor()?.servo?'servo':'rotor',true);}
 function runRotorControls(patch){
  const members=controlRotors();if(!members.length)return false;
  if(!panel.hidden&&members.some(r=>r.enabled)&&patch.enabled!==false&&!patch.invert)return false;
@@ -11153,7 +11152,7 @@ function showRotorRotation(rotor,point=rotorMenuPoint(rotor)){
   {label:'Sentido antihorario',run:()=>run(-1)},
   {label:'Detener rotación',run:()=>{configureRotor(rotor,{enabled:false});captureMouse();}},
   {label:'Elegir lado que gira…',run:()=>showRotorSide(rotor,point)},
-  {label:'Motor · velocidad, fuerza y energía…',run:()=>{const g=rotorGroups(rotor)[rotor.moving==='a'?0:1],id=rotor.moving==='a'?rotor.aId:rotor.bId;selected={g,part:g.parts.find(p=>p.id===id)};showTablet();updatePanel();switchPanelTab('mechanisms');}},
+  {label:'Motor · velocidad, fuerza y energía…',run:()=>{const g=rotorGroups(rotor)[rotor.moving==='a'?0:1],id=rotor.moving==='a'?rotor.aId:rotor.bId;selected={g,part:g.parts.find(p=>p.id===id)};openRotorControls();}},
   {label:'Guardar mecanismo · Rotor',run:()=>{saveMechanism(rotor);captureMouse();}},
   {label:'Cerrar',run:()=>captureMouse()}
  ],rotorGroups(rotor)[0]);
@@ -11319,7 +11318,7 @@ function assemblerAction(station,action,value){
 function openAssemblerPanel(station){
  const base=rotorPart(station.C.baseId);selected={g:base.g,part:base.part};
  closeCommandMenu(false);showTablet();updatePanel();switchPanelTab('mechanisms');
- document.querySelector('#assembler-panel').scrollIntoView?.({block:'start'});
+ directoryFromSelection('assembler',true);
 }
 function assemblerChoices(c){
  return [...Object.entries(QBitsAssembler.recipes).map(([id,r])=>[id,r.label]),...(c.ports.plans||[]).map((r,i)=>['plan-'+i,r.name])];
@@ -11418,7 +11417,7 @@ for(const role of ['A','B','C'])document.querySelector('#assembler-extend-'+role
  const s=assemblerAt(tabletSubject());if(s)extendAssembler(s,role);
 });
 
-function conveyorPanelSubject(){const hit=held||selected,g=hit?.g;return g?(conveyorForPart(hit.part?.id)||conveyorForGroup(g)):null;}
+function conveyorPanelSubject(){const hit=(directoryVisible()&&mechanismDirectory.key?selected:held||selected),g=hit?.g;return g?(conveyorForPart(hit.part?.id)||conveyorForGroup(g)):null;}
 function conveyorPanelSnapshot(){
  const c=conveyorPanelSubject(),base=c?rotorPart(c.baseId):null,line=c?conveyorLine(c):[],supply=base?externalBatterySummary(base.g):null;
  const materials={},materialsWithSupports={};for(const kind of ['straight','left','right']){const recipe=conveyorBlueprintTemplate(kind,false),supported=conveyorBlueprintTemplate(kind,true);materials[kind]=recipe?blueprintMaterials(mechanismBlueprintShape(recipe)):'Plano en preparación';materialsWithSupports[kind]=supported?blueprintMaterials(mechanismBlueprintShape(supported)):materials[kind];}
@@ -11462,7 +11461,7 @@ function updateConveyorPanel(){if(!window.QBitsConveyorPanel||typeof conveyorBlu
 function builtInMechanismRecipes(){return [assemblerBlueprintTemplate(),cutterBlueprintTemplate(),propellerBlueprintTemplate(),robotArmBlueprintTemplate(),...(typeof conveyorBlueprintTemplate==='function'?['straight','left','right'].map(kind=>conveyorBlueprintTemplate(kind,false)):[])].filter(Boolean);}
 
 function updateMechanismPanel(){
- refreshSensorPanel();updateRobotArmPanel();updateConveyorPanel();updateAssemblerPanel();updateFlightFleet();updateFlightPanel();updateServoPanel();
+ refreshSensorPanel();updateRobotArmPanel();updateConveyorPanel();updateAssemblerPanel();updateFlightPanel();updateServoPanel();
  const targets=controlRotors(),rotor=targets[0]||selectedRotor(),set=activeRotorSet(),available=mechanismsAvailable(),rpm=rotor?.rpm??mechanismDefaults.rpm;
  const common=(field,format)=>targets.length>1&&targets.some(r=>r[field]!==targets[0][field])?'Varios':format(rotor?.[field]??mechanismDefaults[field]);
  document.querySelector('#mechanism-unlock').textContent=dodecaSandbox()?'Banco libre · todos los mecanismos disponibles.':sceneAuthoringActive&&hubMode==='setup'?'Editor · prepara los mecanismos iniciales. Las mejoras y el saldo de la misión son finitos.':mechanismsUnlocked()?'Mecanismos desbloqueados · tus planos utilizan piezas existentes.':'Tableta → Dodecaedros → Licencia de mecanismos · 24 Dodecaedros.';
@@ -11622,7 +11621,7 @@ function releaseForTablet(){
 let tabletPose=null, drawTabletMesh=null;
 function layoutTablet(){
  if(panel.hidden)return;
- const f=window.QBitsTabletView.placement(innerWidth,innerHeight,savedPreferences,['inventory','catalog'].includes(tabletTab)&&!workshopPanel?.isOpen,tabletTab==='catalog');
+ const f=window.QBitsTabletView.placement(innerWidth,innerHeight,savedPreferences,['inventory','catalog','mechanisms'].includes(tabletTab)&&!workshopPanel?.isOpen,tabletTab==='catalog');
  tabletPose=f;
  Object.assign(panel.style,{width:f.width+'px',height:f.height+'px',left:(f.x-f.width/2)+'px',
   top:(f.y-f.height/2)+'px',transform:'matrix3d('+f.pose.join(',')+')'});
@@ -11737,9 +11736,11 @@ const transportLabels={
  'battery-on':['power','Activar batería'],'battery-off':['power','Apagar batería'],
  'route-run':['march','Iniciar ruta'],'route-stop':['stop','Detener ruta']
 };
-const tabletMachineNames={assembler:'Acoplador',flight:'Dron',arm:'Brazo',gripper:'Pinza',belt:'Cinta',servo:'Servo',rotor:'Rotor'};
+const tabletMachineNames={assembler:'Acoplador',flight:'Dron',arm:'Brazo',gripper:'Pinza',sensor:'Sensor',belt:'Cinta',servo:'Servo',rotor:'Rotor'};
 function tabletMechanism(hit){
  if(!hit)return null;
+ const entry=mechanismDirectory.key&&directoryVisible()&&mechanismDirectory.items?.get(mechanismDirectory.key);
+ if(entry&&mechanismDirectory.subjectId===hit.part.id&&entry.groups.includes(hit.g))return {kind:entry.kind,id:entry.id};
  const flight=flightForGroup(hit.g);
  if(flight)return {kind:'flight',id:flight.id};
  const ownBelt=conveyorForPart(hit.part.id);
@@ -11848,6 +11849,7 @@ function showTablet(){
  panel.hidden=false;touchNavigation?.sync();tabletPreferences();syncTabletMode();tabletNextChargeRead=0;refreshTabletCharge(performance.now());
 }
 function stowTablet(){
+ if(mechanismDirectory.observing){endDirectoryObservation(true);return;}
  if(panel.hidden)return;
  if(held?.family&&storageContext?.family===held.family&&!held.latched)releaseQubit(false);
  setStorageContext(null);
@@ -12200,13 +12202,14 @@ function buyStoreOffer(id,destination,shown){
  if(playerPocket.qbits.length&&farmAvailable()&&farmPocketPrepareMechanism(offer.entry.id))return {ok:true,message:'Confirma dónde montar el plano con tus piezas.'};
  const ok=beginBlueprintPlacement(mechanismBlueprintShape(record));return {ok,message:ok?'Coloca el plano e integra sus piezas.':'Este plano no se puede colocar aquí.'};
 }
-function selectTabletGroup(id){switchPanelTab(tabletSections[id].tabs.find(tab=>!['inventory','catalog'].includes(tab)));}
+function selectTabletGroup(id){if(id==='machines'&&directoryVisible()){directoryNavigate('list');return;}switchPanelTab(tabletSections[id].tabs.find(tab=>!['inventory','catalog'].includes(tab)));}
 function switchPanelTab(name){
+ if(name!=='mechanisms')endDirectoryObservation();
  if(!tabletPages[name])return;
  if(name==='inventory'&&!pocketInPlay()&&!storageContext?.family)name='cube';
  if(name!=='inventory')setStorageContext(null);
  if(['inventory','catalog'].includes(name)&&!['inventory','catalog'].includes(tabletTab))tabletTabBeforeInventory=tabletTab;
- tabletTab=name;const group=Object.keys(tabletSections).find(id=>tabletSections[id].tabs.includes(name));
+ const changedTab=tabletTab!==name;tabletTab=name;const group=Object.keys(tabletSections).find(id=>tabletSections[id].tabs.includes(name));
  panel.dataset.group=group;tabletPreferences();
  tabletEl('tablet-center').scrollTop=0;
  tabletEl('tablet-group-title').textContent=tabletSections[group].label;tabletEl('tablet-title').textContent=tabletPages[name][0];
@@ -12219,33 +12222,287 @@ function switchPanelTab(name){
   button.setAttribute('aria-selected',String(tab===name));
  }
  syncTabletMode();
- drawMachineLinks();
+ if(name==='mechanisms'){if(changedTab)directoryFromSelection();else syncDirectory();}
  if(name==='mission')missionRender(true);
  farmPocketRender();
  if(name==='catalog')drawTabletCatalog(storeOpeningCategory);
  if(name==='cargo'&&story.scene==='lab'&&!puzzle.active)updateRoomPopulation();
 }
-const machineLinks=[
- ['servo-panel','Servos','Ajusta los límites, la velocidad y la marcha de las articulaciones.'],
- ['flight-panel','Vuelo','Configura la altura, las paradas y los puntos de la trayectoria.'],
- ['arm-panel','Brazo','Ajusta la posición inicial y los puntos A y B antes de iniciar la secuencia.'],
- ['assembler-panel','Acoplador','Elige el producto y el sentido del acople.'],
- ['conveyor-panel','Cintas','Prueba el sentido de la línea y comprueba la carga del tramo.'],
- ['sensor-panel','Sensor','Elige qué detecta el sensor, el destino y la acción que ejecutará.'],
- ['create-rotor','Rotores','Selecciona un rotor o un conjunto para ajustar el sentido, la fuerza y la velocidad.']
-];
-function drawMachineLinks(){
- const nav=tabletEl('machine-links');nav.replaceChildren();nav.hidden=tabletTab!=='mechanisms';if(nav.hidden)return;
- for(const [id,name,help] of machineLinks){
-  const section=tabletEl(id);if(section.hidden)continue;
-  const button=document.createElement('button');button.type='button';button.textContent=name;
-  button.addEventListener('click',()=>{
-   for(const other of nav.children)other.setAttribute('aria-pressed',String(other===button));
-   tabletEl('tablet-help').textContent=help;section.scrollIntoView?.({block:'start'});
-  });
-  nav.append(button);
+// A directory entry points to an installed controller and the physical component it belongs to.
+// The topology index changes when pieces are joined, removed or restored from a save.
+function directoryInstances(){
+ const topology=mechanicalTopologyIndex(),cached=mechanismDirectory.catalog;
+ if(cached&&cached.topology===topology&&cached.belts===conveyors.length&&cached.arms===robotArms.length)return cached.items;
+ const items=new Map(),internalRotors=new Set(),armTips=new Set(),lanes=new Set();
+ function add(kind,id,partId,source,label){
+  const hit=topology.parts.get(partId);if(!hit)return;
+  const component=mechanicalComponentGroups(hit.g);if(!component)return;
+  const key=kind+'-'+id;
+  items.set(key,{key,kind,id,partId,source,groups:component,name:label+' · '+id});
+ }
+ const seen=new Set();
+ for(const g of groups){
+  if(seen.has(g)||!propellerLayout(g).length)continue;
+  const flight=flightForGroup(g);if(!flight)continue;
+  for(const member of flight.component)seen.add(member);
+  add('flight',flight.id,flight.modules[0].hub.id,flight,'Dron');
+ }
+ for(const arm of robotArms){
+  armTips.add(arm.gripperId);for(const r of robotArmRotors(arm))internalRotors.add(r);
+  add('arm',arm.gripperId,arm.gripperId,arm,'Brazo robótico');
+ }
+ for(const station of assemblerStations()){
+  for(const lane of [station.A,station.B,station.C])lanes.add(lane);
+  add('assembler',station.C.id,station.C.baseId,station,'Acoplador');
+ }
+ for(const belt of conveyors){
+  for(const r of conveyorRotors(belt))internalRotors.add(r);
+  if(!lanes.has(belt))add('belt',belt.id,belt.baseId,belt,({straight:'Cinta recta',left:'Cinta izquierda',right:'Cinta derecha'})[belt.kind]||'Cinta');
+ }
+ for(const r of rotors)if(!internalRotors.has(r))add(r.servo?'servo':'rotor',r.id,r.aId,r,r.servo?'Servo '+(r.servo.kind==='hinge'?'bisagra':'pivote'):'Rotor');
+ for(const {part} of topology.parts.values()){
+  if(part.mood.gripper&&!armTips.has(part.id))add('gripper',part.id,part.id,part,'Pinza');
+  if(QBitsWorkshop.hasSensor(part))add('sensor',part.id,part.id,part,'Sensor');
+ }
+ mechanismDirectory.catalog={topology,belts:conveyors.length,arms:robotArms.length,items};
+ return items;
+}
+function directoryEntryFor(hit,kind=null){
+ if(!hit)return null;
+ const items=directoryInstances(),id=hit.part.id;
+ if(kind==='arm'&&hit.part.mood.gripper){const grip=items.get('arm-'+id)||items.get('gripper-'+id);if(grip)return grip;}
+ if(!kind){
+  const own=conveyorForPart(id),station=assemblerForBelt(own);
+  if(station)return items.get('assembler-'+station.C.id);
+  if(own)return items.get('belt-'+own.id);
+ }
+ // A clicked sensor, propeller hub, roller or gripper can belong to a larger assembly.
+ const direct=kind?null:QBitsWorkshop.hasSensor(hit.part)?items.get('sensor-'+id):
+  hit.part.mood.gripper?(items.get('arm-'+id)||items.get('gripper-'+id)):null;
+ if(direct)return direct;
+ if(!kind){
+  const directArm=robotArms.find(a=>a.baseId===id||a.joints.some(j=>j.aId===id||j.bId===id));
+  if(directArm)return items.get('arm-'+directArm.gripperId);
+  const machine=tabletMechanism(hit);if(machine)return items.get(machine.kind+'-'+machine.id)||null;
+ }
+ for(const item of items.values())if(item.kind===kind&&item.partId===id)return item;
+ for(const item of items.values())if(item.kind===kind&&item.groups.includes(hit.g))return item;
+ return null;
+}
+function directoryVisible(){
+ return !panel.hidden&&tabletTab==='mechanisms'&&!workshopPanel?.isOpen;
+}
+function directoryStatus(item){
+ const s=item.source;
+ switch(item.kind){
+ case 'flight':return s.status;
+ case 'arm':return robotArmStatus(s);
+ case 'belt':return conveyorStatus(s);
+ case 'assembler':return assemblerStatus(s);
+ case 'gripper':return robotGrips.has(item.partId)?'Sujetando un objeto':'Pinza libre';
+ case 'sensor':return ({contact:'Contacto frontal',laser:'Proximidad láser',motion:'Movimiento',weight:'Peso'})[sensorConfig(s).mode]||'Sensor';
+ default:return s.stalled?'Atascado':s.enabled?'En marcha':'Detenido';
  }
 }
+function directoryActivity(item){
+ const s=item.source;
+ switch(item.kind){
+ case 'flight':{
+  const f=flightSnapshot(s);
+  return [s.status,(s.trip?'Punto '+Math.min(s.trip.index+1,s.trip.points.length)+' de '+s.trip.points.length+' · ':'')+s.modules.length+' '+(s.modules.length===1?'hélice':'hélices')+' · Altura '+f.height.toFixed(2)+' m · Carga '+formatWeight(f.load)+' u · '+Math.round(f.supply.storedJ)+' J'];
+ }
+ case 'arm':return [robotArmStatus(s),'Ciclos '+s.cycles+' · Carga '+tabletEl('arm-load').textContent+' · '+tabletEl('arm-energy').textContent];
+ case 'belt':return [conveyorStatus(s),(s.direction===-1?'Inversa':'Avance')+' · '+tabletEl('conveyor-speed').textContent+' · Carga '+tabletEl('conveyor-load').textContent+' · '+tabletEl('conveyor-energy').textContent];
+ case 'assembler':return [assemblerStatus(s),tabletEl('assembler-flow').textContent+' · '+assemblerProduct(s.C).label];
+ case 'sensor':return [tabletEl('sensor-reading').textContent,directoryStatus(item)];
+ case 'gripper':return [directoryStatus(item),'Capacidad de la pinza '+s.mood.gripper.capacity+' u'];
+ case 'servo':return [directoryStatus(item),tabletEl('servo-angle').textContent];
+ default:return [directoryStatus(item),Math.abs(s.actualRpm||0).toFixed(1)+' rpm reales · Objetivo '+s.rpm+' rpm'];
+ }
+}
+function syncDirectory(){
+ if(!directoryVisible())return;
+ const state=mechanismDirectory;
+ state.ui??=window.QBitsMechanismDirectory.create({choose:chooseDirectoryEntry,navigate:directoryNavigate,command:runDirectoryCommand});
+ const items=directoryInstances();
+ if(state.items!==items){state.items=items;state.ui.reconcile(items);state.lastImage=null;}
+ const item=items.get(state.key);
+ if(state.key&&!item){
+  endDirectoryObservation();state.key=null;state.view='list';
+  if(selected?.part&&!mechanicalPartIndex().has(selected.part.id))selected=null;
+ }
+ const stamp=[state.key,state.view].join('/');
+ if(stamp!==state.presentation){state.presentation=stamp;state.ui.present(item,state.view);redraw=true;}
+ return item;
+}
+function directoryPrimary(item){
+ const s=item.source;
+ switch(item.kind){
+ case 'flight':return s.enabled?'flight-land':'flight-start';
+ case 'arm':return s.running||s.jogging?'arm-stop':'arm-start';
+ case 'gripper':return robotGrips.has(item.partId)?'arm-release':'arm-grab';
+ case 'belt':return 'conveyor-toggle';
+ case 'assembler':return 'assembler-toggle';
+ case 'rotor':case 'servo':return item.kind+(s.enabled?'-stop':'-start');
+ default:return null;
+ }
+}
+function runDirectoryCommand(key,id){
+ if(!directoryVisible()||mechanismDirectory.key!==key||mechanismDirectory.view!=='detail')return;
+ const item=directoryInstances().get(key),hit=tabletSubject();
+ if(!item||!hit||directoryPrimary(item)!==id)return;
+ const current=directoryEntryFor(hit,item.kind);if(current?.key!==key)return;
+ const button=Array.from(tabletEl('tablet-transport').children).find(b=>b.dataset.command===id&&Number(b.dataset.part)===hit.part.id);
+ if(button&&!button.disabled)runTabletCommand(button);
+ refreshDirectory();
+}
+function refreshDirectory(){
+ const item=syncDirectory();if(!directoryVisible())return;
+ const state=mechanismDirectory;
+ for(const row of state.items.values()){
+  const button=state.ui.rows.get(row.key)?.button;
+  if(row===item||(!button?.hidden&&state.ui.isVisible(row.key)))state.ui.rowStatus(row.key,directoryStatus(row));
+ }
+ if(!item||state.view!=='detail'||state.observing)return;
+ const base=rotorPart(item.partId);if(!base)return;
+ const id=directoryPrimary(item),source=id&&tabletEl(id);
+ let phase;
+ if(item.kind==='arm')phase=item.source.running?({wait:0,grab:1,carry:2,release:3,return:4,home:4}[item.source.state]??-1):-1;
+ state.ui.commandAndSequence(source?{id,disabled:source.disabled,label:source.textContent||transportLabels[id][1]}:null,phase);
+ const [status,reading]=directoryActivity(item);
+ state.ui.update(item,status,reading,item.groups.reduce((n,g)=>n+g.parts.length,0)+' piezas · X '+base.p.x.toFixed(1)+' m · Z '+base.p.z.toFixed(1)+' m');
+}
+function directoryShow(item,view='detail'){
+ const state=mechanismDirectory;
+ if(state.key!==item?.key||state.view!==view){state.lastImage=null;state.presentation=null;}
+ state.key=item?.key||null;state.subjectId=item?selected?.part.id:null;state.view=view;syncDirectory();
+}
+function chooseDirectoryEntry(key){
+ if(!directoryVisible())return;
+ const item=directoryInstances().get(key),hit=item&&mechanicalPartIndex().get(item.partId);if(!hit)return;
+ clearSelection();selected={g:hit.g,part:hit.part};
+ // A directory row addresses one motor even when it belongs to a named set.
+ if(item.kind==='servo'||item.kind==='rotor')selectedRotorIds=[item.id];
+ directoryShow(item);updatePanel();refreshDirectory();refreshTabletCharge(performance.now(),true);
+ mechanismDirectory.ui.focus('overview');
+}
+function directoryFromSelection(kind=null,settings=false){
+ if(selectedRotors().length>1){directoryTools('rotor');return;}
+ const item=directoryEntryFor(tabletSubject(),kind);
+ if(item){directoryShow(item,settings?'settings':'detail');refreshDirectory();}
+ else if(settings){directoryTools(kind);}
+ else directoryShow(null,'list');
+}
+function directoryTools(kind){
+ const choice=['arm','belt','servo'].includes(kind)?kind:'rotor';
+ tabletEl('directory-tool-kind').value=choice;tabletEl('directory-controls').dataset.tool=choice;
+ directoryShow(null,'tools');
+}
+function directoryNavigate(action){
+ if(action==='return'){endDirectoryObservation(true);return;}
+ if(!directoryVisible())return;
+ const item=directoryInstances().get(mechanismDirectory.key);
+ if(action==='list'){
+  const key=mechanismDirectory.key;directoryShow(null,'list');mechanismDirectory.ui.focusRow(key);return;
+ }
+ if(action==='tools'){directoryTools();mechanismDirectory.ui.focus('tool-kind');return;}
+ if(!item)return;
+ if(action==='locate'){
+  resetGameInputs();mechanismDirectory.observing=item.key;panel.dataset.observing='true';
+  tabletEl('directory-observed').textContent=item.name;tabletEl('directory-observation').hidden=false;
+  mechanismDirectory.ui.focus('return');redraw=true;return;
+ }
+ directoryShow(item,action);refreshDirectory();
+}
+function endDirectoryObservation(focus=false){
+ if(!mechanismDirectory.observing)return;
+ mechanismDirectory.observing=null;delete panel.dataset.observing;tabletEl('directory-observation').hidden=true;
+ if(focus)mechanismDirectory.ui.focus('locate');redraw=true;
+}
+function directoryBounds(item){
+ const min=V(Infinity,Infinity,Infinity),max=V(-Infinity,-Infinity,-Infinity);
+ for(const g of item.groups){
+  if(g.virtualConveyor)syncVirtualConveyorGroup(g);
+  const box=bounds(g);
+  for(const k of ['x','y','z']){min[k]=Math.min(min[k],box.min[k]);max[k]=Math.max(max[k],box.max[k]);}
+ }
+ return {min,max};
+}
+function directoryRoomView(){
+ if(!mechanismDirectory.observing)return null;
+ const item=directoryVisible()&&directoryInstances().get(mechanismDirectory.observing);
+ if(!item){endDirectoryObservation();return null;}
+ const aspect=(canvas.width||canvas.clientWidth||1)/(canvas.height||canvas.clientHeight||1);
+ const view=window.QBitsMechanismDirectory.viewOf(directoryBounds(item),aspect,heldFocus.focal,room);
+ const {yaw:y,pitch:p}=view;
+ view.basis={forward:V(-Math.sin(y)*Math.cos(p),Math.sin(p),-Math.cos(y)*Math.cos(p)),right:V(Math.cos(y),0,-Math.sin(y)),up:V(Math.sin(y)*Math.sin(p),Math.cos(p),Math.cos(y)*Math.sin(p))};
+ return view;
+}
+// Draw the same physical parts, skins and glass as the room. The room redraws
+// immediately afterwards, before the shared WebGL canvas is presented.
+function paintDirectoryModel(item,target){
+ const ctx=target.getContext('2d');if(!ctx)return false;
+ const scale=Math.min(1,canvas.width/target.width,canvas.height/target.height);
+ const w=Math.max(1,Math.floor(target.width*scale)),h=Math.max(1,Math.floor(target.height*scale));
+ // For small assemblies, fit the real vertices (an elbow or propeller occupies
+ // only a fraction of its diagonal bounding box). Large builds use cached bounds.
+ const count=item.groups.reduce((n,g)=>n+g.parts.length,0),vertices=count<=128?[]:null;
+ if(vertices)for(const g of item.groups)for(const part of g.parts){
+  const pose=propellerVisualPose(g,part);
+  for(const v of unitProfile(part).vertices)vertices.push(add(pose.p,pose.q.vmult(v)));
+ }
+ const focal=3.2,view=window.QBitsMechanismDirectory.viewOf(directoryBounds(item),w/h,focal,null,vertices);
+ restoreSceneProgram();applyVisualUniforms();
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.enable(gl.SCISSOR_TEST);gl.scissor(0,0,w,h);gl.viewport(0,0,w,h);
+ gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
+ try{
+  gl.clearColor(.776,.839,.824,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniform1f(uniforms.uAspect,w/h);gl.uniform1f(uniforms.uFocal,focal);
+  gl.uniform2f(uniforms.uLook,view.yaw,view.pitch);gl.uniform3fv(uniforms.uCamera,view.eye);
+  gl.uniform1f(uniforms.uJitter,0);gl.uniform1f(uniforms.uFocusMask,0);
+  for(const g of item.groups){
+   drawGroupSolid(g);
+   for(const part of g.parts){
+    if(part.mood.workshop&&QBitsWorkshop.hasSensor(part))drawSensorFixture(g,part,false);
+    if(validCutterConfig(part.mood.cutter))drawMountedCutter(g,part,false);
+    if(part.mood.trajectory){
+     const node=trajectorySystem?.nodes.get(part.id);if(node){bindTrajectoryAtlas();drawTrajectoryTag(node);}
+    }
+   }
+  }
+  const members=new Set(item.groups),parts=mechanicalPartIndex();
+  for(const belt of conveyors)if(members.has(parts.get(belt.baseId)?.g))drawConveyorSurfaces(conveyorSurfacePoses(belt),belt.phase||0,belt.running);
+  for(const station of assemblerStations())if(members.has(parts.get(station.C.baseId)?.g))drawAssembler(station);
+  for(const arm of robotArms)if(members.has(parts.get(arm.baseId)?.g))drawRobotArmLight(arm);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+  for(const g of item.groups)for(const pack of batteryVisualPacks(g))drawBatteryGlass(pack);
+  ctx.drawImage(canvas,0,canvas.height-h,w,h,0,0,target.width,target.height);
+  return true;
+ }finally{
+  gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);gl.clearColor(1,1,1,1);
+  gl.viewport(0,0,canvas.width,canvas.height);gl.uniform1f(uniforms.uAspect,canvas.width/canvas.height);
+ }
+}
+function paintDirectory(time){
+ const state=mechanismDirectory;
+ if(!directoryVisible()||state.observing||!state.ui||state.view==='tools')return;
+ const item=syncDirectory();
+ if(item&&state.view==='detail'&&(state.lastImage!==item||time>=state.nextModel)){
+  const changed=state.lastImage!==item||item.groups.some(g=>g.body.sleepState!==CANNON.Body.SLEEPING)||
+   item.source.enabled||item.source.running||item.source.C?.running;
+  state.nextModel=time+650;
+  if(changed&&(state.lastImage!==item||!state.lastWasDetail||!state.ui.nextThumb())){
+   paintDirectoryModel(item,state.ui.model);state.lastImage=item;state.lastWasDetail=true;return;
+  }
+ }
+ if(time<state.nextThumb)return;
+ const pending=state.ui.nextThumb();if(!pending)return;
+ const entry=state.items.get(pending.key);
+ if(entry)pending.row.painted=paintDirectoryModel(entry,pending.row.thumb);
+ state.nextThumb=time+100;state.lastWasDetail=false;
+}
+
+tabletEl('directory-tool-kind').addEventListener('change',event=>{tabletEl('directory-controls').dataset.tool=event.target.value;});
 function tabletWheel(event){
  if(panel.hidden||!event.deltaY)return;
  if(!event.shiftKey&&(storeVisible()||workshopPanel?.isOpen||event.target?.closest?.('#tablet-center, .tablet-guide')))return;
@@ -12588,13 +12845,16 @@ function prepareTrajectoryRibbon(owner,route,points){
  if(start)floor.unshift(V(start.x,y,start.z));if(end)floor.push(V(end.x,y,end.z));
  owner.projectedPoints=QBitsRouteGeometry.orthogonal(floor).map(p=>V(p.x,p.y,p.z));
 }
-function drawTrajectories(){
- if(!trajectorySystem?.nodes.size)return;ensureTrajectoryAtlas();gl.activeTexture(gl.TEXTURE0+3);gl.bindTexture(gl.TEXTURE_2D,trajectoryAtlas);gl.uniform1i(uniforms.uTrajectoryAtlas,3);gl.activeTexture(gl.TEXTURE0);
- const activeRoutes=new Set();for(const run of trajectorySystem.followers.values())activeRoutes.add(run.routeId);
- for(const node of trajectorySystem.nodes.values()){
-  if(!renderGroupVisible(node.g))continue;const pose=partPose(node.g,node.part),route=trajectorySystem.routeFor(node.part.id),at=offset=>add(pose.p,pose.q.vmult(V(offset,0,0)));
+function bindTrajectoryAtlas(){ensureTrajectoryAtlas();gl.activeTexture(gl.TEXTURE0+3);gl.bindTexture(gl.TEXTURE_2D,trajectoryAtlas);gl.uniform1i(uniforms.uTrajectoryAtlas,3);gl.activeTexture(gl.TEXTURE0);
+}
+function drawTrajectoryTag(node){
+ const pose=partPose(node.g,node.part),route=trajectorySystem.routeFor(node.part.id),at=offset=>add(pose.p,pose.q.vmult(V(offset,0,0)));
   drawBox(at(HALF+.0003),pose.q,V(.0005,.080,.080),[.75,.8,.8,1]);gl.uniform1f(uniforms.uTrajectoryGlyph,route?.glyph??-1);drawAsset(trajectoryFaceMesh,at(HALF+.0008),pose.q,V(1,.072,.072),[1,1,1,1],20);
- }
+}
+function drawTrajectories(){
+ if(!trajectorySystem?.nodes.size)return;bindTrajectoryAtlas();
+ const activeRoutes=new Set();for(const run of trajectorySystem.followers.values())activeRoutes.add(run.routeId);
+ for(const node of trajectorySystem.nodes.values())if(renderGroupVisible(node.g))drawTrajectoryTag(node);
  for(const route of trajectorySystem.routes.values()){
   const displayed=route.displayPoints||route.polyline?.points;if(!route.endId||!displayed?.length||!renderPointsVisible(displayed,.4))continue;
   prepareTrajectoryRibbon(route,route,displayed);
@@ -14291,6 +14551,7 @@ document.addEventListener('webkitfullscreenchange',syncFullscreenButton);
 const chapters=[['00','El primer encuentro','Prólogo · tomar, mover y enfriar'],['01','Primer contacto','Llevar un Q-bit a un destino'],['02','Cada uno por su camino','Dos destinos independientes'],['03','Dos lados','Dos botones simultáneos'],['04','Juntos pesamos más','Dos Q-bits en un botón'],['05','La primera unión','Dos piezas · circuito de líquido'],['06','Cambiar de forma','Tres puertas · L, cuadrado y T'],['07','Seis piezas','Rectángulo y escalera'],['08','Salimos juntos','Seis compañeros · fin del primer bloque'],['09','La fuente','Conocer al equipo · transformar materia'],['10','El camino de vuelta','Dos estaciones · transporte y descanso'],['11','Dos rutas','Elegir materia y organizar al equipo'],['12','La instalación','Tres estaciones · el equipo completo']];
 const ui={main:document.querySelector('#main-screen'),pause:document.querySelector('#pause-screen'),levels:document.querySelector('#levels-screen'),complete:document.querySelector('#chapter-complete'),dialogue:document.querySelector('#story-dialogue'),text:document.querySelector('#story-text'),speaker:document.querySelector('#story-speaker'),choices:document.querySelector('#story-choices'),objective:document.querySelector('#story-objective'),veil:document.querySelector('#scene-veil'),top:document.querySelector('#eye-top'),bottom:document.querySelector('#eye-bottom'),cooling:document.querySelector('#cooling-track'),marker:document.querySelector('#world-label')};
 function gameMode(mode){
+ if(mode!=='playing')endDirectoryObservation();
  if(automationMission)document.getElementById('mission-hud').hidden=mode!=='playing';
  if(mode!==story.mode){
   if(mode==='playing')frozenSaveMode=null;
@@ -14513,6 +14774,9 @@ function drawStoryGlass(){
 }
 const storyTargetMesh=buildLathe([[.88,.006],[1,.006]],72);
 function clearNarrativeScene(){
+ endDirectoryObservation();
+ Object.assign(mechanismDirectory,{catalog:null,items:null,key:null,view:'list',presentation:null,lastImage:null});
+ mechanismDirectory.ui?.reconcile(new Map());
  clearEquipmentFinishes();
  if(automationMission&&!missionRestoring)missionDeactivate();
  quietCanvas=null;
@@ -16994,7 +17258,7 @@ function linkContactSensor(sensorId,target){
 }
 function unlinkContactSensor(sensorId){const hit=rotorPart(sensorId);if(!hit)return false;linkedSensorParts.delete(hit.part);delete hit.part.mood.sensorLink;contactStates.delete(sensorId);return true;}
 function showSensorMenu(hit){
- clearRotorSelection();selected={g:hit.g,part:hit.part};closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');sensorField('panel').scrollIntoView?.({block:'start'});
+ clearRotorSelection();selected={g:hit.g,part:hit.part};closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');directoryFromSelection('sensor',true);
 }
 function sensorField(name){return document.querySelector('#sensor-'+name);}
 function selectedSensor(){return selected?.part&&QBitsWorkshop.hasSensor(selected.part)?rotorPart(selected.part.id):null;}
@@ -17484,11 +17748,14 @@ function drawCutterTube(beam,rayLength){
  drawAsset(mesh,beam.origin,beam.q,V(length,.0078,.0078),[1,.43,.07,1],3);
  drawAsset(mesh,beam.origin,beam.q,V(length,.0048,.0048),[1,.76,.26,1],3);
 }
+function drawMountedCutter(g,part,showBeam){
+  const run=cutterRuns.get(part.id),active=!!run?.enabled,color=run?.status?.includes('ocupada')||run?.status?.startsWith('Sin energía')?[1,.18,.08,1]:active?[1,.48,.09,1]:[.32,.25,.14,1];drawCutterHead(partPose(g,part),part.mood.cutter,color);
+  if(showBeam&&active&&run.role==='source'&&run.beam)drawCutterTube(run.beam,run.rayLength??run.beam.distance);
+}
 function drawCutters(){
  for(const g of groups)for(const part of g.parts){
   if(!validCutterConfig(part.mood.cutter)||!renderGroupVisible(g))continue;
-  const run=cutterRuns.get(part.id),active=!!run?.enabled,color=run?.status?.includes('ocupada')||run?.status?.startsWith('Sin energía')?[1,.18,.08,1]:active?[1,.48,.09,1]:[.32,.25,.14,1];drawCutterHead(partPose(g,part),part.mood.cutter,color);
-  if(active&&run.role==='source'&&run.beam)drawCutterTube(run.beam,run.rayLength??run.beam.distance);
+  drawMountedCutter(g,part,true);
  }
  for(const effect of cutterEffects){
   const remaining=Math.max(0,effect.left/CUTTER_FLASH_SECONDS),spread=(1-remaining)*.065,size=.020*Math.sqrt(remaining);
@@ -17502,7 +17769,18 @@ function drawWorkshop(){
  drawCutters();
  // Furniture is drawn once by drawStoryWorld using the same oriented solids
  // as its Cannon colliders. Only fitted-piece indicators are drawn here.
- for(const g of groups)for(const part of g.parts)if(part.mood.workshop&&QBitsWorkshop.hasSensor(part)){const pose=partPose(g,part),face=sensorFace(part),point=add(pose.p,pose.q.vmult(add(face.center,mul(face.normal,.004)))),r=sensorTarget(part),tipQ=Q();tipQ.setFromVectors(V(1,0,0),face.normal);drawBox(point,pose.q.mult(tipQ),V(.009,.023,.023),r?[.25,.8,.49,1]:[.7,.57,.25,1]);if(altDown()&&sensorConfig(part).mode==='laser'){const beam=sensorBeam({g,part,...pose},sensorConfig(part).range,new Set(rotorConnectedGroups([g]).map(member=>member.body)));drawLines([beam.origin,beam.end],[1,.24,.12,1]);}if(r){const tip=sensorNearest(pose,r).point;drawLines([point,tip],[.2,.7,.43,.7]);}}
+ for(const g of groups)for(const part of g.parts)if(part.mood.workshop&&QBitsWorkshop.hasSensor(part))drawSensorFixture(g,part,true);
+}
+function drawSensorFixture(g,part,showLinks){
+ const pose=partPose(g,part),face=sensorFace(part),point=add(pose.p,pose.q.vmult(add(face.center,mul(face.normal,.004)))),r=sensorTarget(part),tipQ=Q();
+ tipQ.setFromVectors(V(1,0,0),face.normal);
+ drawBox(point,pose.q.mult(tipQ),V(.009,.023,.023),r?[.25,.8,.49,1]:[.7,.57,.25,1]);
+ if(!showLinks)return;
+ if(altDown()&&sensorConfig(part).mode==='laser'){
+  const beam=sensorBeam({g,part,...pose},sensorConfig(part).range,new Set(rotorConnectedGroups([g]).map(member=>member.body)));
+  drawLines([beam.origin,beam.end],[1,.24,.12,1]);
+ }
+ if(r)drawLines([point,sensorNearest(pose,r).point],[.2,.7,.43,.7]);
 }
 function workshopGrip(g){return g.family?1:g.parts.reduce((n,p)=>n+QBitsWorkshop.movementFactors(p).grip,0)/Math.max(1,g.parts.length);}
 
@@ -18379,10 +18657,11 @@ function renderScene(time=performance.now(),quietState=null){
  quietCanvas=null;
  if(traceCall)traceCall('renderScene');
   const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
-  const farmView=farmCinema?farmCameraView():null;
-  beginVisibilityFrame(farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
+  paintDirectory(time);
+  const machineView=directoryRoomView(),farmView=farmCinema?farmCameraView():null;
+  beginVisibilityFrame(machineView||farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
   if(measured&&!cullingLab.benchmark){cullingLab.gpu??=window.QBitsCulling.createGpuTimer(gl);cullingLab.gpu.poll();cullingLab.gpu.begin();}
-  cullingLab.renderView=cullingLab.observer&&story.mode==='playing'&&story.scene==='lab'?cullingObserverView():farmView;
+  cullingLab.renderView=machineView||(cullingLab.observer&&story.mode==='playing'&&story.scene==='lab'?cullingObserverView():farmView);
   try{
   const destination=postEffects?.begin(canvas.width,canvas.height,visuals)||null;
   const focused=!cullingLab.renderView&&heldFocus.amount>.001&&ensureFocusPass();
@@ -18396,7 +18675,7 @@ function renderScene(time=performance.now(),quietState=null){
   gl.uniform2f(uniforms.uLook,cullingLab.renderView?.yaw??yaw,cullingLab.renderView?.pitch??pitch);
   drawFarmRoom();
   drawStoryWorld();drawQubits(quietState);drawStoryGlass();drawDodecahedra();
-  if(cullingLab.renderView&&!farmView)drawCullingObserver();
+  if(cullingLab.renderView&&!farmView&&!machineView)drawCullingObserver();
   if(focused)compositeHeldFocus(destination);
   if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();if(measured){const passes=visuals.bloom&&visuals.bloomStrength>0?3:1;renderCounts.calls+=passes;renderCounts.triangles+=passes*2;}}
   const glass=radialGlassFrame(time);
@@ -18410,7 +18689,7 @@ function renderScene(time=performance.now(),quietState=null){
     if(radialGlassAllocated){radialGlass.release();radialGlassAllocated=false;}
     unitRadial?.setGlassActive(false);
   }
-  if((!panel.hidden||panel.dataset.stowing) && tabletPose && story.mode==='playing'){
+  if(!machineView&&(!panel.hidden||panel.dataset.stowing) && tabletPose && story.mode==='playing'){
     const progress=clamp((time-tabletMotionStart)/170,0,1);
     const lift=tabletReducedMotion.matches?0:28*(panel.hidden?progress*progress:(1-progress)**2);
     panel.style.translate=lift?('0 '+lift+'px'):'none';
@@ -18488,6 +18767,7 @@ function liveMechanismPanel(time){
  if(flight?.enabled)updateFlightPanel();
  if(selectedRotor()?.servo&&selectedRotor().enabled)updateServoPanel();
  if(members.length)document.querySelector('#rotor-technical-readout').textContent=rotorPowerDescription(members[0]);
+ refreshDirectory();
 }
 function measuredBenchmarkFrame(time){
  const start=performance.now();

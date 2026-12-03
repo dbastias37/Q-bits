@@ -68,7 +68,7 @@
 #panel.tablet .workshop-eyebrow,#panel.tablet #workshop-close {display:none}
 #panel.tablet .tablet-header {flex-wrap:wrap}
 .tablet-brand:active {cursor:grabbing}
-#panel.tablet .tabs button,#panel.tablet #machine-links button {font-size:9px;line-height:1.55;padding:7px 5px;}
+#panel.tablet .tabs button {font-size:9px;line-height:1.55;padding:7px 5px;}
 #panel.tablet :is(select,option,summary),#panel.tablet .workshop-choice strong {font:9px/1.6 var(--font-menu)}
 #panel.tablet :is(label,summary,details,output) {color:#c5dee1}
 #panel.tablet label,#panel.tablet output {font:12px/1.5 var(--font-info)}
@@ -91,7 +91,7 @@
  .tablet-rail {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:4px 8px;border-right:0;border-bottom:1px solid var(--edge)}
  .tablet-wheel {width:60px;height:60px;grid-row:span 2;margin:0}
  .tablet-wheel svg {width:17px;height:17px}
- #panel.tablet .tabs,#panel.tablet #machine-links {display:flex;flex-wrap:wrap;margin:0;padding:0;border:0}
+ #panel.tablet .tabs {display:flex;flex-wrap:wrap;margin:0;padding:0;border:0}
  #panel.tablet .tabs button {flex:0 1 auto}
  #panel.tablet #tablet-group-title {margin:0;text-align:left}
  .tablet-guide {border-top:1px solid var(--edge)}
@@ -100,7 +100,6 @@
  #panel.tablet #workshop-screen {overflow:visible}
  #panel.tablet .arm-motor-fields {grid-template-columns:repeat(auto-fit,minmax(90px,1fr))}
 }
-#machine-links {display:grid;gap:4px}
 #panel.tablet #page-mechanisms :is(h3,output,dd) {color:#d0f4f1}
 #panel.tablet #page-mechanisms :is(p,dt,figcaption,.arm-poses span) {color:#b6d7d8}
 #panel.tablet #page-mechanisms [role="status"]:not(:empty) {background:#163f47;color:#b9ece4}
@@ -172,3 +171,80 @@
   #tablet-transport button span {display:none}
   #tablet-transport button svg {width:12px;height:12px}
 }
+
+/* The directory occupies the screen inside the existing physical bezel. */
+#panel[data-group="machines"][data-mode="bank"] .tablet-layout {display:grid;grid-template: minmax(0,1fr) / 46px minmax(0,1fr);overflow:hidden}
+#panel[data-group="machines"] :is(.tablet-guide,#tablet-group-title,.tabs,#tablet-title) {display:none}
+#panel[data-group="machines"] .tablet-rail {display:block;grid-area:1/1;padding:6px 3px;overflow:auto}
+#panel[data-group="machines"] .tablet-wheel {display:flex;flex-direction:column;border:0;border-radius:0;width:100%;height:auto;margin:0;gap:3px}
+#panel[data-group="machines"] .tablet-wheel::after {display:none}
+#panel[data-group="machines"] .tablet-wheel button {min-height:33px}
+#panel[data-group="machines"] .tablet-center {grid-area:1/2;padding:0;min-height:0;overflow:hidden}
+#page-mechanisms,.directory-layout {height:100%;min-height:0}
+.directory-layout {display:grid;grid-template-columns:minmax(137px,34%) minmax(0,1fr)}
+.directory-index,.directory-inspector {min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:8px 10px}
+.directory-index {border-right:1px solid var(--edge);display:flex;flex-direction:column;gap:6px}
+.directory-heading,.directory-toolbar,.directory-tabs {display:flex;align-items:center;gap:6px}
+.directory-heading {justify-content:space-between}
+#panel.tablet #page-mechanisms :is(.directory-heading h3,#directory-name) {font:600 15px/1.25 var(--font-info);margin:0;color:#e3f6f1}
+#directory-count,#directory-type {font:11px/1.35 var(--font-info);color:#a8d1ca}
+#panel.tablet #directory-search {width:100%;min-height:29px;padding:4px 7px;border-radius:3px;font:12px var(--font-info)}
+#directory-list {display:grid;grid-auto-rows:min-content;gap:4px;min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#panel.tablet .directory-row {display:grid;grid-template-columns:54px 1fr;align-items:center;gap:6px;width:100%;text-align:left;padding:3px 5px}
+.directory-row canvas {display:block;width:54px;height:36px;object-fit:contain;border-radius:2px;background:#c6d6d2}
+.directory-row span {min-width:0}
+.directory-row strong,.directory-row small {display:block;line-height:1.2!important;overflow-wrap:anywhere}
+#panel.tablet .directory-row strong {font:600 13px var(--font-info);color:#edf8f5}
+#panel.tablet .directory-row small {font-size:11px;margin-top:2px}
+#panel.tablet #directory-tools {margin-top:auto;text-align:center}
+#panel.tablet .directory-inspector :is(#directory-name,.directory-tabs) {margin-bottom:7px}
+.directory-toolbar {margin:0 0 5px}
+#panel.tablet :is(#directory-tools,.directory-tabs button,#directory-back) {font:600 12px/1.2 var(--font-info);min-height:29px}
+#panel.tablet #directory-locate {margin-left:auto}
+#directory-activity figure {margin:0 0 7px;background:#c6d6d2;border-radius:3px;overflow:hidden}
+#directory-model {display:block;width:100%;height:auto;max-height:142px;object-fit:contain}
+#directory-status {display:block;font:600 14px/1.3 var(--font-info);color:#d7ffef}
+#panel.tablet #directory-activity p {font-size:12px;line-height:1.35;margin:4px 0}
+#panel.tablet #directory-location {color:#a4c9c5}
+#directory-controls > :is(section,div,p) {display:none!important}
+#page-mechanisms:not([data-view="tools"]) #directory-tool-picker {display:none}
+#page-mechanisms[data-view="tools"] #directory-controls > #mechanism-unlock,
+#page-mechanisms[data-view="tools"] #directory-controls[data-tool="servo"] > #servo-panel:not([hidden]),
+#page-mechanisms[data-view="tools"] #directory-controls[data-tool="rotor"] > #directory-rotors,
+#page-mechanisms[data-view="tools"] #directory-controls[data-tool="arm"] > #arm-panel:not([hidden]),
+#page-mechanisms[data-view="tools"] #directory-controls[data-tool="belt"] > #conveyor-panel:not([hidden]),
+#directory-controls[data-kind="servo"] > #servo-panel:not([hidden]),
+#directory-controls[data-kind="flight"] > #flight-panel:not([hidden]),
+#directory-controls:is([data-kind="arm"],[data-kind="gripper"]) > #arm-panel:not([hidden]),
+#directory-controls[data-kind="sensor"] > #sensor-panel:not([hidden]),
+#directory-controls[data-kind="belt"] > #conveyor-panel:not([hidden]),
+#directory-controls[data-kind="assembler"] > #assembler-panel:not([hidden]),
+#directory-controls[data-kind="rotor"] > #directory-rotors {display:block!important}
+#panel.tablet #page-mechanisms[data-view="tools"] .directory-index {display:none}
+#page-mechanisms[data-view="tools"] .directory-inspector {grid-column:1/-1}
+#panel.tablet[data-observing="true"] {visibility:hidden;pointer-events:none}
+#directory-observation {position:fixed;inset:0;z-index:37;display:grid;align-items:end;justify-items:center;padding:0 12px max(6vh,16px);touch-action:none}
+#directory-observation[hidden] {display:none}
+#directory-observation > div {display:flex;align-items:center;gap:14px;background:#102a30ed;border:1px solid #8bc4b9;border-radius:6px;padding:5px 6px 5px 14px;color:#e1f6ef;font:600 15px var(--font-info)}
+#directory-return {font:600 14px var(--font-info);border:1px solid #88c4b7;background:#23514e;color:#edfff9;padding:10px;border-radius:4px}
+@container tablet (min-width:501px) {
+ #panel.tablet #page-mechanisms:not([data-view="tools"]) #directory-back {display:none}
+}
+@container tablet (max-width:500px) {
+ #panel[data-group="machines"][data-mode="bank"] .tablet-layout {grid-template:minmax(0,1fr) / 35px minmax(0,1fr)}
+ .directory-layout {display:block}
+ .directory-index,.directory-inspector {height:100%;padding:6px 7px}
+ #page-mechanisms[data-view="list"] .directory-inspector,#page-mechanisms:not([data-view="list"]) .directory-index {display:none}
+ #panel.tablet #directory-search,#panel.tablet :is(#directory-tools,#directory-back,.directory-tabs button) {min-height:36px}
+ #panel.tablet .directory-row {min-height:44px}
+ #panel.tablet .directory-index {border-right:0}
+}
+
+#page-mechanisms:is([data-view="settings"],[data-view="tools"]) .directory-inspector {display:flex;flex-direction:column;overflow:hidden}
+#directory-controls {overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+.directory-now {display:flex;align-items:center;justify-content:space-between;gap:6px}
+#panel.tablet #directory-command {flex:0 0 auto;font:600 12px/1.2 var(--font-info);min-height:32px;max-width:45%}
+#panel.tablet #directory-sequence {display:flex;flex-wrap:wrap;list-style:none;gap:3px;padding:0;margin:5px 0}
+#panel.tablet #directory-sequence li {font:11px/1.25 var(--font-info);border-bottom:1px solid var(--edge);padding:2px 3px}
+#panel.tablet #directory-sequence li[aria-current="step"] {color:#e1fff6;background:#23585c;border-color:var(--aqua)}
+#panel.tablet .directory-row small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
