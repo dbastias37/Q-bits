@@ -148,4 +148,55 @@ body[data-transitioning="true"] :is(#farm-pocket,#pocket-hand) { display: none !
   body:has(#farm-hud:not([hidden])) #pocket-hand { right: max(25%,min(calc(44vw + 26px),324px)) }
 }
 
-body:has(#panel:not([hidden]) #page-inventory:not([hidden])) #farm-hud { display: none }
+body:has(#panel:not([hidden]) #page-inventory:not([hidden])) :is(#farm-hud,.family-active,.family-labels) { display: none }
+
+/* The shelf grid is oriented like its fifteen physical compartments. */
+.pocket-organizer[data-exchange="true"] {
+  --tile: clamp(26px,6.45cqi,52px);
+  grid-template-columns: minmax(0,1fr) max-content minmax(0,1fr);
+  gap: 6px clamp(5px,1.4cqi,12px); align-items: start;
+}
+.pocket-organizer[data-exchange="true"] .pocket-inspector { display: none }
+#pocket-container, .pocket-organizer[data-exchange="true"] .pocket-storage { min-width: 0 }
+.pocket-container-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 4px }
+#panel.tablet #page-inventory .pocket-container-heading h3 { margin: 0; overflow-wrap: anywhere }
+#panel.tablet #pocket-container-close { border: 0; background: transparent; color: #b8ded8; font-size: 17px; padding: 0 5px }
+#pocket-compartments { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); grid-auto-rows: clamp(10px,1.75cqi,14px); gap: 2px }
+#panel.tablet #pocket-compartments button, #panel.tablet #pocket-contents button {
+  margin: 0; color: #d7eeea; background: linear-gradient(155deg,#25363d,#17262b);
+  border: 1px solid #476069; border-radius: 3px; font: 600 11px/1.2 system-ui,sans-serif;
+}
+#panel.tablet #pocket-compartments button { padding: 2px; min-height: 0; display: flex; justify-content: space-between; align-items: center }
+#pocket-compartments small { font-size: 9px; color: #b3c9ca }
+#panel.tablet #pocket-compartments [aria-pressed="true"], #panel.tablet #pocket-contents [aria-pressed="true"] { border-color: #a0f6e4; box-shadow: inset 0 0 0 1px #66bfb2 }
+#panel.tablet #pocket-compartments [data-drop="true"] { outline: 2px solid #a0f6e4 }
+#pocket-contents { display: grid; gap: 3px; max-height: 120px; overflow-y: auto; overscroll-behavior: contain }
+#panel.tablet #pocket-contents button { padding: 5px 7px; text-align: left; touch-action: pan-y; overflow-wrap: anywhere }
+#pocket-members { margin: 5px 0; font: 11px/1.4 system-ui,sans-serif; color: #c3d9d8 }
+#pocket-members summary { cursor: pointer }
+#pocket-member-list { margin: 3px 0; padding-inline-start: 16px; max-height: 95px; overflow: auto }
+#pocket-transfers { align-self: center; display: grid; gap: 5px; justify-items: stretch }
+#panel.tablet #pocket-transfers button, #panel.tablet :is(#pocket-family-action,#pocket-shelf-family) { font: 600 11px/1.2 system-ui,sans-serif; padding: 4px 6px }
+#pocket-transfers b { display: block; color: #a4eee0; font-size: 16px; line-height: 1 }
+#panel.tablet #pocket-transfers label { display: flex; align-items: center; justify-content: center; gap: 2px; margin: 0; font: 10px system-ui,sans-serif }
+#pocket-transfers input { margin: 0 }
+#pocket-transfer-status { grid-column: 1/-1 }
+@container tablet (max-width: 520px) {
+  #panel.tablet[data-mode="inventory"]:has(.pocket-organizer[data-exchange="true"]) #tablet-title { display: none }
+  .pocket-organizer[data-exchange="true"] { --tile: clamp(32px,11cqi,39px); grid-template-columns: minmax(0,1fr); gap: 4px }
+  .pocket-organizer[data-exchange="true"] .pocket-row-title { margin-top: 2px }
+  #pocket-transfers { grid-auto-flow: column; justify-content: start; align-items: center; gap: 7px }
+  #pocket-transfers b { display: inline-block; margin-right: 4px; transform: rotate(90deg) }
+  #pocket-compartments { grid-template-columns: repeat(6,minmax(0,.83fr)); max-width: calc(5*var(--tile) + 12px) }
+  #pocket-contents { max-height: 74px }
+}
+
+/* Keep the movement stick in the free corner opposite the open tablet. */
+body:has(#panel:not([hidden]) #pocket-container:not([hidden])) #touch-navigation > :not(#touch-stick) { display: none }
+body:has(#panel:not([hidden]) #pocket-container:not([hidden])) #touch-navigation #touch-stick {
+  width: min(var(--stick),48px); height: min(var(--stick),48px); left: auto;
+  right: max(8px,env(safe-area-inset-right)); bottom: max(8px,env(safe-area-inset-bottom));
+}
+body:has(#panel[data-hand="right"]:not([hidden]) #pocket-container:not([hidden])) #touch-navigation #touch-stick {
+  right: auto; left: max(8px,env(safe-area-inset-left));
+}

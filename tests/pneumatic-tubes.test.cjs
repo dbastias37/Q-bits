@@ -44,6 +44,25 @@ test('the shop issues a stack, the installation is atomic and another pipe canno
  assert.equal(t.world.bodies.length,baseline+2);
  assert.equal(t.tubeInstall(entry,turns,'north').ok,false);assert.equal(stock(),96);
 });
+test('the tablet preserves both a parked family and tube stock without transferring a different stack',()=>{
+ const t=bank();t.setRunning(true);
+ const [family]=t.groupIntoFamilies([t.addQubit([0,.12,0])],{name:'Taller'});
+ const {x,y,z}=family.body.position;t.setLook({camera:[x,y,z+1],yaw:0,pitch:0});
+ assert.ok(t.storeWorldFamily(family));assert.ok(t.tubeBuyLot().ok);
+ const kind='family-'+family.id;assert.ok(t.farmPocketSelect(kind));
+ const snapshot=plain(t.saveLab());
+ assert.equal(snapshot.playerPocket.selected,kind);assert.equal(snapshot.playerPocket.tubes,100);
+ assert.ok(saves.validate('lab',{snapshot,alphaSettings:{}}).ok);
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(snapshot);t.enterLab(false);
+ const shelf=t.createShelf({p:t.V(0,.85,-t.room.length/2+.004),q:t.Q(),wall:'north'});
+ const p=t.shelfCellPoint(shelf,0,true);t.setLook({camera:[p.x,p.y,p.z+1],yaw:0,pitch:0});
+ assert.ok(t.openStorage({shelf,index:0}));
+ assert.ok(t.farmPocketReceiveOre({kind:'gold',id:137,bed:0}));
+ assert.equal(t.transferStorage('deposit','tube',true),false);
+ const pocket=t.saveLab().playerPocket;
+ assert.equal(pocket.ores[0].id,137);assert.equal(pocket.tubes,100);assert.ok(pocket.familyIds.includes(family.id));
+ assert.equal(shelf.cells[0].items.length,0);
+});
 test('a cube is pulled from the floor, spins below it, survives a mid-trip reload and waits for a blocked outlet',()=>{
  const t=bank();t.tubeBuyLot();assert.ok(t.tubeInstall(entry,turns,'north').ok);
  let line=t.tubeLines[0];const m=line.path.inlet,out=line.path.outlet;

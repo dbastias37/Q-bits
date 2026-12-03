@@ -143,7 +143,7 @@
   const cells=[],parts=[],edges=new Set();
   for(const [column,rows]of columns.entries())for(const row of rows){
    const x=(column-2.5)*1.5*radius,y=row*h+thickness/2,index=cells.length;
-   cells.push({index,p:[x,y,depth/2],radius:radius-thickness,halfDepth:depth/2});
+   cells.push({index,column,row,p:[x,y,depth/2],radius:radius-thickness,halfDepth:depth/2});
    const vertices=Array.from({length:6},(_,i)=>[x+Math.cos(i*Math.PI/3)*radius,y+Math.sin(i*Math.PI/3)*radius]);
    for(let i=0;i<6;i++){
     const a=vertices[i],b=vertices[(i+1)%6],key=[a.map(v=>v.toFixed(6)).join(','),b.map(v=>v.toFixed(6)).join(',')].sort().join('|');

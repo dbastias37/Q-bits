@@ -153,7 +153,7 @@
       'Abre el cierre de la misión y elige continuar en C. Conservar una explicación leída no sustituye la transición real a la nueva sala.'
     ], 'c_ready'),
     step('shelf', 'Organizar las piezas', 'Coloca una repisa para organizar tus piezas.', 'storage', 'shop', [
-      'En C tendrás más material que organizar. Coloca una repisa en una pared libre. Su inventario contiene piezas reales; guardarlas no las duplica.'
+      'En C tendrás más material que organizar. Coloca una repisa en una pared libre. Apunta a un compartimento y pulsa E. Verás la repisa a un lado de la tableta y tu mochila al otro.'
     ], 'shelf_placed', [
       'Busca Repisa entre el equipo disponible y apunta a una pared.',
       'Confirma una posición libre en la pared. Su menú permite consultar lo que contiene y recuperar esas mismas piezas.'
@@ -213,7 +213,7 @@
     {id:'autonomy', title:'Entregar sin intervenir', target:'hub', lines:['Los productos deben proceder de la toma y llegar mediante los mecanismos. Arrastrar un producto o mover una cinta cargada es intervención manual.','Caminar, mirar, pausar y pedir ayuda están permitidos. Para mover piezas o cambiar una configuración durante la ejecución, usa Detener y editar.','Las demostraciones enseñan la regla y no conceden pagos. El pedido real solo progresa con las entregas que verifica el juego.']},
     {id:'currency', title:'Dodecaedros y compras', target:'shop', afterDelivery:true, lines:['La tableta muestra los dodecaedros disponibles y el coste de cada compra. Consulta también el material que requiere su construcción.','Las recompensas proceden de encargos verificados. El guía y el manual nunca conceden otra recompensa por releer o repetir una explicación.']},
     {id:'orders', title:'Pedidos A y C', target:'hub', lines:['Lee todas las tandas de un pedido antes de comenzar. El HUB debe verificarlo completo.','El cierre de A permite continuar en C. Los encargos ya completados se conservan según los puntos de recuperación de la misión.']},
-    {id:'storage', title:'Repisas', target:'shop', lines:['Coloca las repisas en una pared libre y consulta su inventario desde su menú.','Guardar y retirar conserva las piezas. Una lista de inventario no es una reserva ilimitada.']},
+    {id:'storage', title:'Repisas', target:'shop', lines:['Apunta a la repisa y pulsa E para abrirla junto a tu mochila. Elige una pila y usa Guardar o Retirar.','Retrocede para volver a tu mochila. Haz clic en una familia para consultar sus piezas.']},
     {id:'reservoirs', title:'Depósitos de energía', target:'reservoir', lines:['El depósito contiene una reserva de energía. Conéctalo a los mecanismos mediante la red eléctrica disponible.','El nivel indica energía restante. Recolocarlo o volver a conectarlo no debe rellenarlo.']},
     {id:'blueprints', title:'Planos guardados', target:'mechanisms', lines:['Un blueprint conserva el diseño de un mecanismo. Guarda un montaje real, localiza su plano y prepara su colocación.','Revisa orientación, espacio y material antes de confirmar. Guardar un plano no crea una copia física gratis.']},
     {id:'challenges', title:'Los tres desafíos', target:'hub', lines:['Cada desafío tiene su propio pedido. Consulta en la tableta producto, cantidad, destino y recursos permitidos.','La finalización procede de la verificación del juego. Ningún botón del manual permite marcar un desafío como hecho.']}

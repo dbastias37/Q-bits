@@ -203,7 +203,7 @@
    // enclosing depth and 2 KiB reserved for changing names and body poses.
    // This private argument cannot be supplied via
    // public validation options; semantic and global-ID checks still run once.
-   if(container==='mechanism'&&record.items.length!==1)return false;
+   if(container==='mechanism'&&record.items.length!==1||record.packedItem!==undefined&&(record.packedItem!==true||container!=='mechanism'))return false;
    assertItems(record.items,{capacity,usedIds:options.usedIds},true);return true;
   }catch{return false;}
  }

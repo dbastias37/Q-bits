@@ -105,6 +105,7 @@ module.exports = function createGame(options = {}) {
     ...(typeof farmWallPreview==='function'?{farmWallPreview,farmDesignateWall,farmWallPoint}:{}),
     ...(typeof farmWallInsertWorker==='function'?{farmWallInsertWorker,farmWallDock,farmWallCollect,farmWallSetAutomatic}:{}),
     ...(typeof farmPocketSelect==='function'?{farmPocketSelect,farmPocketPrepareMechanism,farmPocketReceiveOre}:{}),
+    ...(typeof transferStorage==='function'?{transferStorage,openStorage,farmPocketRender,storeWorldFamily}:{}),
     cancelUnitCreation,
     farmCameraView,farmBeginZone,farmBeginStation,farmUpgrade,farmSelectOre,farmHandMove,farmReserved,farmBeds,getFarmZone:()=>mineralZone,
     farmBegin,farmDesignate,farmChooseOrder,farmTick,farmPick,farmDrop,farmSell,farmDeposit,farmStartCycle,farmMenu,farmHit,farmMouse,farmDraw,farmTrayPoint,farmLocked,farmWithdraw,runNavigationJobs,getFarm:()=>mineralFarm,getFarmWork:()=>farmWork,getFarmFormation:()=>farmFormation,getFarmHand:()=>farmHand,feederPlacementIssue,newHubTray,dispatchHubLoad,missionInitShop,missionCheckpoint,missionGoal,missionNextContract,missionStartChallenge,missionLeaveChallenge,missionStorePlan,missionRememberPlan,missionLedgerEvent,missionConfigureOrder,missionProductForSource,missionConfirmShelf,missionPrice,missionEquipment,missionTrackStalls,missionDeactivate,missionAttachMentor,missionRender,
