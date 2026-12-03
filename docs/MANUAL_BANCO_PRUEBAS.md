@@ -28,6 +28,14 @@ La fila **Con contacto** cuenta una vez cada pieza con un punto físico registra
 
 Pulsa la misma tecla para cerrar cada ventana. Ambas se pueden usar juntas mientras caminas, sujetas una pieza o dejas una línea funcionando. Los datos se actualizan dos veces por segundo y se recogen mientras su ventana está abierta.
 
+## Encontrar un mecanismo en la tableta
+
+Abre la tableta y toca el engranaje de **Mecanismos**. El directorio muestra las máquinas instaladas en la sala. Busca por nombre o número y toca una fila. Si ya tienes seleccionado un mecanismo al abrir la tableta, aparece su ficha.
+
+**Actividad** muestra el montaje con sus piezas reales y las lecturas de su controlador. En un brazo puedes seguir la secuencia y los ciclos. En una cinta puedes consultar el sentido, la carga y la velocidad. En un dron puedes consultar las hélices, la altura y la energía. **Ajustes** abre los controles de esa máquina. **Ver en sala** la encuadra, incluso si se mueve. Pulsa **Volver a la ficha** o **Esc** para recuperar tu vista anterior.
+
+En una pantalla estrecha, **‹ Directorio** vuelve a la lista. Los planos de construcción y los conjuntos de rotores se encuentran en **Herramientas y planos**.
+
 ## Colocar y conectar desde el banco rápido
 
 1. Abre **Tienda** con **Q** o **J** y elige un artículo. Para un mecanismo, selecciona **Colocar en la sala**, **Mochila** o una repisa y confirma. En la sala aparece la guía de colocación.
