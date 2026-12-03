@@ -6,7 +6,7 @@
     function element(tag,cls){
       const el=doc.createElement(tag);el.className=cls;return el;
     }
-    const name=kind=>kind==='qbit'?'Q-bit':rules.ores[kind].name;
+    const name=rules.pocketName;
     const bar=byId('farm-pocket'),hand=byId('pocket-hand'),caption=byId('pocket-equipped-name');
     const place=byId('farm-pocket-place'),stow=byId('pocket-stow'),open=byId('pocket-open');
     const hint=byId('pocket-assign-hint'),empty=byId('pocket-empty'),free=byId('pocket-unequip');
@@ -17,11 +17,11 @@
     const cells=new Map(),pictures=new Map();
     const live=element('canvas','pocket-live-model');
     live.width=live.height=192;live.setAttribute('aria-hidden','true');
-    let renderer,appearance,lastKind=null,lastTime=-Infinity;
+    let renderer,appearance,cargoColor,lastKind=null,lastTime=-Infinity;
     function render(kind,angle){
       if(renderer===undefined)renderer=actions.createRenderer(live);
       if(!renderer)return false;
-      renderer(kind,angle);return true;
+      renderer(kind,angle,cargoColor);return true;
     }
     // Each material is rendered once for all its cells. Only the hand or the
     // inventory inspector needs a moving camera-space view between changes.
@@ -177,7 +177,7 @@
       place.textContent=placing==='draft'?labels.stow+' · Rellenar':labels.place+' · Colocar';
       place.title=placing==='draft'?'Coloca todas las unidades trazadas':placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
       stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
-      stow.title=placing?'Descartar el plano y guardar la pila':'Guardar en la mochila · '+labels.stow;
+      stow.title=placing?'Descartar el plano y guardar la pila':'Guardar una unidad · '+labels.stow+' | Recoger varias · mantén '+labels.sweep+' y pasa la mira';
     }
     live.addEventListener('webglcontextlost',event=>{event.preventDefault();renderer=null;lastKind=null;});
     live.addEventListener('webglcontextrestored',()=>{
@@ -196,6 +196,9 @@
       },
       update(next,amounts,controls,style){
         if(appearance!==style){appearance=style;pictures.clear();lastKind=null;}
+        if(cargoColor!==next.cargos?.[0]?.color){
+          cargoColor=next.cargos?.[0]?.color;pictures.delete('cargo');lastKind=null;
+        }
         pocket=next;labels=controls;counts=amounts;equipped=counts[pocket.selected]?pocket.selected:null;
         if(!counts[chosen])chosen=null;
         if(drag&&pocket[drag.cell.area][drag.cell.index]!==drag.kind)endDrag();
@@ -204,7 +207,7 @@
         place.hidden=!equipped;actionLabels();
         open.querySelector('kbd').textContent=labels.inventory;
         open.title='Inventario · '+labels.inventory;open.setAttribute('aria-label',open.title);
-        empty.textContent='Apunta a un Q-bit suelto o a un mineral y guárdalo con '+labels.stow+' o '+labels.pickup+'.';
+        empty.textContent='Mantén '+labels.sweep+' y pasa la mira por Q-bits, minerales o cargas de 1 u para guardarlos. También puedes usar '+labels.stow+' o '+labels.pickup+'.';
         if(panelOpen)updateTablet();
       }
     };

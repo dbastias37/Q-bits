@@ -190,15 +190,21 @@
       s.crew.every(id=>s.wall&&id===null||Number.isSafeInteger(id)&&id>0)&&(!s.wall||legacy>=5&&validWallState(s));
   }
   const hotbarSize=5, reserveSize=10;
-  const pocketKinds=['qbit',...kinds];
-  function newPocket(){return {ores:[],qbits:[],selected:null,slots:Array(hotbarSize).fill(null),reserve:Array(reserveSize).fill(null)};}
+  const pocketKinds=['qbit',...kinds,'cargo'];
+  function pocketName(kind,count=1){
+    if(kind==='qbit')return count===1?'Q-bit':'Q-bits';
+    if(kind==='cargo')return count===1?'Carga de 1 u':'Cargas de 1 u';
+    return ores[kind].name;
+  }
+  function newPocket(){return {ores:[],qbits:[],cargos:[],selected:null,slots:Array(hotbarSize).fill(null),reserve:Array(reserveSize).fill(null)};}
   function pocketCounts(pocket){
-    const counts={qbit:pocket.qbits.length,...empty()};
+    const counts={qbit:pocket.qbits.length,cargo:pocket.cargos?.length||0,...empty()};
     for(const ore of pocket.ores)counts[ore.kind]++;
     return counts;
   }
   function restorePocket(pocket){
     if(!pocket)return newPocket();
+    pocket.cargos??=[];
     // Older inventories stored only a selected type. Keep it accessible even
     // when there are more kinds in the old save than quick-access slots.
     const counts=pocketCounts(pocket);
@@ -235,6 +241,15 @@
        pocket.qbits.length>2000||pocket.ores.length>2000||
        pocket.selected!=null&&!pocketKinds.includes(pocket.selected))return false;
     if(pocket.ores.some(ore=>!isOre(ore?.kind)))return false;
+    if(pocket.cargos!==undefined){
+      if(!Array.isArray(pocket.cargos)||pocket.cargos.length+pocket.ores.length>2000)return false;
+      const ids=new Set(pocket.ores.map(ore=>ore.id));
+      for(const c of pocket.cargos){
+        if(!Number.isSafeInteger(c?.id)||c.id<1||ids.has(c.id)||!/^#[0-9a-f]{6}$/i.test(c.color)||
+           c.robotPhysical!==undefined&&typeof c.robotPhysical!=='boolean')return false;
+        ids.add(c.id);
+      }
+    }
     if(pocket.slots===undefined)return pocket.reserve===undefined;
     const slots=pocket.slots,counts=pocketCounts(pocket);
     if(!Array.isArray(slots)||slots.length!==hotbarSize||pocket.selected&&!slots.includes(pocket.selected))return false;
@@ -269,7 +284,10 @@
     if(zone&&!validZone(zone,room))return false;
     const cargo=snapshot?.cargos||[],shelves=snapshot?.shelves||[];
     if(!Array.isArray(shelves))return false;
-    const stored=[];
+    const stored=[],loose=(s?.pocket||snapshot?.playerPocket)?.cargos??[];
+    if(!Array.isArray(loose))return false;
+    const looseIds=new Set(loose.map(c=>c?.id));
+    if(cargo.some(c=>looseIds.has(c.id)))return false;
     for(const shelf of shelves)for(const cell of shelf.cells||[]){
       if(shelf.mineralOnly!==undefined&&(shelf.mineralOnly!==true||cell.items?.length))return false;
       if(cell.minerals===undefined)continue;
@@ -322,7 +340,7 @@
     }
     if(!validStoredQbits(s.pocket,mounts,snapshot||{}))return false;
     if(snapshot){
-      const oresInRoom=cargo.filter(c=>c.mineral),cargoIds=new Set(cargo.map(c=>c.id));
+      const oresInRoom=cargo.filter(c=>c.mineral),cargoIds=new Set([...looseIds,...cargo.map(c=>c.id)]);
       if(s.pocket?.ores){if(!Array.isArray(s.pocket.ores))return false;stored.push(...s.pocket.ores);}
       const singleWorkers=new Set((snapshot.groups||[]).filter(g=>g.parts?.length===1&&g.parts[0].shape==='cube').map(g=>g.parts[0].id));
       for(const bed of mounts)if(bed.crew.some(id=>id!==null&&!singleWorkers.has(id)))return false;
@@ -477,6 +495,6 @@
     result.grain=new Float32Array(grain);
     return result;
   }
-  return Object.freeze({newPocket,restorePocket,pocketCounts,pocketKinds,hotbarSize,reserveSize,movePocketStack,clearPocketStack,validPocket,cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
+  return Object.freeze({newPocket,restorePocket,pocketCounts,pocketKinds,pocketName,hotbarSize,reserveSize,movePocketStack,clearPocketStack,validPocket,cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
     wallFits,zoneWidth,stationPitch,maxStations,transform,zoneBounds,capacity,validZone,defaultZone,socket,deck,trayTiming,newTray,evaluateTray,affectedSlots,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
 });
