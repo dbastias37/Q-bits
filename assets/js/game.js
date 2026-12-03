@@ -993,7 +993,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   // A browser may finish a pending request after Escape, blur or a scene menu.
   // Do not recapture the player behind that pause.
-  if(locked&&(document.hidden||story.ready&&story.mode!=='playing'&&!transitionCapture)){
+  if(locked&&(tubePlanner||document.hidden||story.ready&&story.mode!=='playing'&&!transitionCapture)){
     story.intentionalUnlock=true;
     document.exitPointerLock();
     return;
@@ -1002,7 +1002,7 @@ document.addEventListener('pointerlockchange', () => {
   if(!locked){pocketSweep=null;closeUnitRadial(false);}
   if(locked||panel.hidden||!tabletVisible())keys.clear();
   if (locked) { story.intentionalUnlock=false;story.preserveGrip=false;hint.hidden=true;completePendingPickup(); }
-  else { const expected=story.intentionalUnlock;story.intentionalUnlock=false;
+  else { const expected=story.intentionalUnlock||!!tubePlanner;story.intentionalUnlock=false;
     if(!expected&&robotPoseDraft){returnRobotPosePanel();return;}
     if(story.ready&&!expected&&story.mode==='playing'&&panel.hidden&&commandMenu.hidden&&menu.hidden){openPauseMenu();}
     if(!story.preserveGrip)releaseQubit();
@@ -15047,7 +15047,11 @@ function enterLab(capture=true){
 function showMain(){
  if(sceneAuthoringActive){sceneAuthoringActive=false;clearNarrativeScene();story.lab=null;saveSession.labActive=false;saveSession.campaignActive=false;gameScene('intro');story.started=false;}
  saveCurrentGame();document.querySelector('#wake-screen').hidden=true;gameMode('menu');pause(false);panel.hidden=true;document.querySelector('#main-continue').hidden=!story.started&&!['campaign','lab'].some(mode=>saveStore.read(mode).status==='ready');ui.veil.style.opacity='0';ui.top.style.height='0';ui.bottom.style.height='0';canvas.style.filter='none';document.querySelector('#main-play').focus({preventScroll:true});}
-function openPauseMenu(){if(playBenchmark?.active){resetGameInputs();playBenchmark.interrupt();return;}cancelFamilyGrouping();cancelFamilyPlacement();familyUi?.clear();if(!story.ready||story.mode!=='playing'||story.transition)return;closeWorkshopPanel(false);cancelUnitCreation();cancelShelfPlacement();document.querySelector('#wake-screen').hidden=true;gameMode('pause');pause(false);panel.hidden=true;saveCurrentGame({manual:true});document.querySelector('#pause-opening-help').hidden=!story.firstCycle;document.querySelector('#pause-opening-recover').hidden=!story.firstCycle||!openingPartGroup();document.querySelector('#pause-chapter').textContent=story.firstCycle?'Ciclo 1 · Un lugar para dos':story.passage?'Camino del ciclo 1 al 2':story.scene==='intro'?'Prólogo · El primer encuentro':story.scene==='campaign'?'Nivel '+story.level+' · '+chapters[story.level][1]:'Banco de pruebas';document.querySelector('#pause-resume').focus({preventScroll:true});}
+function openPauseMenu(){
+ // The construction dialog owns focus. A native selector or a late pointer-lock
+ // event can blur the window while the player is still drawing the same route.
+ if(tubePlanner){pause(false);if(document.hidden)saveCurrentGame();return;}
+ if(playBenchmark?.active){resetGameInputs();playBenchmark.interrupt();return;}cancelFamilyGrouping();cancelFamilyPlacement();familyUi?.clear();if(!story.ready||story.mode!=='playing'||story.transition)return;closeWorkshopPanel(false);cancelUnitCreation();cancelShelfPlacement();document.querySelector('#wake-screen').hidden=true;gameMode('pause');pause(false);panel.hidden=true;saveCurrentGame({manual:true});document.querySelector('#pause-opening-help').hidden=!story.firstCycle;document.querySelector('#pause-opening-recover').hidden=!story.firstCycle||!openingPartGroup();document.querySelector('#pause-chapter').textContent=story.firstCycle?'Ciclo 1 · Un lugar para dos':story.passage?'Camino del ciclo 1 al 2':story.scene==='intro'?'Prólogo · El primer encuentro':story.scene==='campaign'?'Nivel '+story.level+' · '+chapters[story.level][1]:'Banco de pruebas';document.querySelector('#pause-resume').focus({preventScroll:true});}
 function resumeGame(){if(story.phase==='complete'){gameMode('complete');return;}gameMode('playing');if(story.scene==='intro'&&['asleep','invocation'].includes(story.phase)){ui.veil.style.opacity='1';ui.top.style.height='52%';ui.bottom.style.height='52%';ui.dialogue.hidden=!story.dialogue;if(story.phase==='asleep')showWakeButton();else{document.querySelector('#wake-screen').hidden=true;canvas.focus({preventScroll:true});}return;}if(story.phase==='choice'||story.phase==='repeat')return;captureMouse();}
 function restartCurrent(){
  if(automationMission){missionRestoreCheckpoint(automationMission.seenSolo?'Inicio independiente':'Inicio');return;}

@@ -9,8 +9,8 @@ const room={width:8,length:8,height:6,partLimit:2000,cargoLimit:12};
 const entry={wall:'north',slot:3},turns=['straight','left','left'];
 const plain=x=>JSON.parse(JSON.stringify(x));
 
-function bank(){
- const {t,sandbox}=createGame({graphics:false});t.clearNarrativeScene();
+function bank(game=createGame({graphics:false})){
+ const {t,sandbox}=game;t.clearNarrativeScene();
  Object.assign(t.story,{ready:true,started:true,mode:'playing',scene:'lab',phase:'idle'});
  sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.missionInitUI();
  return t;
@@ -47,6 +47,14 @@ test('the shop issues a stack, the installation is atomic and another pipe canno
  assert.equal(t.tubeLines.length,1);assert.equal(stock(),96);
  assert.equal(t.world.bodies.length,baseline+2);
  assert.equal(t.tubeInstall(entry,turns,'north').ok,false);assert.equal(stock(),96);
+});
+test('focus changes while drawing keep the planner active until the player finishes or cancels',()=>{
+ const game=createGame({graphics:false}),t=bank(game),doc=game.sandbox.document;
+ t.tubeBuyLot();assert.ok(t.tubeOpenPlanner());
+ doc.pointerLockElement=null;doc.dispatchEvent({type:'pointerlockchange'});game.sandbox.dispatchEvent({type:'blur'});
+ assert.equal(t.story.mode,'playing');assert.equal(t.saveLab().playerPocket.tubes,100);
+ assert.ok(t.tubeInstall(entry,turns,'north').ok);doc.getElementById('tube-cancel').click();
+ assert.equal(t.saveLab().playerPocket.tubes,96);
 });
 test('the tablet preserves both a parked family and tube stock without transferring a different stack',()=>{
  const t=bank();t.setRunning(true);
