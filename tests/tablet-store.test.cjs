@@ -64,6 +64,21 @@ test('storage delivers a wired arm intact and a compatibility check disables a s
  assert.equal(offer(t,'Mecanismos','quick-arm').stock,row.stock);
 });
 
+test('a store delivery never mixes a mechanism with a single-unit cargo in a shelf bay',()=>{
+ const {t}=bank(),s=t.createShelf({p:t.V(0,1.2,-t.room.length/2+.004),q:t.Q(),wall:'north'}),dst='shelf-'+s.id;
+ // These are already stored single-unit loads from the inventory.
+ for(const [i,cell] of s.cells.entries())cell.cargos=[{id:20+i,color:'#ac637e',robotPhysical:false}];
+ const seen=plain(t.saveLab().shelves);
+ assert.match(offer(t,'Mecanismos','quick-arm').destinations.find(d=>d.id===dst).reason,/compatible/);
+ assert.equal(buy(t,'Mecanismos','quick-arm',dst).ok,false);
+ assert.deepEqual(plain(t.saveLab().shelves),seen);
+ delete s.cells[1].cargos;
+ assert(buy(t,'Mecanismos','quick-arm',dst).ok);
+ assert.deepEqual(plain(s.cells[0].cargos),seen[0].cells[0].cargos);
+ assert.equal(s.cells[1].items[0].robotArms.length,1);
+ reloadBank(t);assert.equal(t.shelves[0].cells[1].items[0].robotArms.length,1);
+});
+
 test('the first A purchase is the workbench and the autonomous attempt cannot sell or reserve material',()=>{
  const {t}=mission();t.openTabletStore('Equipo');
  assert.equal(offer(t,'Equipo','quick-workshop').reason,'');assert(offer(t,'Equipo','quick-workshop').preferred);

@@ -11979,7 +11979,7 @@ function storeDestinations(entry,count,portable,plainCube,population,materials){
  const free=stackSpace||playerPocket.slots.includes(null)||playerPocket.reserve.includes(null);
  result.push({id:'pocket',name:'Mochila',reason:!pocketInPlay()?'La mochila no está disponible aquí.':!free?'Libera una casilla de la mochila.':plainCube&&playerPocket.qbits.length>=MAX_QUBITS?'La pila de Q-bits está llena.':!plainCube&&roomFull?'El mecanismo supera el límite de piezas de la sala.':''});
  for(const shelf of shelves)if(!shelf.mineralOnly){
-  let fits=shelf.cells.some(c=>!c.familyId&&!c.minerals?.length&&!c.items.length);
+  let fits=shelf.cells.some(c=>!shelfCellCount(c));
   if(!fits){
    if(!storeShelfKeys.has(entry.record)){
     const mock=new Map(entry.record.groups.flatMap(g=>g.parts.map(p=>[p.key,{id:p.key+1,weight:p.weight,shape:p.shape,mood:{energy:0,blend:[1,0,0]}}])));
@@ -12107,8 +12107,8 @@ function storePackedItem(offer,parts){
 }
 function storeShelfCell(shelf,item){
  if(!shelf||shelf.mineralOnly)return null;
- const cells=shelf.cells.filter(c=>!c.familyId&&!c.minerals?.length&&c.items.length<QBitsOrganizers.CAPACITY);
- return cells.find(c=>c.category?.key===item.category.key)||cells.find(c=>!c.category&&!c.items.length);
+ const match=shelf.cells.find(c=>c.items.length>0&&c.items.length<QBitsOrganizers.CAPACITY&&c.category?.key===item.category.key);
+ return match||shelf.cells.find(c=>!shelfCellCount(c));
 }
 function storeReceive(offer,destination,parts,sourceInventory,plan){
  const item=storePackedItem(offer,parts);
