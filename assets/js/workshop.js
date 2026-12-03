@@ -47,6 +47,8 @@
   movementEnergy:Object.freeze({1:1,2:1.15,3:1.35}),
   trajectoryRange:Object.freeze({1:4,2:12,3:23})
  });
+ const TUBE_LOT_COST=10;
+ function productCost(key){return key==='tube-kit'?TUBE_LOT_COST:UNLOCKS.find(u=>u.plan===key)?.unitCost;}
  function benchFrom(research){return research.includes('bench3')?3:research.includes('bench2')?2:1;}
  function completed(progress,n){return record(progress)&&own(progress,'level'+n)&&progress['level'+n]===true;}
  function receiptKey(value){return typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,191}$/.test(value);}
@@ -81,9 +83,9 @@
   }
   const purchases=[],paid=new Set();
   if(raw.currencyVersion===CURRENCY_VERSION&&Array.isArray(raw.purchases))for(const sale of raw.purchases.slice(0,MAX_RECEIPTS)){
-   const product=UNLOCKS.find(u=>u.plan&&u.plan===sale?.product);
-   if(!product||!receiptKey(sale.key)||paid.has(sale.key)||spent+product.unitCost>earned)continue;
-   paid.add(sale.key);purchases.push({key:sale.key,product:product.plan});spent+=product.unitCost;
+   const cost=productCost(sale?.product);
+   if(!cost||!receiptKey(sale.key)||paid.has(sale.key)||spent+cost>earned)continue;
+   paid.add(sale.key);purchases.push({key:sale.key,product:sale.product});spent+=cost;
   }
   const neon=typeof raw.neon==='string'&&raw.neon.startsWith('neon-')&&unlocks.includes(raw.neon)?raw.neon:'default';
   return {version:VERSION,currencyVersion:CURRENCY_VERSION,claimed,research,deliveries,missions,unlocks,...(purchases.length?{purchases}:{}),neon,earned,spent,credits:earned-spent,dodecahedra:earned-spent,matterTicks,matterRemainder:(matterTicks%MATTER_SCALE)/MATTER_SCALE,bench:benchFrom(research)};
@@ -156,11 +158,11 @@
  }
  function availableUnlocks(raw,progress,options){return UNLOCKS.map(entry=>unlockStatus(raw,entry.id,progress,options));}
  function purchaseProduct(raw,product,key){
-  const profile=normalizeProfile(raw),item=UNLOCKS.find(u=>u.plan===product&&u.unitCost);
-  if(!item||!receiptKey(key))return {ok:false,error:'Pedido inválido.'};
+  const profile=normalizeProfile(raw),cost=productCost(product);
+  if(!cost||!receiptKey(key))return {ok:false,error:'Pedido inválido.'};
   const purchases=profile.purchases||[],previous=purchases.find(p=>p.key===key);
   if(previous)return previous.product===product?{ok:true,duplicate:true,profile}:{ok:false,error:'El recibo corresponde a otro producto.'};
-  if(profile.credits<item.unitCost)return {ok:false,error:'Faltan dodecaedros para la compra.'};
+  if(profile.credits<cost)return {ok:false,error:'Faltan dodecaedros para la compra.'};
   if(purchases.length>=MAX_RECEIPTS)return {ok:false,error:'El registro de compras está lleno.'};
   return {ok:true,profile:normalizeProfile({...profile,purchases:purchases.concat({key,product})})};
  }
@@ -239,5 +241,5 @@
   if(!next.sensor&&next.battery===1&&next.lightweight===1&&next.movement===1)delete mood.workshop;
   return {part:{...part,weight,mood},materialDelta:part.weight-weight,material:{piece:weight,bench:next.ballast,total:next.baseWeight},storedJ,capacity,cost:0};
  }
- return Object.freeze({VERSION,CURRENCY_VERSION,CURRENCY,CREDIT_PER_LEVEL,MAX_LEVEL,MATTER_SCALE,MAX_DELIVERY_MATTER,RESEARCH,UNLOCKS,SPEC,normalizeProfile,effectiveProfile,awardCompleted,awardDelivery,awardMission,researchStatus,purchase,availableResearch,hasUnlock,unlockStatus,purchaseUnlock,purchaseProduct,availableUnlocks,selectNeon,formatCurrency,partState,hasSensor,batteryCapacity,movementFactors,hasAdaptation,trajectoryState,materialBalance,planPartUpgrade});
+ return Object.freeze({TUBE_LOT_COST,VERSION,CURRENCY_VERSION,CURRENCY,CREDIT_PER_LEVEL,MAX_LEVEL,MATTER_SCALE,MAX_DELIVERY_MATTER,RESEARCH,UNLOCKS,SPEC,normalizeProfile,effectiveProfile,awardCompleted,awardDelivery,awardMission,researchStatus,purchase,availableResearch,hasUnlock,unlockStatus,purchaseUnlock,purchaseProduct,availableUnlocks,selectNeon,formatCurrency,partState,hasSensor,batteryCapacity,movementFactors,hasAdaptation,trajectoryState,materialBalance,planPartUpgrade});
 });

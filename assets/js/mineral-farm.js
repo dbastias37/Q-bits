@@ -190,9 +190,10 @@
       s.crew.every(id=>s.wall&&id===null||Number.isSafeInteger(id)&&id>0)&&(!s.wall||legacy>=5&&validWallState(s));
   }
   const hotbarSize=5, reserveSize=10;
-  const pocketKinds=['qbit',...kinds,'cargo'];
+  const pocketKinds=['qbit',...kinds,'cargo','tube'];
   function pocketName(kind,count=1){
     if(kind==='qbit')return count===1?'Q-bit':'Q-bits';
+    if(kind==='tube')return count===1?'Módulo neumático':'Módulos neumáticos';
     if(kind==='cargo')return count===1?'Carga de 1 u':'Cargas de 1 u';
     return ores[kind].name;
   }
@@ -207,6 +208,7 @@
   function newPocket(){return {ores:[],qbits:[],cargos:[],selected:null,slots:Array(hotbarSize).fill(null),reserve:Array(reserveSize).fill(null)};}
   function pocketCounts(pocket){
     const counts={qbit:pocket.qbits.length,cargo:pocket.cargos?.length||0,...empty()};
+    if(pocket.tubes)counts.tube=pocket.tubes;
     for(const ore of pocket.ores)counts[ore.kind]++;
     for(const id of pocket.familyIds||[])counts[familyKey(id)]=1;
     return counts;
@@ -252,6 +254,9 @@
   function validPocket(pocket){
     if(!pocket||!Array.isArray(pocket.qbits)||!Array.isArray(pocket.ores)||
        pocket.qbits.length>2000||pocket.ores.length>2000)return false;
+    if(pocket.tubes!==undefined&&(!Number.isSafeInteger(pocket.tubes)||pocket.tubes<0)||
+       pocket.tubeOrder!==undefined&&(!Number.isSafeInteger(pocket.tubeOrder)||pocket.tubeOrder<0)||
+       pocket.tubeAccount!==undefined&&(typeof pocket.tubeAccount!=='string'||!(/^[a-zA-Z0-9_.:-]{1,96}$/).test(pocket.tubeAccount)))return false;
     if(pocket.ores.some(ore=>!isOre(ore?.kind)))return false;
     if(pocket.cargos!==undefined){
       if(!Array.isArray(pocket.cargos)||pocket.cargos.length+pocket.ores.length>2000)return false;
