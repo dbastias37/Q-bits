@@ -83,8 +83,8 @@ test('portable external batteries and reservoir share an exact conductive pool w
  assert(t.connectPowerCable({kind:'part',id:p.id},{kind:'part',id:m.aId},[],spool(t,2)).ok);
  assert(t.connectPowerCable({kind:'reservoir',id:r.id},{kind:'part',id:p.id},[],spool(t,2)).ok);
  const supply=t.externalBatterySummary(m);assert.equal(supply.capacity,181800);assert.equal(supply.cells.length,2);close(supply.storedJ,90900);
- p.mood.externalBattery.enabled=false;p.mood.energy=0;t.rechargeExternalBatteries(10);assert.equal(p.mood.energy,0,'wired disabled cell requires unplugging to recharge');
- for(const cable of [...t.powerCables])t.removePowerCable(cable);t.rechargeExternalBatteries(10);close(p.mood.energy,1/9);
+ p.mood.externalBattery.enabled=false;p.mood.energy=0;t.rechargeExternalBatteries(10);assert.equal(p.mood.energy,0,'a cable alone cannot charge a portable battery');
+ for(const cable of [...t.powerCables])t.removePowerCable(cable);t.rechargeExternalBatteries(10);close(p.mood.energy,0);
 });
 
 test('wire restores reject invalid stored energy and routes above the ceiling',()=>{

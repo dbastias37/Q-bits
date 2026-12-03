@@ -340,7 +340,7 @@ En el **banco de pruebas**, las tres versiones están disponibles desde el princ
 2. Abre el taller con **E** → **Baterías**, elige la versión correspondiente y pulsa **Crear batería**. La conversión conserva materia y energía: amplía capacidad, no entrega una carga completa gratis.
 3. Acopla la batería al vehículo con **Shift**, como cualquier pieza. Clic derecho sobre ella → **Activar batería**. También puedes activarla en **P → Mecanismos**, desde las baterías conectadas.
 4. Comprueba que el panel de rotores indique **Batería externa** y pon el conjunto en marcha. Sin una batería externa activa, se usan las reservas internas de los rotores.
-5. Para recargar, apaga la batería y los motores, suelta el mecanismo y deja la propia batería quieta sobre el piso. Basta que una celda del recipiente toque el suelo; se recarga completo en 90 segundos desde vacío. El contacto de las ruedas o el chasis por sí solo no lo recarga.
+5. Apaga y separa la batería. Insértala por el frente en una bahía de su nivel y conecta el rack a un depósito encendido. Una celda vacía recibe sus 1.800 J en 90 segundos de alimentación. [Rack de carga y controles](docs/MANUAL_BANCO_PRUEBAS.md#rack-de-carga).
 
 Al cambiar la fuente se detienen los motores: vuelve a iniciarlos cuando esté lista. Una batería externa activa pero vacía detiene los rotores sin gastar sus reservas internas; apágala para volver a ellas. Varias baterías activas conectadas comparten el suministro. Los sensores mantienen sus enlaces individuales.
 

@@ -69,7 +69,7 @@ Suite actual: **378 pruebas aprobadas** de lógica y Cannon con DOM/GPU simulado
 
 ## Actualización: baterías externas — 16 de noviembre de 2026
 
-Taller con recipientes de cristal de 1/2/3 Q-bits y capacidades proporcionales, disponibles de inmediato. El verde muestra carga real y desaparece al vaciarse. Conversión conserva materia y energía; recarga al apagar y apoyar el recipiente quieto en el suelo. Acoplamiento con Shift y activación explícita alimentan la red física de rotores; fuente activa vacía detiene el montaje sin consumir reservas internas. El panel P indica la fuente y controla las baterías conectadas. Incluye tutorial breve persistente en los menús.
+Taller con recipientes de cristal de 1/2/3 Q-bits y capacidades proporcionales, disponibles de inmediato. El verde muestra carga real y desaparece al vaciarse. Conversión conserva materia y energía; recarga al encajar la batería apagada en el rack conectado al depósito. Acoplamiento con Shift y activación explícita alimentan la red física de rotores; fuente activa vacía detiene el montaje sin consumir reservas internas. El panel P indica la fuente y controla las baterías conectadas. Incluye tutorial breve persistente en los menús.
 
 Persistencia validada: instantánea conserva energía; copias/plantillas nuevas están vacías; IDs y paquetes remapeados, también al separar celdas sobre un mismo chasis. Cubos convertidos quedan fuera de trabajos, reconfiguración y recarga ordinaria. La vuelta a cubos normales en el taller conserva julios o se rechaza si no caben. Las tres versiones pueden reutilizarse sin comprar investigación.
 

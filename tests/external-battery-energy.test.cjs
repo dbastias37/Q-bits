@@ -74,40 +74,12 @@ test('ordinary mood and cooler recovery cannot change external charge or frozen 
  cells[0].mood.externalBattery.enabled=false;t.updateMoods(1);assert(internal(t).some((value,i)=>value>beforeInternal[i]));
 });
 
-test('disabled grounded cells recharge at twenty joules per second in the lab with finite capacity',()=>{
- const {t}=lab(),g=t.addQubit([0,.045,0]),part=battery(t,g.parts[0],0,false);assert.equal(t.externalBatteryCapacity(part),1800);assert.equal(t.gameBatteryCapacity(part),1800);
- t.rechargeExternalBatteries(45);close(part.mood.energy,.5);t.rechargeExternalBatteries(45);close(part.mood.energy,1);t.rechargeExternalBatteries(100);assert.equal(part.mood.energy,1);
- t.story.scene='campaign';assert.equal(t.externalBatteryCapacity(part),900);part.mood.energy=0;t.rechargeExternalBatteries(45);close(part.mood.energy,.5);
-});
-
-test('charge requires direct cell-to-floor support, rest, disabled state and a stopped physical network',()=>{
- const {t}=lab(),g=t.addQubit([0,.045,0]),part=battery(t,g.parts[0],0,false);
- const guards=[
-  ()=>{part.mood.externalBattery.enabled=true;return()=>part.mood.externalBattery.enabled=false;},
-  ()=>{g.body.position.y=.2;return()=>g.body.position.y=.045;},
-  ()=>{g.body.velocity.x=.1;return()=>g.body.velocity.x=0;},
-  ()=>{g.body.angularVelocity.x=.1;return()=>g.body.angularVelocity.x=0;},
-  ()=>{t.setHeld({g,items:[{g}]});return()=>t.setHeld(null);},
-  ()=>{g.route={};return()=>g.route=null;},
-  ()=>{g.haulJob={};return()=>g.haulJob=null;},
-  ()=>{g.blueprintJob={};return()=>g.blueprintJob=null;}
- ];
- for(const guard of guards){const reset=guard();t.rechargeExternalBatteries(10);assert.equal(part.mood.energy,0);reset();}
- for(const dt of [0,-1,NaN,Infinity]){t.rechargeExternalBatteries(dt);assert.equal(part.mood.energy,0);}
- const second=lab(),f=fixture(second.t,1,1,.045+.09*5/56),cell=f.cells[0];cell.mood.externalBattery.enabled=false;cell.mood.energy=0;assert(second.t.configureRotor(f.rotors[0],{enabled:true}));second.t.rechargeExternalBatteries(10);assert.equal(cell.mood.energy,0);
- second.t.configureRotor(f.rotors[0],{enabled:false});second.t.rechargeExternalBatteries(10);close(cell.mood.energy,1/9);
-});
-
-test('a vertical three-cell physical battery recharges all cells through its own bottom cell',()=>{
- const {t}=lab(),g=t.makeGroup([.045,.135,.225].map(y=>({id:t.allocateUnitId(),weight:1,shape:'cube',p:t.V(0,y,0),q:t.Q()})));
- g.parts.forEach(p=>battery(t,p,0,false,g.parts[0].id));t.rechargeExternalBatteries(3);g.parts.forEach(p=>close(p.mood.energy,1/30));
- g.parts[2].mood.externalBattery.enabled=true;t.rechargeExternalBatteries(3);g.parts.forEach(p=>close(p.mood.energy,1/30));
-});
-
-test('battery fragments cannot recharge through a chassis or another disconnected fragment with the same pack ID',()=>{
- const {t}=lab(),g=t.makeGroup([.045,.135,.225].map(y=>({id:t.allocateUnitId(),weight:1,shape:'cube',p:t.V(0,y,0),q:t.Q()}))),bottom=battery(t,g.parts[0],0,false),top=battery(t,g.parts[2],0,false,bottom.id);
- t.rechargeExternalBatteries(3);close(bottom.mood.energy,1/30);assert.equal(top.mood.energy,0);
- delete bottom.mood.externalBattery;top.mood.energy=0;t.rechargeExternalBatteries(3);assert.equal(top.mood.energy,0,'normal chassis floor contact never charges an elevated battery');
+test('portable batteries keep their charge on the floor in both scenes',()=>{
+ const {t}=lab(),g=t.addQubit([0,.045,0]),part=battery(t,g.parts[0],.25,false);
+ for(const scene of ['lab','campaign']){
+  t.story.scene=scene;assert.equal(t.externalBatteryCapacity(part),scene==='lab'?1800:900);
+  t.rechargeExternalBatteries(100);assert.equal(part.mood.energy,.25);
+ }
 });
 
 test('invalid or incompatible battery metadata cannot become an external power source',()=>{

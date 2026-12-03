@@ -20,7 +20,7 @@ function geometry(packs){return plain(packs.map(p=>({ids:p.parts.map(part=>part.
 
 test('unchanged three-cell packs reuse face components and local visual geometry across all passes',()=>{
  const {t,counter}=lab();for(let i=0;i<32;i++)pack(t,3,t.V((i%8)*.4,.045,Math.floor(i/8)*.2));
- counter.reset();t.rechargeExternalBatteries(1/120);
+ counter.reset();for(const g of t.groups)t.externalBatteryPack(g.parts[0].id);
  assert.equal(counter.counts.buildExternalBatteryComponents,32);assert.equal(counter.counts.touchingUnitFaces,64);
  t.updateBatteryLiquids(1/60);assert.equal(counter.counts.buildBatteryVisualGeometry,32);
  const before=plain(t.saveLab());counter.reset();
@@ -29,17 +29,17 @@ test('unchanged three-cell packs reuse face components and local visual geometry
  assert.deepEqual(plain(t.saveLab()),before,'drawing never changes saved state');
  counter.reset();t.rechargeExternalBatteries(1/120);
  assert.equal(counter.counts.buildExternalBatteryComponents||0,0);assert.equal(counter.counts.touchingUnitFaces||0,0);
- assert.equal(counter.counts.corners,32,'current support still uses exact world geometry');
+ assert.equal(counter.counts.corners||0,0,'floor batteries require no support queries');
 });
 
-test('full packs do no adjacency or floor geometry work, and resume charging on the first depleted read',()=>{
+test('floor packs do no recharge geometry work whether full or depleted',()=>{
  const {t,counter}=lab(),g=pack(t,3,t.V(0,.045,0),1);g.body.sleep();
  const before=plain(t.saveLab());counter.reset();t.rechargeExternalBatteries(1/120);
  assert.equal(counter.counts.buildExternalBatteryComponents||0,0);assert.equal(counter.counts.touchingUnitFaces||0,0);assert.equal(counter.counts.corners||0,0);
  assert.deepEqual(plain(t.saveLab()),before);assert.equal(g.body.sleepState,2);
  g.parts[1].mood.energy=.4;counter.reset();t.rechargeExternalBatteries(9);
- close(g.parts[1].mood.energy,.5);assert.equal(g.parts[0].mood.energy,1);assert.equal(g.parts[2].mood.energy,1);
- assert.equal(counter.counts.touchingUnitFaces,2);assert.equal(g.body.sleepState,2,'queries cannot wake a sleeping body');
+ close(g.parts[1].mood.energy,.4);assert.equal(g.parts[0].mood.energy,1);assert.equal(g.parts[2].mood.energy,1);
+ assert.equal(counter.counts.touchingUnitFaces||0,0);assert.equal(g.body.sleepState,2,'queries cannot wake a sleeping body');
 });
 
 test('energy, activation and world pose remain live without reconstructing local geometry',()=>{
@@ -86,11 +86,11 @@ test('direct local translation, rotation and part replacement rebuild exact geom
  assert.equal(t.externalBatteryPack(g.parts[0].id).parts[1],replacement);
 });
 
-test('an L-shaped pack keeps individual vessels while its exact connected component still recharges',()=>{
+test('an L-shaped pack keeps individual vessels and retains its charge on the floor',()=>{
  const {t}=lab(),g=pack(t),last=g.parts[2];last.offset.copy(g.parts[1].offset.vadd(t.V(0,0,.09)));
  const visuals=t.batteryVisualPacks(g);assert.equal(visuals.length,3);assert(visuals.every(p=>p.size.x===.09&&p.size.y===.09&&p.size.z===.09));
  assert.equal(t.externalBatteryPack(g.parts[0].id).parts.length,3);
- t.rechargeExternalBatteries(9);for(const p of g.parts)close(p.mood.energy,.6);
+ t.rechargeExternalBatteries(9);for(const p of g.parts)close(p.mood.energy,.5);
 });
 
 test('weld, separation, scene replacement and save restoration retain matter and replace owned caches',()=>{

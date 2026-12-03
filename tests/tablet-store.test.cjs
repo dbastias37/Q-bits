@@ -125,3 +125,15 @@ test('a rejected wallet write releases the order and leaves the originals at the
  assert.equal(t.getWorkshopProfile().credits,money);assert.deepEqual(t.missionInventory().map(p=>p.id),ids);assert.equal(t.saveLab().families.filter(f=>f.packedItem).length,0);
  sandbox.localStorage.setItem=set;assert(t.buyStoreOffer('rotor','pocket').ok);assert.equal(t.getWorkshopProfile().credits,money-5);
 });
+
+test('bank shop places the rack from Equipo without a wallet charge and exposes the rear inlet',()=>{
+ const {t}=bank(),id='quick-charging-rack',before=t.getWorkshopProfile().credits;
+ const row=offer(t,'Equipo',id);assert.equal(row.price,0);assert.equal(row.stock,8);
+ assert(buy(t,'Equipo',id,'room').ok);assert.equal(t.chargingRacks.length,0);
+ t.setLook({camera:[0,1.4,1],yaw:0,pitch:-Math.PI/4});
+ const rack=t.confirmCreationPlacement();assert(rack);assert.equal(t.chargingRacks[0],rack);
+ assert.equal(offer(t,'Equipo',id).stock,7);assert.equal(t.getWorkshopProfile().credits,before);
+ const inlet=t.powerPort({kind:'rack',id:rack.id});
+ t.setLook({camera:[inlet.x,inlet.y,inlet.z-.55],yaw:Math.PI,pitch:0});
+ assert(t.aimChargingRack().port);
+});

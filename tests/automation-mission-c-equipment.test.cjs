@@ -87,3 +87,22 @@ test('a native shelf insertion failure leaves no partial walls, bodies, purchase
  assert.equal(inserted,2);assert.equal(t.shelves.length,0);assert.equal(t.world.bodies.length,bodies.size);assert.equal(t.storyWorld.walls.length,walls.size);assert(t.world.bodies.every(b=>bodies.has(b)));assert(t.storyWorld.walls.every(w=>walls.has(w)));assert.equal(t.getWorkshopProfile().credits,balance);assert.equal(t.missionEquipment('shelf'),null);conserved(t,before);
  assert(t.missionConfirmShelf(preview));assert.equal(t.shelves.length,1);assert.equal(t.getWorkshopProfile().credits,balance-8);conserved(t,before);
 });
+
+test('rack license is charged on confirmed placement and each mineral upgrade is atomic',()=>{
+ const {t}=fixture();
+ assert(!t.missionPrepare('charging-rack').ok);
+ const funded=Wallet.awardDelivery(t.getWorkshopProfile(),{key:'automation:C:delivery:rack',ordinal:1,matter:30}).profile;
+ t.setWorkshopProfile(funded);
+ const price=t.missionPrice('charging-rack');assert.equal(price,48);
+ prepare(t,'charging-rack',t.V(-.8,0,-.5));t.handleKey({code:'Escape',repeat:false,preventDefault(){}});
+ assert.equal(t.getWorkshopProfile().credits,funded.credits);
+ const {preview}=prepare(t,'charging-rack',t.V(-.8,0,-.5)),rack=t.missionConfirmPlacement(preview);
+ assert(rack);assert.equal(t.getWorkshopProfile().credits,funded.credits-price);
+ assert.equal(t.missionPrice('charging-rack'),0);assert(!t.missionPrepare('charging-rack').ok);
+ let id=1000;const add=(kind,n)=>{for(let i=0;i<n;i++)assert(t.farmPocketReceiveOre({kind,id:id++}));};
+ add('copper',3);assert(!t.rackUpgrade(rack,0));add('copper',1);assert(t.rackUpgrade(rack,0));
+ add('copper',8);add('silver',1);assert(!t.rackUpgrade(rack,0));add('silver',1);assert(t.rackUpgrade(rack,0));
+ assert.equal(rack.bays[0].level,3);assert.equal(rack.bays[1].level,1);
+ assert(t.missionSave().ok);const snap=t.missionSnapshot();t.missionRestoreSnapshot(snap,{});
+ assert.equal(t.chargingRacks.length,1);assert.equal(t.chargingRacks[0].bays[0].level,3);
+});

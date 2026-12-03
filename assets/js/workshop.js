@@ -24,6 +24,7 @@
  ].map(entry=>Object.freeze({...entry,requires:Object.freeze(entry.requires)})));
  const UNLOCKS=Object.freeze([
   {id:'mission-shelf',label:'Repisa del taller',cost:8,requires:[],description:'Licencia permanente y una repisa incluida por misión C. Guarda materia existente y libera capacidad activa.'},
+  {id:'mission-rack',label:'Rack de carga del taller',cost:48,requires:[],description:'Licencia permanente para instalar un rack de cuatro bahías en el taller C.'},
   {id:'mission-reservoir',label:'Depósito del taller',cost:24,requires:[],description:'Licencia permanente y un depósito de 180000 J por misión C. Su carga es finita; los cables utilizan cubos existentes.'},
   {id:'mission-assembler-plan',label:'Plano de acoplador',cost:12,requires:[],description:'Conocimiento del acoplador. También se obtiene al terminar C1; construirlo requiere sus 254 piezas reales.'},
   {id:'mechanisms',label:'Licencia de mecanismos',cost:24,requires:[],legacyLevel:5,description:'Desbloquea las capacidades de los mecanismos disponibles. Los planos siguen utilizando piezas existentes.'},

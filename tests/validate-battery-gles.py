@@ -39,7 +39,7 @@ signatures={
  'getAttribLocation':(I,U,C.c_char_p),'getUniformLocation':(I,U,C.c_char_p),
  'enableVertexAttribArray':(None,U),'disableVertexAttribArray':(None,U),
  'vertexAttribPointer':(None,U,I,U,C.c_ubyte,I,P),
- 'uniform1f':(None,I,F),'uniform2f':(None,I,F,F),'uniform3f':(None,I,F,F,F),'uniform4f':(None,I,F,F,F,F),
+ 'uniform1i':(None,I,I),'uniform1f':(None,I,F),'uniform2f':(None,I,F,F),'uniform3f':(None,I,F,F,F),'uniform4f':(None,I,F,F,F,F),
  'viewport':(None,I,I,I,I),'clearColor':(None,F,F,F,F),'clear':(None,U),
  'enable':(None,U),'disable':(None,U),'depthMask':(None,C.c_ubyte),'blendFunc':(None,U,U),
  'drawArrays':(None,U,I,I),
