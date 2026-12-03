@@ -73,6 +73,8 @@ test('wheel adjusts hand distance and Shift plus movement rotates the physical f
 test('family pickup respects cached material weight and the configured carrying limit',()=>{
  const game=setup(),{t}=game,f=family(t,20),bodies=t.world.bodies.length;t.settings.maxCarry=19;
  mouse(game,'mousedown');assert(t.getHeld()===null,'physical hold must be released');assert(t.getFamilyPlacement()===null,'physical pickup must not enter a placement preview');assert.equal(t.world.bodies.length,bodies);mouse(game,'mouseup');
+ assert.equal(game.sandbox.document.getElementById('pocket-container-title').textContent,'Drones');
+ t.handleKey({code:'Escape',preventDefault(){}});
  t.settings.maxCarry=20;take(game,f);assert.equal(t.getHeld().weight,20);mouse(game,'mouseup');
 });
 
@@ -85,10 +87,10 @@ test('Tomar familia from the context menu uses a latched physical hand until the
  mouse(game,'mousedown');assert(t.getHeld()===null,'physical hold must be released');assert.equal(t.world.bodies.length,bodies);mouse(game,'mouseup');
 });
 
-test('campaign primary clicks hold and release a family with the ordinary latched controls',()=>{
+test('holding the primary button carries a campaign family with the ordinary latched controls',()=>{
  const game=setup(),{t}=game,f=family(t,10),bodies=t.world.bodies.length;t.story.scene='campaign';
  const held=take(game,f);assert.equal(held.latched,true);assert(t.getFamilyPlacement()===null);
- mouse(game,'mouseup');assert(t.getHeld()===held,'campaign pickup survives the first mouseup');step(t,30);
+ step(t,48);mouse(game,'mouseup');assert(t.getHeld()===held,'a deliberate campaign hold survives mouseup');
  mouse(game,'mousedown');assert(t.getHeld()===null,'the next campaign click releases the family');mouse(game,'mouseup');
  assert.equal(t.world.bodies.length,bodies);assert(!t.world.constraints.includes(held.joint));assert.equal(t.familyInventoryCount(),10);
 });

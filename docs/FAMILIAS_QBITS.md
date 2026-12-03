@@ -35,6 +35,14 @@ Los rotores, servos y paquetes de batería reconocidos se conservan como módulo
 
 Detén los trabajos y suelta las cargas antes de agrupar. Las piezas del guía, de producción activa, transportadas por una máquina o vinculadas a una tarea en curso no se convierten en inventario mientras cumplen esa función. Si aparece un aviso de espacio, despeja suelo alrededor del montaje y vuelve a intentarlo.
 
+## Abrir repisas y familias en la tableta
+
+En el banco y durante la preparación de las misiones, apunta a una repisa cercana y pulsa **E**. En pantalla táctil también puedes tocar el botón de inventario mientras apuntas a la repisa. Los quince compartimentos aparecen en la misma disposición que en la pared. El que estabas mirando queda seleccionado. Elige una pila de la mochila o de la barra y pulsa **Guardar ←**. Para sacar material, elige el contenido del compartimento y pulsa **Retirar →**. Cada pulsación mueve una unidad. **Pila entera** mueve todas juntas si caben. También puedes arrastrar entre los dos lados. Al retroceder con **S** o con la palanca táctil queda abierta la mochila.
+
+Un **clic breve** abre una familia de la sala. Mantén el clic para llevarla y pulsa **E** para consultarla en la mano. **H** o **Guardar familia en mochila** recoge el contenedor entero. Haz clic en su casilla para volver a abrirlo y despliega **Piezas y energía** para consultar los nombres, identidades y cargas. Con **Colocar en la sala** puedes elegir dónde dejarlo. **Esc** cancela la colocación.
+
+Puedes guardar una familia entera en un compartimento vacío de una repisa de equipo. Los módulos de varias piezas ocupan una casilla y se trasladan con sus articulaciones. Puedes pasar las cargas sueltas de 1 u a una repisa de equipo. Las repisas de minerales reciben minerales. Las familias guardan piezas y los contenedores de mecanismo conservan un montaje completo. En las escenas de campaña con familias y sin mochila un clic breve o **E** permite consultar su contenido.
+
 ## Reconocer y personalizar una familia
 
 El contenedor tiene bandas que lo distinguen de una pieza normal y una etiqueta pequeña **×N**. Al usarlo, la parte inferior de la pantalla muestra su nombre, color, cantidad e indicación de la acción actual.

@@ -336,7 +336,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
 <link rel="stylesheet" href="assets/css/automation-missions.css?v=20261203-inventario-3">
-<link rel="stylesheet" href="assets/css/inventory.css?v=20261203-inventario-3">
+<link rel="stylesheet" href="assets/css/inventory.css?v=20261203-contenedores">
 <link rel="stylesheet" href="assets/css/mission-workshop-panel.css?v=20261201-ac1">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -544,13 +544,28 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <div id="catalog-entries"></div>
         </div>
     <section id="page-inventory" aria-labelledby="tablet-title" hidden>
-      <div class="pocket-organizer">
+      <div class="pocket-organizer" id="pocket-organizer">
+        <section id="pocket-container" aria-labelledby="pocket-container-title" hidden>
+          <div class="pocket-container-heading"><h3 id="pocket-container-title">Repisa</h3><button type="button" id="pocket-container-close" aria-label="Volver a la mochila" title="Volver a la mochila">×</button></div>
+          <div id="pocket-compartments" role="group" aria-label="Compartimentos de la repisa"></div>
+          <p id="pocket-container-count"></p>
+          <div id="pocket-contents" role="group" aria-label="Contenido"></div>
+          <details id="pocket-members" hidden><summary>Piezas y energía</summary><ul id="pocket-member-list"></ul></details>
+          <button type="button" id="pocket-family-action" hidden></button>
+          <button type="button" id="pocket-shelf-family" hidden>Abrir familia</button>
+        </section>
+        <div id="pocket-transfers" hidden>
+          <button type="button" id="pocket-withdraw" aria-label="Retirar a la mochila" title="Retirar a la mochila"><b aria-hidden="true">→</b>Retirar</button>
+          <button type="button" id="pocket-deposit" aria-label="Guardar en el contenedor" title="Guardar en el contenedor"><b aria-hidden="true">←</b>Guardar</button>
+          <label><input type="checkbox" id="pocket-whole"> Pila entera</label>
+        </div>
         <div class="pocket-storage">
           <h3>Mochila</h3>
           <div id="pocket-stacks" class="pocket-slots" role="group" aria-label="Casillas de la mochila"></div>
           <div class="pocket-row-title"><h3>Barra rápida</h3><button type="button" id="pocket-unequip">Manos libres</button></div>
           <div id="pocket-bindings" class="pocket-slots" role="group" aria-label="Casillas de la barra rápida"></div>
         </div>
+        <p id="pocket-transfer-status" role="status" hidden></p>
         <aside class="pocket-inspector" aria-label="Material">
           <div id="pocket-inspect-model" aria-hidden="true" hidden></div>
           <strong id="pocket-inspect-name"></strong>
@@ -1059,6 +1074,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261201-ac-5" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
-  <script src="assets/js/boot.js?v=20261203-recogida-ctrl" defer></script>
+  <script src="assets/js/boot.js?v=20261203-contenedores" defer></script>
 </body>
 </html>
