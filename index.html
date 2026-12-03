@@ -338,7 +338,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
 <link rel="stylesheet" href="assets/css/automation-missions.css?v=20261203-inventario-3">
 <link rel="stylesheet" href="assets/css/inventory.css?v=20261203-contenedores">
 <link rel="stylesheet" href="assets/css/tablet-store.css?v=20261203-tienda">
-<link rel="stylesheet" href="assets/css/tube-planner.css?v=1">
+<link rel="stylesheet" href="assets/css/tube-planner.css?v=2">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
   <section id="boot-screen" aria-label="Inicio de Q-bits" data-stage="loading">
@@ -1105,21 +1105,21 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/scene-files.js?v=20261203-tubos-3" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
   <dialog id="tube-planner" aria-labelledby="tube-title" hidden>
-    <header><h2 id="tube-title">Tubería neumática subterránea</h2><button type="button" id="tube-cancel">Cancelar</button></header>
-    <div class="tube-layout">
-      <canvas id="tube-map" aria-label="Plano de la sala visto desde arriba. Elige una pared y traza la tubería." tabindex="0"></canvas>
-      <div class="tube-controls">
-        <div id="tube-entry-tools"><label>Pared de entrada <select id="tube-wall"><option value="north">Norte</option><option value="east">Este</option><option value="south">Sur</option><option value="west">Oeste</option></select></label>
-          <label>Casilla <input type="number" id="tube-slot" min="1" step="1" value="1"></label><button id="tube-entry" type="button">Fijar entrada</button></div>
-        <p id="tube-cost"></p>
-        <div class="tube-turns"><button id="tube-left" type="button">Izquierda</button><button id="tube-straight" type="button">Recto</button><button id="tube-right" type="button">Derecha</button></div>
-        <div class="tube-edits"><button id="tube-undo" type="button">Deshacer</button><button id="tube-redo" type="button">Rehacer</button></div>
-        <label id="tube-exit-tools" hidden>Pared de salida <select id="tube-exit"></select></label>
-        <p id="tube-message" role="status" aria-live="polite"></p>
-        <button id="tube-finish" type="button">Instalar salida y construir</button>
+    <div id="tube-viewport" tabindex="0" aria-label="Vista de construcción en la sala. Haz clic para colocar la pieza."></div>
+    <header class="tube-header"><h2 id="tube-title">Construcción neumática</h2><span id="tube-cost"></span><button type="button" id="tube-cancel">Cancelar</button></header>
+    <section class="tube-controls" aria-label="Piezas de tubería">
+      <p id="tube-message" role="status"></p>
+      <div id="tube-pieces" role="group" aria-label="Siguiente pieza" hidden>
+        <button type="button" id="tube-left" aria-pressed="false"><i class="tube-symbol" aria-hidden="true"></i>Izquierda</button>
+        <button type="button" id="tube-straight" aria-pressed="false"><i class="tube-symbol" aria-hidden="true"></i>Recto</button>
+        <button type="button" id="tube-right" aria-pressed="false"><i class="tube-symbol" aria-hidden="true"></i>Derecha</button>
+        <button type="button" id="tube-exit" aria-pressed="false"><i class="tube-symbol" aria-hidden="true"></i>Salida</button>
       </div>
-    </div>
+      <div class="tube-actions"><button type="button" id="tube-undo">Deshacer</button><button type="button" id="tube-redo">Rehacer</button>
+        <label id="tube-walls" hidden>Pared <select id="tube-exit-wall"></select></label>
+        <button type="button" id="tube-place">Colocar entrada</button></div>
+    </section>
   </dialog>
-  <script src="assets/js/boot.js?v=20261203-cristales-1" defer></script>
+  <script src="assets/js/boot.js?v=20261203-tubo-3d-1" defer></script>
 </body>
 </html>
