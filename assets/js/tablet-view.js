@@ -54,7 +54,7 @@ window.QBitsTabletView = (() => {
       gl_FragColor=vec4(metal,1.);
     }`;
 
-  function placement(viewWidth, viewHeight, prefs, inventory=false) {
+  function placement(viewWidth, viewHeight, prefs, inventory=false, store=false) {
     const scale = prefs.tabletScale / 100;
     const alloy = prefs.tabletStyle === 'alloy';
     const yaw = (alloy ? .34 : .27) * (1 - prefs.tabletX / 50);
@@ -68,8 +68,8 @@ window.QBitsTabletView = (() => {
     const margin = Math.min(20, viewWidth*.025, viewHeight*.025);
     const portrait = inventory && viewWidth <= 600 && viewHeight > viewWidth;
     const landscape = inventory && viewHeight <= 520 && viewWidth > viewHeight;
-    const baseWidth = portrait ? 390 : landscape ? 900 : 760;
-    const baseHeight = portrait ? 640 : landscape ? 385 : 460;
+    const baseWidth = portrait ? 390 : landscape ? 900 : store ? 970 : 760;
+    const baseHeight = portrait ? 640 : landscape ? 385 : store ? 580 : 460;
     const fit = Math.min(1, (viewWidth-2*margin)/(baseWidth*scale*1.10), (viewHeight-2*margin)/(baseHeight*scale*1.15));
     const width = baseWidth*fit, height = baseHeight*fit;
     const depth = width;

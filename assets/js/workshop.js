@@ -29,6 +29,11 @@
   {id:'mechanisms',label:'Licencia de mecanismos',cost:24,requires:[],legacyLevel:5,description:'Desbloquea las capacidades de los mecanismos disponibles. Los planos siguen utilizando piezas existentes.'},
   {id:'torque2',label:'Torque II · hasta 0,65 N·m',cost:24,requires:[],legacyLevel:16,description:'Permite seleccionar Torque II; no cambia la fuerza de un motor ya configurado.'},
   {id:'torque3',label:'Torque III · hasta 1,00 N·m',cost:36,requires:['torque2'],legacyLevel:18,description:'Permite seleccionar Torque III; la energía y la carga siguen limitando el mecanismo.'},
+  ...[
+   ['cutter','Láser de corte',5],['rotor','Rotor',5],['servo-pivot','Servo pivote',8],
+   ['servo-hinge','Servo bisagra',8],['propeller','Hélice modular',8],
+   ['drone','Dron de prueba',12],['arm','Brazo Q-bits',16]
+  ].map(([plan,name,cost])=>({id:'plan-'+plan,label:'Plano · '+name,plan,cost:cost*2,unitCost:cost,requires:[],description:'Licencia permanente para montar '+name+' con piezas existentes.'})),
   {id:'neon-calypso',label:'Neón calipso',cost:8,requires:[],rgb:[.18,.87,.86],swatch:'#2ededb',description:'Color calipso para las líneas luminosas de las rutas.'},
   {id:'neon-violet',label:'Neón violeta',cost:8,requires:[],rgb:[.66,.48,1],swatch:'#a87aff',description:'Color violeta para las líneas luminosas de las rutas.'},
   {id:'neon-amber',label:'Neón ámbar',cost:8,requires:[],rgb:[1,.7,.24],swatch:'#ffb33d',description:'Color ámbar para las líneas luminosas de las rutas.'}
@@ -74,12 +79,18 @@
    if(!wantedUnlocks.has(item.id)||item.requires.some(id=>!unlocks.includes(id)&&!legacyUnlock({claimed},UNLOCKS.find(entry=>entry.id===id)))||spent+item.cost>earned)continue;
    unlocks.push(item.id);spent+=item.cost;
   }
+  const purchases=[],paid=new Set();
+  if(raw.currencyVersion===CURRENCY_VERSION&&Array.isArray(raw.purchases))for(const sale of raw.purchases.slice(0,MAX_RECEIPTS)){
+   const product=UNLOCKS.find(u=>u.plan&&u.plan===sale?.product);
+   if(!product||!receiptKey(sale.key)||paid.has(sale.key)||spent+product.unitCost>earned)continue;
+   paid.add(sale.key);purchases.push({key:sale.key,product:product.plan});spent+=product.unitCost;
+  }
   const neon=typeof raw.neon==='string'&&raw.neon.startsWith('neon-')&&unlocks.includes(raw.neon)?raw.neon:'default';
-  return {version:VERSION,currencyVersion:CURRENCY_VERSION,claimed,research,deliveries,missions,unlocks,neon,earned,spent,credits:earned-spent,dodecahedra:earned-spent,matterTicks,matterRemainder:(matterTicks%MATTER_SCALE)/MATTER_SCALE,bench:benchFrom(research)};
+  return {version:VERSION,currencyVersion:CURRENCY_VERSION,claimed,research,deliveries,missions,unlocks,...(purchases.length?{purchases}:{}),neon,earned,spent,credits:earned-spent,dodecahedra:earned-spent,matterTicks,matterRemainder:(matterTicks%MATTER_SCALE)/MATTER_SCALE,bench:benchFrom(research)};
  }
  function effectiveProfile(raw,{sandbox=false}={}){
   const base=normalizeProfile(raw);if(!sandbox)return base;
-  const profile={...base,claimed:[...base.claimed],deliveries:base.deliveries.map(item=>({...item})),missions:[...base.missions],research:RESEARCH.map(item=>item.id),unlocks:UNLOCKS.map(item=>item.id),bench:3,infinite:true,credits:Infinity,dodecahedra:Infinity};
+  const profile={...base,...(base.purchases?{purchases:base.purchases.map(s=>({...s}))}:{}),claimed:[...base.claimed],deliveries:base.deliveries.map(item=>({...item})),missions:[...base.missions],research:RESEARCH.map(item=>item.id),unlocks:UNLOCKS.map(item=>item.id),bench:3,infinite:true,credits:Infinity,dodecahedra:Infinity};
   sandboxProfiles.set(profile,base);
   // A runtime test-bank view cannot contaminate the durable wallet even if a
   // caller accidentally serializes it. No synthetic mission claims are made.
@@ -144,6 +155,15 @@
   return {ok:true,profile:normalizeProfile({...profile,unlocks:profile.unlocks.concat(key)}),cost:status.cost};
  }
  function availableUnlocks(raw,progress,options){return UNLOCKS.map(entry=>unlockStatus(raw,entry.id,progress,options));}
+ function purchaseProduct(raw,product,key){
+  const profile=normalizeProfile(raw),item=UNLOCKS.find(u=>u.plan===product&&u.unitCost);
+  if(!item||!receiptKey(key))return {ok:false,error:'Pedido inválido.'};
+  const purchases=profile.purchases||[],previous=purchases.find(p=>p.key===key);
+  if(previous)return previous.product===product?{ok:true,duplicate:true,profile}:{ok:false,error:'El recibo corresponde a otro producto.'};
+  if(profile.credits<item.unitCost)return {ok:false,error:'Faltan dodecaedros para la compra.'};
+  if(purchases.length>=MAX_RECEIPTS)return {ok:false,error:'El registro de compras está lleno.'};
+  return {ok:true,profile:normalizeProfile({...profile,purchases:purchases.concat({key,product})})};
+ }
  function selectNeon(raw,key){
   const profile=normalizeProfile(raw),item=UNLOCKS.find(entry=>entry.id===key&&entry.rgb);
   if(key!=='default'&&(!item||!profile.unlocks.includes(key)))return {ok:false,error:'Desbloquea este color con Dodecaedros antes de usarlo.',profile};
@@ -219,5 +239,5 @@
   if(!next.sensor&&next.battery===1&&next.lightweight===1&&next.movement===1)delete mood.workshop;
   return {part:{...part,weight,mood},materialDelta:part.weight-weight,material:{piece:weight,bench:next.ballast,total:next.baseWeight},storedJ,capacity,cost:0};
  }
- return Object.freeze({VERSION,CURRENCY_VERSION,CURRENCY,CREDIT_PER_LEVEL,MAX_LEVEL,MATTER_SCALE,MAX_DELIVERY_MATTER,RESEARCH,UNLOCKS,SPEC,normalizeProfile,effectiveProfile,awardCompleted,awardDelivery,awardMission,researchStatus,purchase,availableResearch,hasUnlock,unlockStatus,purchaseUnlock,availableUnlocks,selectNeon,formatCurrency,partState,hasSensor,batteryCapacity,movementFactors,hasAdaptation,trajectoryState,materialBalance,planPartUpgrade});
+ return Object.freeze({VERSION,CURRENCY_VERSION,CURRENCY,CREDIT_PER_LEVEL,MAX_LEVEL,MATTER_SCALE,MAX_DELIVERY_MATTER,RESEARCH,UNLOCKS,SPEC,normalizeProfile,effectiveProfile,awardCompleted,awardDelivery,awardMission,researchStatus,purchase,availableResearch,hasUnlock,unlockStatus,purchaseUnlock,purchaseProduct,availableUnlocks,selectNeon,formatCurrency,partState,hasSensor,batteryCapacity,movementFactors,hasAdaptation,trajectoryState,materialBalance,planPartUpgrade});
 });

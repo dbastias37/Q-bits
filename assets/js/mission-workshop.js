@@ -70,8 +70,9 @@
  }
  // Only whole Q-bits earned at the mineral tray and still held by the
  // store can be formed to order. Adapted or loose pieces retain their shape.
+ function flexible(part){return part.formToOrder===true&&part.shape==='cube'&&(part.mood?.automation?.grant==='mineral'||part.source?.kind==='pocket');}
  function canForm(part,target){
-  return part.formToOrder===true&&part.shape==='cube'&&(part.mood?.automation?.grant==='mineral'||part.source?.kind==='pocket')&&(target.shape==='coupler'||target.shape==='pyramid')&&sameWeight(part.weight,target.weight);
+  return flexible(part)&&(target.shape==='coupler'||target.shape==='pyramid')&&sameWeight(part.weight,target.weight);
  }
  function inventoryIndex(parts){
   if(!Array.isArray(parts))return failure('inventory-invalid','No se pudo leer el material disponible.');
@@ -87,13 +88,44 @@
   const inventory=inventoryIndex(parts);if(!inventory.ok)return inventory;
   const unavailable=new Set(reservedIds),candidates=parts.filter(part=>eligible(part)&&!unavailable.has(part.id)),assignments=[],missing=[];
   for(const target of needs.targets){
-   const exact=candidates.find(item=>!unavailable.has(item.id)&&item.shape===target.shape&&sameWeight(item.weight,target.weight));
+   const matches=item=>!unavailable.has(item.id)&&item.shape===target.shape&&sameWeight(item.weight,target.weight);
+   const exact=candidates.find(item=>matches(item)&&!flexible(item))||candidates.find(matches);
    const part=exact||candidates.find(item=>!unavailable.has(item.id)&&canForm(item,target));
    if(part){unavailable.add(part.id);assignments.push({...target,id:part.id});}
    else{let row=missing.find(item=>item.shape===target.shape&&sameWeight(item.weight,target.weight));if(!row)missing.push(row={shape:target.shape,weight:target.weight,count:0,matter:0});row.count++;row.matter+=target.weight;}
   }
   const result={needs,matter:needs.matter,assignments,ids:assignments.map(part=>part.id),missing,fingerprint:needs.fingerprint};
   return missing.length?failure('material-missing','Faltan piezas de la forma y la materia que pide este plano.',result):{ok:true,allowed:true,...result};
+ }
+ // Count complete copies without assigning a physical identity more than once.
+ function stock(needs,parts){
+  if(!needs?.ok||!needs.count)return 0;
+  const byWeight=new Map();
+  for(const target of needs.targets){
+   let row=byWeight.get(target.weight);
+   if(!row){row={want:{},have:{},flex:0};byWeight.set(target.weight,row);}
+   row.want[target.shape]=(row.want[target.shape]||0)+1;
+  }
+  for(const p of parts){
+   const row=byWeight.get(p.weight);if(!row||!eligible(p))continue;
+   if(flexible(p))row.flex++;
+   else row.have[p.shape]=(row.have[p.shape]||0)+1;
+  }
+  function fits(quantity){
+   for(const row of byWeight.values()){
+    let flex=row.flex;
+    for(const [shape,count] of Object.entries(row.want)){
+     const missing=Math.max(0,count*quantity-(row.have[shape]||0));
+     if(shape==='tetra'&&missing)return false;
+     flex-=missing;
+    }
+    if(flex<0)return false;
+   }
+   return true;
+  }
+  let low=0,high=Math.floor(parts.length/needs.count);
+  while(low<high){const mid=Math.ceil((low+high)/2);if(fits(mid))low=mid;else high=mid-1;}
+  return low;
  }
  function validatePlan(prepared,record,parts){
   const needs=materialSummary(record),inventory=inventoryIndex(parts);if(!needs.ok)return needs;if(!inventory.ok)return inventory;
@@ -177,7 +209,7 @@
      // Never retry an asynchronous callback whose side effects are unknown.
      tx.status='failed';return failure('async-unsupported','La colocación no pudo confirmarse de forma segura. Revisa la escena antes de reintentar.');
     }
-    if(result?.ok!==true){tx.status='prepared';return failure(result?.code||'placement-rejected',result?.message||'El destino no es válido. Elige otro punto o cancela.',{token});}
+    if(result?.ok!==true){tx.status='prepared';return failure(result?.code||'placement-rejected',result?.message||result?.error||'El destino no es válido. Elige otro punto o cancela.',{token});}
     tx.status='committed';tx.receipt={...(validId(result.receiptId)?{id:result.receiptId}:{}),message:typeof result.message==='string'?result.message:'Colocación confirmada.'};
     return {ok:true,...view(tx)};
    }catch(error){if(tx.status==='committing')tx.status='prepared';return failure('adapter-error','No se pudo comprobar la compra. La reserva sigue disponible.');}
@@ -204,7 +236,7 @@
    transactions.clear();requests.clear();for(const [key,value]of restored)transactions.set(key,value);for(const [key,value]of restoredRequests)requests.set(key,value);serial=saved.serial;
    return {ok:true,cancelled};
   }
-  return {quote,prepare,commit,cancel,snapshot,serialize,restore};
+  return {quote,prepare,commit,cancel,reservedIds,snapshot,serialize,restore};
  }
- return Object.freeze({VERSION,catalogue:()=>clone(CATALOGUE),glossary:()=>clone(GLOSSARY),materialSummary,plan,validatePlan,createSession,eligible,formatMatter,describeMaterials});
+ return Object.freeze({VERSION,catalogue:()=>clone(CATALOGUE),glossary:()=>clone(GLOSSARY),materialSummary,stock,plan,validatePlan,createSession,eligible,formatMatter,describeMaterials});
 });

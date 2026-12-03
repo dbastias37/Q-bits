@@ -34,9 +34,9 @@ test('Q selects a catalog category in the same tablet and prepares one blueprint
  const {t,doc,el,key}=lab();
  key('keydown','KeyQ');key('keyup','KeyQ');assert(!el('page-catalog').hidden);assert(!t.radialOpen());
  const filters=el('catalog-filters');
- filters.children.find(b=>b.textContent==='Máquinas').dispatchEvent({type:'click'});
- const arm=el('catalog-entries').children.find(b=>b.dataset.creation==='quick-arm');
- assert(arm);arm.dispatchEvent({type:'click'});
+ filters.children.find(b=>b.textContent==='Mecanismos').dispatchEvent({type:'click'});
+ const arm=el('catalog-entries').children.flatMap(tile=>tile.children).find(b=>b.dataset.creation==='quick-arm');
+ assert(arm);arm.click();assert.equal(el('panel').hidden,false);el('store-detail').children.find(b=>b.className.includes('store-detail-buy')).click();
  assert.equal(el('panel').hidden,true);assert.equal(doc.pointerLockElement,t.canvas);assert(t.getCreationPreview());
  assert.equal(t.groups.length,0);
 });
@@ -150,8 +150,9 @@ function worldClick(t,button=0){
 function chooseBlueprint({el,key},category,id){
  key('keydown','KeyQ');key('keyup','KeyQ');
  el('catalog-filters').children.find(button=>button.textContent===category).click();
- const entry=el('catalog-entries').children.find(button=>button.dataset.creation===id);
+ const entry=el('catalog-entries').children.flatMap(tile=>tile.children).find(button=>button.dataset.creation===id);
  assert.ok(entry,id+' missing from '+category);entry.click();
+ if(!el('panel').hidden)el('store-detail').children.find(b=>b.className.includes('store-detail-buy')).click();
 }
 const hardware=(el,id)=>el('tablet-transport').children.find(button=>button.dataset.command===id);
 const commands=el=>Array.from(el('tablet-transport').children,button=>button.dataset.command);
@@ -160,7 +161,7 @@ test('placing a saved drone, inspecting it while looking away, and operating its
  const game=lab(),{t,el,middle}=game;
  const original=t.spawnSavedMechanism(t.propellerBlueprintTemplate(true),t.V(-1.5,0,0));
  assert(t.saveMechanism(original,'Mi dron'));
- chooseBlueprint(game,'Guardados','quick-saved-mechanism-0');
+ chooseBlueprint(game,'Mecanismos','quick-saved-mechanism-0');
  lookAt(t,t.V(1,0,0));worldClick(t);
  const copy=t.getSelected();assert(copy);assert.notEqual(copy.g,original);
  lookAt(t,original.body.position);middle(t.canvas);
@@ -191,7 +192,7 @@ test('placing a saved drone, inspecting it while looking away, and operating its
 
 test('an empty propeller, a separate pack, and its charge are distinguished after canvas selection',()=>{
  const game=lab(),{t,el,middle}=game;
- chooseBlueprint(game,'Máquinas','quick-propeller');lookAt(t,t.V(1,0,0));worldClick(t);middle(t.canvas);
+ chooseBlueprint(game,'Mecanismos','quick-propeller');lookAt(t,t.V(1,0,0));worldClick(t);middle(t.canvas);
  assert.equal(el('tablet-battery-value').textContent,'—');assert.match(el('tablet-battery').title,/Sin batería/);
  assert.deepEqual(commands(el),['flight-start','flight-land','flight-stop']);
  middle(el('panel'));chooseBlueprint(game,'Equipo','quick-battery-1');lookAt(t,t.V(-1,0,.3));worldClick(t);
@@ -223,10 +224,10 @@ test('the tablet displays the stored charge of an offline wired reservoir withou
 test('a servo, arm, gripper and belt expose the controls of the placed mechanism',()=>{
  const game=lab(),{t,el,middle}=game;
  const cases=[
-  ['Máquinas','quick-servo-hinge',['servo-start','servo-stop','servo-invert','servo-march-start','servo-march-stop']],
-  ['Máquinas','quick-arm',['arm-start','arm-stop','arm-grab','arm-release']],
-  ['Piezas','quick-gripper',['arm-grab','arm-release']],
-  ['Máquinas','quick-conveyor-straight',['conveyor-toggle','conveyor-forward','conveyor-reverse']]
+  ['Mecanismos','quick-servo-hinge',['servo-start','servo-stop','servo-invert','servo-march-start','servo-march-stop']],
+  ['Mecanismos','quick-arm',['arm-start','arm-stop','arm-grab','arm-release']],
+  ['Cubos','quick-gripper',['arm-grab','arm-release']],
+  ['Mecanismos','quick-conveyor-straight',['conveyor-toggle','conveyor-forward','conveyor-reverse']]
  ];
  for(const [index,[category,id,expected]]of cases.entries()){
   chooseBlueprint(game,category,id);lookAt(t,t.V(index*1.4-2,0,0));worldClick(t);middle(t.canvas);

@@ -328,8 +328,9 @@ test('Puzle 01 can work the farm and withdraw earned companions while keeping th
 function mineralLab(){
  const game=require('./game-harness.cjs')({graphics:false}),{t,sandbox}=game;
  t.clearNarrativeScene();Object.assign(t.story,{ready:true,started:true,mode:'playing',scene:'lab',phase:'idle'});
- sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.missionInitUI();
- return game;
+ sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;
+ t.canvas.requestPointerLock=()=>{sandbox.document.pointerLockElement=t.canvas;sandbox.document.dispatchEvent({type:'pointerlockchange'});};
+ t.missionInitUI();return game;
 }
 function reserveZone(game,p,length,turn=false){
  const {t,sandbox}=game;
@@ -436,9 +437,9 @@ test('a marked stockpile receives a whole crop on separate floor spots and keeps
 test('a version four bank with four floor stations keeps their crews and still has space for four wall cabinets',()=>{
  const game=mineralLab(),{t,sandbox}=game,p=t.V(-3,0,-3);
  function catalogButton(id){
-  t.switchPanelTab('catalog');
+  t.openTabletStore();
   sandbox.document.querySelector('#catalog-filters').children.find(b=>b.textContent==='Equipo').click();
-  return sandbox.document.querySelector('#catalog-entries').children.find(b=>b.dataset.creation===id);
+  return sandbox.document.querySelector('#catalog-entries').children.flatMap(tile=>tile.children).find(b=>b.dataset.creation===id);
  }
  assert.ok(catalogButton('quick-mineral-shelf'));
  const supplied=t.addQubit([-2.8,.048,-3]);

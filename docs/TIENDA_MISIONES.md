@@ -1,24 +1,25 @@
-# Tienda y planos de las misiones A y C
+# Tienda de la tableta
 
-## Alcance del módulo
+**Tienda** comparte la cabecera con Banco, Mesa e Inventario. Se abre desde la tableta, con **Q** o con **J** durante el juego. El monedero y el acceso de la mesa abren **Mejoras**. El Primordial sigue indicando cómo conseguir la dotación y cómo fabricar sobre la mesa.
 
-La tienda se monta dentro de la tableta existente. El jugador examina un diseño, gira su vista previa, comprueba qué piezas y materia necesita y prepara un plano para colocarlo en la escena. El botón del catálogo no crea una copia de prueba.
+## Comprar y entregar
 
-`assets/js/mission-workshop.js` contiene el catálogo, el glosario, el cálculo de recetas y las reservas. `assets/js/mission-workshop-panel.js` construye la interfaz en un contenedor entregado por el juego. `assets/css/mission-workshop-panel.css` la adapta al tamaño de ese contenedor. Los tres archivos son independientes del arranque, el estado de campaña y la física.
+Elige entre **Mecanismos**, **Cubos**, **Equipo**, **Mejoras** y **Planos**. La imagen de cada ficha es estática. Al seleccionarla aparecen su función, piezas, materiales, existencias, costo en dodecaedros y, cuando corresponda, los destinos disponibles. En una pantalla estrecha, **Volver a los artículos** regresa a la cuadrícula.
 
-El adaptador de `game.js` es responsable de colocar y construir, reservar el suministro finito de equipo, consultar el progreso, guardar el estado de la misión y operar el monedero global existente. Este módulo no asigna IDs de piezas, no añade cuerpos a Cannon, no llena baterías y no mantiene otra cuenta de dodecaedros.
+Un mecanismo puede colocarse en la sala, guardarse en una casilla de la mochila o enviarse a una repisa compatible. **Confirmar compra** autoriza el destino. En la sala, el clic confirma la posición y Esc libera la reserva. El mecanismo llega montado, con sus uniones, controles y piezas identificables. El mobiliario se instala directamente en la sala. Un plano azul compra conocimiento para fabricar con material propio.
 
-## Qué ve el jugador
+## Existencias y progresión
 
-El catálogo ofrece mesa, cinta recta, esquinas izquierda y derecha, baterías I/II/III, sensor de contacto, acoplador, depósito, repisa y planos. Cada ficha distingue:
+| Contexto | Stock y pago |
+| --- | --- |
+| Banco de pruebas | Saldo infinito. Cada partida registra las unidades retiradas. Hay cuatro brazos y cuatro drones de prueba, por ejemplo. El mobiliario usa sus límites físicos. |
+| Misión A | La mesa está disponible desde el inicio. El tutorial conserva el primer intercambio de minerales, la fabricación manual de baterías y la progresión del Primordial. Completar A habilita los mecanismos opcionales. |
+| Misión C | La dotación y los materiales compatibles limitan los montajes. Repisa y depósito usan sus licencias existentes. El plano del acoplador también se obtiene como recompensa en C1. |
+| Campaña y puzles | Se pueden consultar las fichas. La ficha indica qué compras y planos admite la etapa. Un intento autónomo en curso conserva los materiales en su sitio. |
 
-- **Material y materia:** piezas físicas de una forma y un peso determinados. Una batería de tres cubos utiliza tres piezas existentes y conserva su carga.
-- **Precio en dodecaedros:** pago por conocimiento o equipo, si la misión lo requiere. El saldo y las reservas de moneda se muestran separados de la materia.
-- **Plano o equipo:** un plano conserva conocimiento; no entrega otra máquina. La mesa, la repisa y el depósito son equipo externo con suministro limitado, sin una receta ficticia de cubos.
+El láser y el rotor cuestan 5 dodecaedros por unidad en las misiones que los habilitan. Los servos y la hélice cuestan 8, el dron 12 y el brazo 16. Cada licencia de estos diseños cuesta el doble de una unidad y permite preparar montajes posteriores con la materia de la partida. La primera retirada tras volver a un punto de control reconoce un recibo ya pagado para ese mismo pedido.
 
-La explicación contextual cambia con la ficha. «Preguntar al Q-bit» delega la ayuda al compañero de campaña. El manual define materia, producto, compuesto, paquete, tanda, autonomía, toma, HUB, energía, almacenamiento y planos. Con `currencyVisible:false`, el panel oculta tanto la cuenta como los precios y la explicación de dodecaedros. La misión lo revela después de la primera entrega independiente.
-
-La repisa libera la cuota activa y conserva piezas y carga. Los contenedores de familias reducen cuerpos físicos, pero sus piezas siguen contando en la población: no se presentan como una forma de ampliar el presupuesto.
+Las definiciones de misión declaran cuándo se abre el catálogo opcional y qué equipamiento ofrecen. Una misión nueva puede compartir la tienda y sus reservas. La campaña actual define A y C.
 
 ## Costes físicos comprobados
 
@@ -165,66 +166,10 @@ Una reserva pendiente todavía no ha retirado materia ni cobrado moneda. Al carg
 
 Los recibos confirmados se restauran para impedir confirmaciones repetidas. El inventario físico, la carga, las repisas y los blueprints ya confirmados se guardan mediante la escena normal del motor. La sesión no contiene copias alternativas de esas piezas. El `sessionId` se conserva en ese guardado; los IDs de transacción continúan desde su secuencia anterior.
 
-## Contrato de la interfaz
+## Interfaz y verificación
 
-```js
-const panel = QBitsMissionWorkshopPanel.create({
-  root: document.querySelector('#mission-shop-host'),
-  snapshot: () => ({
-    missionLabel: 'Misión A',
-    items: QBitsMissionWorkshop.catalogue(),
-    matter: freeMaterialMatter,
-    currency: globalBalance,
-    reservedMatter: session.snapshot().reservedMatter,
-    reservedCurrency: session.snapshot().reservedCurrency,
-    currencyVisible: firstIndependentDeliveryComplete
-  }),
-  inspect: id => inspectMissionOffer(id),
-  prepare: id => prepareMissionPlacement(id),
-  onHelp: id => callPrimordialForItem(id),
-  getProfile: shape => unitProfile(shape)
-});
-```
+La tableta crea una sola vista con `QBitsTabletStore.create`. `storeSnapshot` lee las reglas de la sala o misión y `buyStoreOffer` vuelve a verificarlas al confirmar. Los modelos estándar tienen retratos WebP del renderizador del juego. Los diseños guardados generan una imagen al entrar en la zona visible y la reutilizan mientras el diseño siga cargado.
 
-`root` es un contenedor de la tableta, no `body`. No se abre un modal, otra escena ni un WebGL adicional. `snapshot().matter` indica materia libre y la reserva se muestra por separado. Los saldos se leen cada vez que se actualiza la ficha. `snapshot().items` puede filtrar el catálogo según la misión; no tiene que mostrar todas las ofertas desde el primer paso.
+La suite `tests/tablet-store.test.cjs` verifica las compras, la entrega de montajes completos, el stock persistente, la falta de espacio, las licencias y la recuperación de un pedido después de restaurar una misión. `tests/automation-mission-isolation.test.cjs` comprueba los controles que podrían interferir en una entrega. Las pruebas del taller cubren investigar el sensor en Tienda y adaptarlo después sobre la mesa.
 
-`inspect(id)` combina los campos del catálogo con:
-
-```js
-{
-  allowed: true,
-  record: realMechanismRecord,
-  preview: { vertices: [[0,0,0] /* ... */], faces: [[0,1,2] /* ... */] },
-  needs: QBitsMissionWorkshop.materialSummary(realMechanismRecord),
-  price: 0,
-  owned: false,
-  reason: 'Prepara el plano y confirma su destino en la escena.',
-  help: 'Alinea las bocas y selecciona toda la línea para ver su dirección.',
-  missing: [],
-  facts: [['Estado al construir', 'Apagado']],
-  prepareLabel: 'Preparar plano'
-}
-```
-
-`allowed` debe ser explícitamente `true` para habilitar el botón. Un conocimiento ya adquirido muestra «Plano aprendido» y no se vuelve a comprar. El panel vuelve a consultar la ficha antes de preparar. `prepare(id)` recibe solamente el identificador; puede devolver directamente o resolver `{ok,message}`. Ese callback prepara la colocación, y no es el `apply` síncrono de `session.commit`.
-
-Los métodos públicos son `refresh()`, `select(id)`, `show()`, `hide()` y `destroy()`. Ocultar el panel no cancela el plano real, pues es necesario apartar la tableta para colocarlo. `destroy` elimina sus nodos y escuchas; una respuesta tardía no vuelve a dibujarlo. El panel conserva selección, enfoque de la ficha y apertura del manual al actualizar.
-
-### Vista previa de geometría existente
-
-La vista usa Canvas 2D para proyectar vértices y caras ya existentes. Se gira con arrastre, botones o flechas; Inicio restablece la orientación. No usa una imagen inventada del mecanismo y no cambia posiciones físicas.
-
-- `meshFromRecord(record, unitProfile)` transforma cada perfil real con la posición y el cuaternión de la receta. La geometría no se escala por `weight`: el motor ya define el perfil que corresponde a cada pieza.
-- `meshFromBoxes(QBitsFurniture.desk().parts)` y `meshFromBoxes(QBitsFurniture.shelf().parts)` usan las mismas cajas del mobiliario y respetan sus dimensiones y giros.
-- `inspect().preview` acepta un perfil preparado por el inspector del juego, por ejemplo el depósito. Puede incluir `color:[r,g,b]` o `colors` por cara.
-- Si no hay geometría válida se presenta un estado explícito, sin dibujar un cubo genérico como si fuera el mecanismo comprado.
-
-## Verificación del bloque
-
-```sh
-node --test tests/mission-workshop.test.cjs tests/mission-workshop-panel.test.cjs
-```
-
-Las pruebas leen las recetas reales, comprueban materia fraccionaria, formas incompatibles, doble reserva, saldo comprometido, IDs repetidos, material alterado, cancelación, confirmación repetida, rechazo de destino, reentrada, recibos y guardado inválido. Las pruebas del panel comprueban selección sin efectos, giro de malla, bloqueo de pulsaciones dobles, revalidación de disponibilidad, ayuda, errores recuperables, navegación y ocultación de la moneda antes de tiempo.
-
-Las pruebas de DOM y Canvas simulados verifican contratos y coordenadas, no una partida visual ni el comportamiento físico de un mecanismo. La integración de misión debe comprobar además colocación real, conflictos de destino, construcción por animación, cancelar y volver a entrar, guardar/cargar y el recorrido autónomo de toma a HUB.
+[Vista de escritorio](mediciones/tienda-tableta/escritorio.webp) · [Planos](mediciones/tienda-tableta/planos.webp) · [Tienda en móvil](mediciones/tienda-tableta/movil.webp)
