@@ -10002,7 +10002,7 @@ function drawQubits(quietState=null){
   flushBlockInstances(false);
   if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
  flushBlockInstances(false);
- if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();if(mineralZone||mineralFarm||farmDraft)farmDraw();farmDrawPickups();missionDrawGuide();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);if(tubeLines.length)tubeDrawSurface();farmDrawCrystals();drawServoGuides();drawGuides();drawTaskGuides();if(tubeLines.length)tubeDraw();
+ if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();if(mineralZone||mineralFarm||farmDraft)farmDraw();farmDrawPickups();missionDrawGuide();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);if(tubeLines.length)tubeDrawSurface();if(tubePlanner)tubeDrawBlueprintPorts();farmDrawCrystals();drawServoGuides();drawGuides();drawTaskGuides();if(tubeLines.length)tubeDraw();
 }
 addQubit([position[0]-Math.sin(yaw)*1.25,HALF+.003,position[2]-Math.cos(yaw)*1.25]);
 
@@ -18717,10 +18717,10 @@ function renderScene(time=performance.now(),quietState=null){
  if(traceCall)traceCall('renderScene');
   const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
   paintDirectory(time);
-  const machineView=directoryRoomView(),farmView=farmCinema?farmCameraView():null;
-  beginVisibilityFrame(machineView||farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
+  const buildView=tubePlanner?.view,machineView=directoryRoomView(),farmView=farmCinema?farmCameraView():null;
+  beginVisibilityFrame(buildView||machineView||farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
   if(measured&&!cullingLab.benchmark){cullingLab.gpu??=window.QBitsCulling.createGpuTimer(gl);cullingLab.gpu.poll();cullingLab.gpu.begin();}
-  cullingLab.renderView=machineView||(cullingLab.observer&&story.mode==='playing'&&story.scene==='lab'?cullingObserverView():farmView);
+  cullingLab.renderView=buildView||machineView||(cullingLab.observer&&story.mode==='playing'&&story.scene==='lab'?cullingObserverView():farmView);
   try{
   const destination=postEffects?.begin(canvas.width,canvas.height,visuals)||null;
   const focused=!cullingLab.renderView&&heldFocus.amount>.001&&ensureFocusPass();
@@ -18732,9 +18732,9 @@ function renderScene(time=performance.now(),quietState=null){
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform3fv(uniforms.uCamera,cullingLab.renderView?.eye||camera);
   gl.uniform2f(uniforms.uLook,cullingLab.renderView?.yaw??yaw,cullingLab.renderView?.pitch??pitch);
-  drawFarmRoom();
+  if(buildView)tubeDrawConstructionRoom();else drawFarmRoom();
   drawStoryWorld();drawQubits(quietState);drawStoryGlass();drawDodecahedra();
-  if(cullingLab.renderView&&!farmView&&!machineView)drawCullingObserver();
+  if(cullingLab.renderView&&!buildView&&!farmView&&!machineView)drawCullingObserver();
   if(focused)compositeHeldFocus(destination);
   if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();if(measured){const passes=visuals.bloom&&visuals.bloomStrength>0?3:1;renderCounts.calls+=passes;renderCounts.triangles+=passes*2;}}
   const glass=radialGlassFrame(time);
@@ -18847,6 +18847,11 @@ function frame(time=performance.now()) {
   const dt=Number.isFinite(rawDt)?Math.min(rawDt,MAX_FRAME_DT):0;
   let distance = 0;
   previousTime = time;
+  if(tubePlanner){
+    accumulator=0;
+    if(redraw&&!document.hidden&&visualFrameDue(time,visuals.fps))renderScene(time);
+    requestAnimationFrame(nextFrame);return;
+  }
   const preparingInventory=!!familyGroupingJob;
   advanceFamilyGrouping();
   window.QBitsGuideAudio?.setPaused(guideNarrationPaused());window.QBitsFootsteps?.setPaused(document.hidden||storySuspended()||!!story.transition);window.QBitsJoinAudio?.setPaused(document.hidden||storySuspended()||!!story.transition);
@@ -20024,12 +20029,12 @@ function tubeBuyLot(){
 }
 function tubeOpenPlanner(){
  if(tubePlanner||!tubeBuildAllowed()||held||farmHand||pocketToolBusy()||!playerPocket.tubes)return false;
- const hit=wallAim(direction(),5);
- const aim=hit?tubes.portAt(hit.wall,{x:clamp(Math.floor(hit.p.x+room.width/2),0,room.width-1),z:clamp(Math.floor(hit.p.z+room.length/2),0,room.length-1)}):null;
- resetGameInputs();story.intentionalUnlock=true;if(document.pointerLockElement)document.exitPointerLock();
- const fixtures=[...hubTrays.map(t=>hub.envelope(t,room)),...farmBeds().filter(f=>f.wall).map(f=>farmWallBox(f)),...shelves.map(s=>shelfBounds(s))];
- tubePlanner=QBitsTubePlanner.open(document,{room,available:playerPocket.tubes,occupied:tubeOccupied,player:position,fixtures,aim,
-  portIssue:tubePortIssue,install:tubeInstall,close:()=>{tubePlanner=null;resetGameInputs();redraw=true;if(!tubeClearing&&story.mode==='playing')captureMouse();}});
+ pause(false);quietCanvas=null;
+ tubePlanner=QBitsTubePlanner.open(document,{room,available:playerPocket.tubes,occupied:tubeOccupied,eye:[...camera],yaw,focal:heldFocus.focal,
+  changed:()=>{redraw=true;},portIssue:tubePortIssue,install:tubeInstall,close:()=>{
+   tubePlanner=null;tubeClearBlueprint();resetGameInputs();resetSimulationClock();redraw=true;
+   if(!tubeClearing&&!document.hidden&&story.mode==='playing')captureMouse();
+  }});
  return true;
 }
 function tubeReleaseMesh(line){
@@ -20169,7 +20174,7 @@ function tubeRestore(lines){
   }
  }
 }
-function tubeDrawPort(m,out){
+function tubeDrawPort(m,out,blueprint=null){
  const q=hubPose(m),base=V(m.x,m.y,m.z),size=V(1,1,1),light=out?[.88,.49,.16,1]:[.07,.72,.66,1];
  if(!renderSphereVisible(base,.35))return;
  if(!tubePortMesh){
@@ -20178,6 +20183,11 @@ function tubeDrawPort(m,out){
    back:boxes([[0,0,.004,.33,.27,.007]]),rim:boxes([[-.183,0,.137,.009,.29,.008],[.183,0,.137,.009,.29,.008],[0,-.144,.137,.355,.009,.008],[0,.144,.137,.355,.009,.008]]),
    bolts:boxes([-.17,.17].flatMap(x=>[-.125,.125].map(y=>[x,y,.137,.011,.011,.007]))),
    indicator:boxes([[-.125,.133,.14,.054,.009,.006]])};
+ }
+ if(blueprint){
+  drawAsset(tubePortMesh.frame,base,q,size,blueprint,3);
+  drawAsset(tubePortMesh.back,base,q,size,[.035,.11,.15,1],3);
+  drawAsset(tubePortMesh.rim,base,q,size,[.83,1,1,1],3);return;
  }
  drawAsset(tubePortMesh.back,base,q,size,[.027,.044,.052,1],3);
  drawAsset(tubePortMesh.frame,base,q,size,[.24,.28,.29,1]);drawAsset(tubePortMesh.liner,base,q,size,[.48,.57,.58,1]);
@@ -20193,15 +20203,81 @@ function tubeDrawSurface(){
  for(const l of tubeLines){tubeDrawPort(l.path.inlet,false);tubeDrawPort(l.path.outlet,true);}
  if(tubeSurfaceMotion)for(const l of tubeLines)for(const r of l.rides)if(tubeAtSurface(l,r))tubeDrawRide(l,r);
 }
+function tubeBuffers(data){
+ const meshes=Object.fromEntries(Object.entries(data).map(([k,v])=>[k,{buffer:buffer(v),count:v.length/6}]));
+ boundGeometry=null;return meshes;
+}
+function tubeDrawBuffer(m,color,mode){
+ if(!m.count)return;
+ bindGeometry(m.buffer);gl.uniform1f(uniforms.uKind,3);setPose(V(),Q(),V(1,1,1));tint(...color);submitDraw(mode,0,m.count);
+}
+const tubeRouteColor=[.04,.62,.55,1],tubePreviewColor=[.04,.50,1,1],tubeInvalidColor=[1,.19,.12,1];
+let tubeBlueprint=null,tubeGrid=null;
+function tubeClearBlueprint(){
+ if(tubeBlueprint)for(const layer of Object.values(tubeBlueprint.layers))tubeReleaseMesh({mesh:layer});
+ tubeBlueprint=null;
+ if(tubeGrid){deleteRenderBuffer(tubeGrid.buffer);tubeGrid=null;}
+}
+function tubeDrawLayer(mesh,color,opacity){
+ tubeDrawBuffer(mesh.glass,[...color.slice(0,3),opacity],gl.TRIANGLES);
+ tubeDrawBuffer(mesh.edges,color,gl.LINES);
+ tubeDrawBuffer(mesh.arrows,[.9,1,1,1],gl.TRIANGLES);
+}
+function tubeDrawConstructionRoom(){
+ const d=tubePlanner.draft;
+ // Draw the soil bed and the real pipe meshes first. The regular floor then
+ // tints the trench, then surface objects render in front of the buried tube.
+ drawBox(V(0,-.88,0),Q(),V(room.width,.05,room.length),[.08,.16,.19,1],3);
+ const soil=[.15,.23,.25,1];
+ for(const sign of [-1,1]){
+  drawBox(V(sign*(room.width/2+.012),-.43,0),Q(),V(.024,.86,room.length),soil,3);
+  drawBox(V(0,-.43,sign*(room.length/2+.012)),Q(),V(room.width,.86,.024),soil,3);
+ }
+ if(!tubeGrid){
+  const data=[],w=room.width/2,l=room.length/2,y=-.85;
+  for(let x=-w;x<=w;x++)data.push(x,y,-l,0,1,0,x,y,l,0,1,0);
+  for(let z=-l;z<=l;z++)data.push(-w,y,z,0,1,0,w,y,z,0,1,0);
+  tubeGrid={buffer:buffer(data),count:data.length/6};boundGeometry=null;
+ }
+ tubeDrawBuffer(tubeGrid,[.19,.31,.34,1],gl.LINES);
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ for(const line of tubeLines){
+  line.mesh??=tubeBuffers(tubes.mesh(line.path,line.cells,room));
+  tubeDrawLayer(line.mesh,[.38,.53,.53,1],.42);
+ }
+ if(tubeBlueprint?.draft!==d){
+  if(tubeBlueprint)for(const mesh of Object.values(tubeBlueprint.layers))tubeReleaseMesh({mesh});
+  const data=tubes.blueprint(room,d.port,d.cells,d.exit,d.fixed),layers={};
+  for(const [name,values] of Object.entries(data))layers[name]=tubeBuffers(values);
+  tubeBlueprint={draft:d,layers};
+ }
+ const {route,ghost}=tubeBlueprint.layers,color=d.issue?tubeInvalidColor:tubePreviewColor;
+ if(route)tubeDrawLayer(route,tubeRouteColor,.40);
+ if(ghost)tubeDrawLayer(ghost,color,.52);
+ gl.depthMask(true);gl.disable(gl.BLEND);
+ // The first six vertices of every room shell are the floor. Keep wall recesses.
+ drawFarmRoom(6);
+ bindGeometry(geometry);gl.uniform1f(uniforms.uKind,0);
+ gl.enable(gl.BLEND);gl.blendColor(0,0,0,.22);gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE_MINUS_CONSTANT_ALPHA);
+ submitDraw(gl.TRIANGLES,0,6);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.BLEND);
+}
+function tubeDrawBlueprintPorts(){
+ const d=tubePlanner.draft,color=d.issue?tubeInvalidColor:tubePreviewColor;
+ tubeDrawPort(tubes.mouth(room,d.port),false,d.fixed?tubeRouteColor:color);
+ if(d.exit)tubeDrawPort(tubes.mouth(room,tubes.portAt(d.exit,d.cells.at(-1))),true,color);
+ // A metre-wide floor footprint locates even a distant inlet. The open centre
+ // leaves the blueprint and underground elbow visible.
+ const c=d.cells.at(-1),x=clamp(c.x,0,room.width-1)+.5-room.width/2,z=clamp(c.z,0,room.length-1)+.5-room.length/2;
+ for(const side of [-.42,.42]){
+  drawBox(V(x+side,.006,z),Q(),V(.027,.009,.86),color,3);
+  drawBox(V(x,.006,z+side),Q(),V(.86,.009,.027),color,3);
+ }
+}
 function tubeDraw(){
  const hit=altDown()&&panel.hidden&&!tubePlanner&&tubeAim(),line=hit?.line;
  if(!line)return;
- if(!line.mesh){
-  const data=tubes.mesh(line.path,line.cells,room);
-  line.mesh=Object.fromEntries(Object.entries(data).map(([k,v])=>[k,{buffer:buffer(v),count:v.length/6}]));
-  boundGeometry=null;
- }
- const draw=(name,color,mode)=>{const m=line.mesh[name];bindGeometry(m.buffer);gl.uniform1f(uniforms.uKind,3);setPose(V(),Q(),V(1,1,1));tint(...color);submitDraw(mode,0,m.count);};
+ line.mesh??=tubeBuffers(tubes.mesh(line.path,line.cells,room));
+ const draw=(name,color,mode)=>tubeDrawBuffer(line.mesh[name],color,mode);
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  draw('datum',[.22,.35,.35,.38],gl.LINES);
  gl.disable(gl.DEPTH_TEST);
@@ -21488,11 +21564,11 @@ const farmDiscRotation=Q();farmDiscRotation.setFromAxisAngle(V(1,0,0),Math.PI/2)
 
 // Split only the affected walls, keeping the original six faces in rooms
 // without a recess. Up to four small rectangles can be on different walls.
-function drawFarmRoom(){
+function drawFarmRoom(first=0){
  const mounted=farmBeds().filter(f=>f.wall);
  if(!mounted.length){
   if(farmShellMesh){deleteRenderBuffer(farmShellMesh.buffer);farmShellMesh=null;}
-  bindGeometry(geometry);gl.uniform1f(uniforms.uKind,0);submitDraw(gl.TRIANGLES,0,36);return;
+  bindGeometry(geometry);gl.uniform1f(uniforms.uKind,0);submitDraw(gl.TRIANGLES,first,36-first);return;
  }
  const previous=farmShellMesh;
  if(!previous||previous.width!==room.width||previous.height!==room.height||previous.length!==room.length||
@@ -21520,7 +21596,7 @@ function drawFarmRoom(){
   farmShellMesh={buffer:buffer(data),count:data.length/6,width:room.width,height:room.height,length:room.length,
     mounts:mounted.map(({wall,u,v})=>({wall,u,v}))};boundGeometry=null;
  }
- bindGeometry(farmShellMesh.buffer);gl.uniform1f(uniforms.uKind,0);submitDraw(gl.TRIANGLES,0,farmShellMesh.count);
+ bindGeometry(farmShellMesh.buffer);gl.uniform1f(uniforms.uKind,0);submitDraw(gl.TRIANGLES,first,farmShellMesh.count-first);
 }
 function farmCabinetModel(){
  if(!farmCabinetMeshes){
@@ -21945,7 +22021,7 @@ function missionRecipe(id){
 }
 function missionItems(){
  const base=[{id:'workshop',title:'Mesa de trabajo',category:'equipment',kind:'equipment',description:'Tu estación de fabricación. La misión incluye una; puedes reubicarla.'},
- {id:'tube-kit',title:'Tubería neumática subterránea',category:'transport',kind:'equipment',prepareLabel:'Comprar lote de 100',description:'100 módulos para el inventario. Une dos bocas de pared en el plano subterráneo. El cobro del lote es de '+QBitsWorkshop.TUBE_LOT_COST+' Dodecaedros.'},
+ {id:'tube-kit',title:'Tubería neumática subterránea',category:'transport',kind:'equipment',prepareLabel:'Comprar lote de 100',description:'100 módulos para el inventario. Coloca la entrada, los tramos y la salida directamente en la sala. El cobro del lote es de '+QBitsWorkshop.TUBE_LOT_COST+' Dodecaedros.'},
  {id:'construction-cube',title:'Cubo de construcción',category:'equipment',description:'Retira una pieza real del suministro. Colócala sobre la mesa para fabricar una batería.'},
  ...['straight','left','right'].map((kind,i)=>({id:'conveyor-'+kind,title:['Cinta recta','Curva izquierda','Curva derecha'][i],category:'transport',kind:'mechanism',prepareLabel:'Colocar cinta lista',description:'La tienda entrega el tramo armado. Examina las flechas de entrada y salida. Mantén Shift cerca del extremo de otra cinta para alinear la conexión.'})),
  ...[1,2,3].map(n=>({id:'battery-'+n,title:'Batería '+['','I','II','III'][n],category:'energy',description:'Fabricación en mesa: coloca '+n+' cubo'+(n>1?'s unidos en barra':'')+' sobre la superficie y abre Baterías. Conserva la energía de las piezas.'})),

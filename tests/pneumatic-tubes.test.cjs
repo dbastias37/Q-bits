@@ -144,3 +144,54 @@ test('mission shop charges a real lot, preserves the stock on reload and restore
  t.missionRestoreSnapshot(purchased,{});assert.equal(t.missionSnapshot().world.playerPocket.tubes,100);
  assert.equal(t.missionPrice('tube-kit'),wallet.TUBE_LOT_COST);
 });
+
+test('choosing pieces only previews them until a world click, with undo, redo, pause and atomic finish',()=>{
+ const game=createGame({graphics:false}),t=bank(game),doc=game.sandbox.document;
+ t.setLook({camera:[0,1.68,0],yaw:0,pitch:-.3});t.tubeBuyLot();assert.ok(t.tubeOpenPlanner());
+ const el=name=>doc.getElementById('tube-'+name),count=()=>el('cost').textContent;
+ const clickWorld=()=>{
+  const event={pointerType:'mouse',button:0,clientX:640,clientY:360,pointerId:1};
+  el('viewport').dispatchEvent({...event,type:'pointerdown'});el('viewport').dispatchEvent({...event,type:'pointerup'});
+ };
+ const clock=t.getSimTime();t.advanceSimulation(.25);assert.equal(t.getSimTime(),clock);
+ assert.equal(count(),'0 / 100 módulos');clickWorld();clickWorld();
+ el('left').click();assert.equal(count(),'2 / 100 módulos');
+ assert.equal(el('left').getAttribute('aria-pressed'),'true');
+ clickWorld();el('undo').click();assert.equal(count(),'2 / 100 módulos');el('redo').click();
+ el('left').click();clickWorld();assert.equal(count(),'4 / 100 módulos');assert.equal(t.tubeLines.length,0);
+ el('exit').click();assert.equal(t.saveLab().playerPocket.tubes,100);
+ clickWorld();assert.equal(t.tubeLines.length,1);assert.deepEqual(plain(t.tubeLines[0].steps),turns);
+ assert.equal(doc.body.dataset.tubeConstruction,undefined);assert.equal(t.saveLab().playerPocket.tubes,96);
+ assert.ok(t.tubeOpenPlanner());assert.ok(el('place').disabled);assert.match(el('message').textContent,/tubería/);
+ el('cancel').click();assert.equal(t.tubeLines.length,1);
+});
+
+test('cancelling a partial route or trying an obstructed turn leaves the room and stock intact',()=>{
+ const game=createGame({graphics:false}),t=bank(game),doc=game.sandbox.document;
+ t.setLook({camera:[0,1.68,0],yaw:0});t.tubeBuyLot();const before=t.world.bodies.length;
+ t.tubeOpenPlanner();const el=id=>doc.getElementById('tube-'+id);
+ el('place').click();el('right').click();el('place').click();el('right').click();assert.ok(el('place').disabled);
+ assert.match(el('message').textContent,/pared/);
+ el('undo').click();el('undo').click();assert.equal(el('pieces').hidden,true);
+ el('place').click();el('planner').dispatchEvent({type:'cancel'});
+ assert.equal(t.world.bodies.length,before);assert.equal(t.tubeLines.length,0);assert.equal(t.saveLab().playerPocket.tubes,100);
+});
+
+test('the world ghost contains an open intake, finite elbow meshes and an outlet only at the finish',()=>{
+ for(const wall of model.walls){
+  const port={wall,slot:3};
+  for(const steps of [[],['straight'],['left'],['right'],turns]){
+   const cells=model.trace(room,port,steps),fixed=cells.length-1;
+   const open=model.geometry(room,port,cells);
+   assert.equal(open.outlet,null);assert.equal(open.points.at(-1)[1],model.depth);
+   const preview=model.blueprint(room,port,cells,null,fixed);
+   assert.ok(preview.ghost.glass.length);assert.equal(!!preview.route,!!fixed);
+   for(const layer of Object.values(preview))assert.ok(Object.values(layer).every(data=>data.every(Number.isFinite)));
+   if(steps===turns){
+    const outlet=model.blueprint(room,port,cells,wall,cells.length);
+    assert.ok(outlet.ghost.glass.includes(model.mouthHeight)||outlet.ghost.glass.some((v,i)=>i%6===1&&v>0));
+    assert.ok(outlet.route.glass.length&&outlet.ghost.glass.every(Number.isFinite));
+   }
+  }
+ }
+});

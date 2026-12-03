@@ -21,7 +21,7 @@
   'conveyor-left':'Desvía la carga hacia la izquierda. Une sus puertos a otros tramos y alimenta los rodillos.',
   'conveyor-right':'Desvía la carga hacia la derecha. Une sus puertos a otros tramos y alimenta los rodillos.',
   'power-reservoir':'Reserva externa de 180.000 J. Conecta su salida a una máquina mediante un cable y enciende el depósito.',
-  'tube-kit':'Equipa los módulos y abre el plano para unir dos bocas de pared. La toma aspira cubos sueltos y los expulsa al otro lado. Mantén Alt sobre una boca para seguir el viaje.',
+  'tube-kit':'Equipa los módulos y coloca la entrada, los tramos y la salida en la sala. La toma aspira cubos sueltos y los expulsa al otro lado. Mantén Alt sobre una boca para seguir el viaje.',
   workshop:'Estación de fabricación. Colócala en el suelo y apoya los cubos sobre la mesa para trabajar con E.',
   shelf:'Sus compartimentos guardan mecanismos completos. Las piezas conservan su identidad, conexiones y energía.',
   'mineral-shelf':'Acopio mural de minerales con quince compartimentos. Puedes asignarlo como destino de los transportistas.',
