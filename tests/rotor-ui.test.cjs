@@ -5,8 +5,8 @@ function lab(){const game=createGame(),{t,sandbox}=game;t.clearNarrativeScene();
 function key(game,type,code){game.sandbox.document.dispatchEvent({type,code,repeat:false});}
 function choose(game,id){key(game,'keydown','KeyQ');if(game.t.story.scene==='lab'){
  const node=id=>game.sandbox.document.querySelector('#'+id);
- if(id==='rotor')node('catalog-filters').children.find(b=>b.textContent==='Máquinas').dispatchEvent({type:'click'});
- node('catalog-entries').children.find(b=>b.dataset.creation===id).dispatchEvent({type:'click'});key(game,'keyup','KeyQ');return;
+ node('catalog-filters').children.find(b=>b.textContent===(id==='rotor'?'Mecanismos':'Cubos')).dispatchEvent({type:'click'});
+ node('catalog-entries').children.flatMap(tile=>tile.children).find(b=>b.dataset.creation===id).dispatchEvent({type:'click'});if(!node('panel').hidden)node('store-detail').children.find(b=>b.className.includes('store-detail-buy')).click();key(game,'keyup','KeyQ');return;
  }const before=game.radial.getState(),figure=before.figures.find(f=>f.id===id);game.sandbox.document.dispatchEvent({type:'mousemove',movementX:figure.x-before.x,movementY:figure.y-before.y});key(game,'keyup','KeyQ');}
 function click(game){game.t.setLook({camera:[game.t.groups.length*.5,2,2],yaw:0,pitch:-Math.PI/4});game.t.canvas.dispatchEvent({type:'mousedown',button:0});game.sandbox.document.dispatchEvent({type:'mouseup',button:0});}
 function node(game,id){return game.sandbox.document.querySelector('#'+id);}

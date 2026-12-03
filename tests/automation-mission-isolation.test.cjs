@@ -33,8 +33,9 @@ function catalog(game,category,id){
  assert.equal(node(game,'page-catalog').hidden,false,'Q opens the actual catalogue page');
  const filter=node(game,'catalog-filters').children.find(button=>button.textContent===category);
  assert(filter,'catalogue category is reachable');filter.click();
- const choice=node(game,'catalog-entries').children.find(button=>button.dataset.creation===id);
+ const choice=node(game,'catalog-entries').children.flatMap(tile=>tile.children).find(button=>button.dataset.creation===id);
  assert(choice,'the native catalogue has '+id);choice.click();
+ if(!choice.disabled&&!node(game,'panel').hidden)node(game,'store-detail').children.find(b=>b.className.includes('store-detail-buy')).click();
 }
 function menuLabels(game){return Array.from(node(game,'command-actions').children,button=>button.textContent);}
 function dismissCommand(game){
@@ -94,7 +95,7 @@ test('Q catalogue and N/Ctrl cannot mint cubes or install a second mission sourc
  if(t.getCreationPreview())key(game,'Escape');
  assert.deepEqual(census(t),before,'painting attempts cannot create new material identities');
  assert.equal(host.parts.length,1);
- catalog(game,'Piezas','cube');
+ catalog(game,'Cubos','cube');
  assert(t.getCreationPreview()?.missionToken,'the ordinary Q catalogue also uses mission reservations');
  assert.equal(t.getMissionShop().snapshot().reservedMatter,1);key(game,'Escape');
  assert.equal(t.getMissionShop().snapshot().reservedMatter,0);

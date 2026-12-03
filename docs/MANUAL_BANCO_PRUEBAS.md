@@ -30,7 +30,7 @@ Pulsa la misma tecla para cerrar cada ventana. Ambas se pueden usar juntas mient
 
 ## Colocar y conectar desde el banco rápido
 
-1. Abre el catálogo con **Q** y elige un elemento. Aparece una vista previa sin físicas; todavía no se crea material.
+1. Abre **Tienda** con **Q** o **J** y elige un artículo. Para un mecanismo, selecciona **Colocar en la sala**, **Mochila** o una repisa y confirma. En la sala aparece la guía de colocación.
 2. Apunta al suelo o a una superficie horizontal cercana. **Azul** permite colocar; **rojo** indica espacio ocupado. El plano se mueve libremente y la rueda gira por caras en pasos de 90°. Mantén **Shift** para alinearlo a la cuadrícula de 9 cm del piso. **Shift + rueda** gira de forma continua en 360°. Al soltar Shift se conserva el ángulo y la posición vuelve a ser libre.
 3. **Clic** confirma exactamente esa posición. **Esc o clic derecho** cancelan. Si no cabe, mueve la vista previa: el juego no buscará otro sitio por su cuenta.
 4. Para prolongar una cinta, apunta cerca de su **flecha de salida y mantén Shift**. La vista previa alinea su entrada; confirma con clic manteniendo Shift. Las bases se unen físicamente y cada rodillo conserva su eje. Funciona con tramos rectos y ambas esquinas, sobre cintas niveladas.
@@ -179,7 +179,7 @@ La energía interna permite probarlo; una batería externa activa, conectada al 
 
 ## 6 · Planos, guardado y repisas
 
-Catálogo rápido (Q → Máquinas): crea copias completas para experimentar en el banco. Respeta el límite de piezas de la sala.
+**Tienda → Mecanismos** entrega montajes completos para experimentar en el banco. Cada ficha indica el stock y el límite de piezas de la sala sigue vigente.
 
 Blueprint o plano: es una guía de construcción. Acerca los tipos de piezas que pide; clic derecho → Integrar cercanos. Solo funciona al completarlo.
 
@@ -246,7 +246,7 @@ La casilla también está en **Configuración → Rendimiento**. El ajuste se re
 
 ## Tubería neumática subterránea
 
-En el banco, abre la tableta, entra en **Catálogo → Equipo** y elige **Tubería neumática · lote de 100**. En las misiones A y C se compra en **Transporte** cuando la tienda habilita el suministro. Cada lote contiene 100 módulos y cuesta 10 Dodecaedros. El banco utiliza su saldo infinito.
+Abre la **Tienda** con **J**, entra en **Equipo** y compra **Tubería neumática · lote de 100**. La tienda entrega la pila al inventario. En las misiones A y C el lote está disponible cuando se habilita el suministro. Cada lote contiene 100 módulos y cuesta 10 Dodecaedros. El banco utiliza su saldo infinito.
 
 1. Equipa la pila de módulos y pulsa **E** o el botón **Trazar tubería**. Si apuntas a una pared cercana, el plano preselecciona esa entrada. También puedes tocar un borde o elegir la pared y el número de casilla.
 2. Avanza una casilla con **Recto**, **Izquierda** o **Derecha**, o pulsa una casilla alineada para extender varios tramos. Cada casilla mide un metro. **Deshacer** y **Rehacer** editan el extremo. La primera casilla y las siguientes cuestan un módulo cada una.

@@ -22,7 +22,7 @@
     step('place_table', 'Colocar la mesa', 'Coloca una mesa de trabajo en una zona libre del piso.', 'table', 'shop', [
       'Abre la tableta con {tablet}, busca Mesa de trabajo y coloca su plano en el piso. Déjate espacio alrededor: vamos a usarla de verdad.'
     ], 'table_placed', [
-      'Busca Mesa de trabajo en la tienda o catálogo de la tableta. Todavía no necesitas comprar un mecanismo grande.',
+      'Busca Mesa de trabajo en la pestaña Tienda de la tableta. Todavía no necesitas comprar un mecanismo grande.',
       'Apunta a una zona libre del piso y confirma el plano azul con {primary}. Si marca una obstrucción, muévelo antes de confirmar.'
     ], 'table_ready'),
     step('receive_material', 'La primera cosecha', 'Encaja cuatro Q-bits en el condensador mural y canjea cuatro minerales iguales.', 'material', 'source', [
@@ -35,7 +35,7 @@
       'Con clic derecho en cada condensador puedes activar Automático. Los cubos vendrán a ti y el disco empezará otra tanda. Para que se detenga después de la cosecha actual, elige Cambiar a una tanda.'
     ]),
     step('first_conveyor', 'La primera cinta', 'Retira una cinta recta lista y colócala cerca de la toma.', 'conveyors', 'shop', [
-      'Tu primera cosecha abrió la tienda. Elige Cinta recta y pulsa Colocar cinta lista. Oriéntala y confirma con un clic. Sus rodillos ya vienen montados.'
+      'Tu primera cosecha abrió la tienda. Elige Cinta recta y elige Colocar en la sala y pulsa Comprar. Oriéntala y confirma con un clic. Sus rodillos ya vienen montados.'
     ], 'conveyor_placed', [
       'La tienda muestra la materia que utiliza cada tramo. Al confirmar se entrega completo.',
       'Gira la cinta con la rueda y coloca su entrada bajo la toma. Las baterías le darán energía.'
@@ -115,7 +115,7 @@
     step('bad_demo', 'Una entrega incorrecta', 'En esta demostración, comprueba el rechazo de una entrega manual.', 'autonomy', 'hub', [
       'Primero veremos el error. Pulsa Ver demostración: llevaré un cubo hasta la bandeja como si lo transportaras a mano. Mira su rechazo. Esta práctica no concede entregas ni recompensas.'
     ], 'demo_manual_rejected', [
-      'Pulsa Ver demostración en Misiones y tienda. El cubo de práctica mostrará una entrega manual; tus reservas se recuperan al terminar.',
+      'Pulsa Ver demostración en Misiones. El cubo de práctica mostrará una entrega manual; tus reservas se recuperan al terminar.',
       'Observa las luces rojas y el motivo del rechazo. Una carga tocada no se vuelve autónoma por ponerla después sobre el último tramo de cinta.'
     ]),
     step('good_demo', 'Una entrega correcta', 'Observa una entrega de demostración transportada por la máquina.', 'autonomy', 'line', [
@@ -203,7 +203,7 @@
   const EVENTS = Object.freeze([...new Set(STEPS.map(value => value.event).filter(Boolean)), 'reward_granted', 'activity']);
   const MANUAL = Object.freeze([
     {id:'start', title:'La toma y el HUB', target:'guide', lines:['La toma entrega la reserva que define la misión. El HUB comprueba productos, unidades por tanda y tandas completadas.','Puedes construir y configurar antes de ejecutar. Los productos del pedido deben viajar por el trabajo de los mecanismos.']},
-    {id:'table', title:'Mesa de trabajo', target:'workshop', lines:['Coloca la mesa desde la tienda o catálogo de {tablet}. Acércate y usa {interact} para abrir el taller.','Deja las piezas apoyadas sobre su superficie y suéltalas. Selecciona la operación, revisa la vista previa y aplica el cambio.']},
+    {id:'table', title:'Mesa de trabajo', target:'workshop', lines:['Coloca la mesa desde la pestaña Tienda de {tablet}. Acércate y usa {interact} para abrir el taller.','Deja las piezas apoyadas sobre su superficie y suéltalas. Selecciona la operación, revisa la vista previa y aplica el cambio.']},
     {id:'material', title:'Condensador y materia de construcción', target:'source', lines:['Instala el condensador en una pared y encaja cuatro Q-bits alrededor del disco. Tras un minuto caen cinco minerales a la ranura. Un clic recoge el mineral que estás mirando. Shift + clic recoge todo.','Elige el mineral en el inventario y pulsa un puesto vacío del panel. Cada cuatro iguales recibes Q-bits según el mineral: cobre 1, plata 5, oro 15, rubí 25, esmeralda 35 y diamante 50. Recógelos en la ranura. Para recuperar unidades sueltas, mantén {drop} y pasa la mira por ellas. Verás cómo vuelan a tu inventario. Equipa la pila con su número y usa {primary} para colocar una unidad. Para apilar, apunta al piso y abre el plano con {interact}. Traza sobre las caras con {drop} y {primary} y confirma con {secondary}. También puedes usarlos para construir en la tienda.']},
     {id:'batteries', title:'Fabricar baterías', target:'battery', lines:['Lleva a la mesa las piezas necesarias, suéltalas y abre Baterías. Aplica la fabricación sobre la pieza seleccionada.','Las baterías guardan energía real. Desmontarlas, unirlas o desplegarlas de nuevo no las recarga.']},
     {id:'joining', title:'Unir y separar', target:'batteries', lines:['Para unir caras compatibles, aproxima la pieza sostenida y mantén {rotate} al soltar cuando aparezca la indicación de unión.','Para separar, detén el mecanismo y usa el menú de separación. Recupera las mismas piezas; eliminar es una acción distinta.']},
@@ -214,6 +214,7 @@
     {id:'currency', title:'Dodecaedros y compras', target:'shop', afterDelivery:true, lines:['La tableta muestra los dodecaedros disponibles y el coste de cada compra. Consulta también el material que requiere su construcción.','Las recompensas proceden de encargos verificados. El guía y el manual nunca conceden otra recompensa por releer o repetir una explicación.']},
     {id:'orders', title:'Pedidos A y C', target:'hub', lines:['Lee todas las tandas de un pedido antes de comenzar. El HUB debe verificarlo completo.','El cierre de A permite continuar en C. Los encargos ya completados se conservan según los puntos de recuperación de la misión.']},
     {id:'storage', title:'Repisas', target:'shop', lines:['Apunta a la repisa y pulsa E para abrirla junto a tu mochila. Elige una pila y usa Guardar o Retirar.','Retrocede para volver a tu mochila. Haz clic en una familia para consultar sus piezas.']},
+    {id:'tubes', title:'Tubería neumática', target:'shop', lines:['En Tienda → Equipo puedes comprar 100 módulos. Equípalos y pulsa {interact}. Marca la toma en una pared y traza rectas y giros hasta la casilla donde montarás la salida.','Acerca un cubo suelto a la boca calipso. Mantén Alt y apunta a una de las dos bocas para seguirlo bajo el piso. Si espera al final, despeja la salida ámbar.']},
     {id:'reservoirs', title:'Depósitos de energía', target:'reservoir', lines:['El depósito contiene una reserva de energía. Conéctalo a los mecanismos mediante la red eléctrica disponible.','El nivel indica energía restante. Recolocarlo o volver a conectarlo no debe rellenarlo.']},
     {id:'blueprints', title:'Planos guardados', target:'mechanisms', lines:['Un blueprint conserva el diseño de un mecanismo. Guarda un montaje real, localiza su plano y prepara su colocación.','Revisa orientación, espacio y material antes de confirmar. Guardar un plano no crea una copia física gratis.']},
     {id:'challenges', title:'Los tres desafíos', target:'hub', lines:['Cada desafío tiene su propio pedido. Consulta en la tableta producto, cantidad, destino y recursos permitidos.','La finalización procede de la verificación del juego. Ningún botón del manual permite marcar un desafío como hecho.']}

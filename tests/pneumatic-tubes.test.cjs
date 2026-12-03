@@ -34,7 +34,11 @@ test('the grid agrees with the four wall normals and shoulders both left and rig
 });
 test('the shop issues a stack, the installation is atomic and another pipe cannot use its cells',()=>{
  const t=bank(),baseline=t.world.bodies.length;
- assert.ok(t.startCreationTool('quick-tube-kit'));
+ t.openTabletStore('Equipo');
+ const offer=()=>t.storeSnapshot('Equipo').items.find(row=>row.id==='quick-tube-kit');
+ assert.equal(offer().count,100);assert.equal(offer().price,wallet.TUBE_LOT_COST);
+ const available=offer().stock;assert.equal(t.buyStoreOffer('quick-tube-kit','room').ok,false);
+ assert.ok(t.buyStoreOffer('quick-tube-kit','pocket').ok);assert.equal(offer().stock,available-1);
  const stock=()=>t.saveLab({passive:true}).playerPocket.tubes;
  assert.equal(stock(),100);assert.equal(t.saveLab().playerPocket.selected,'tube');
  assert.equal(t.tubeInstall(entry,['straight'],'north').ok,false);
@@ -98,11 +102,11 @@ test('single cargo keeps its ID and colour, and suction excludes larger and held
 });
 test('finite lots debit once per order, including a retry from an earlier checkpoint',()=>{
  let p=wallet.awardMission({},'tutorial-A').profile;
- const first=wallet.buyTubeLot(p,'scene-A',1);assert.ok(first.ok);
+ const first=wallet.purchaseProduct(p,'tube-kit','scene-A:tube-kit:1');assert.ok(first.ok);
  assert.equal(first.profile.credits,p.credits-wallet.TUBE_LOT_COST);
  p=wallet.normalizeProfile(plain(first.profile));
- assert.ok(wallet.buyTubeLot(p,'scene-A',1).recovered);
- assert.equal(wallet.buyTubeLot(p,'scene-A',2).ok,false);
+ assert.ok(wallet.purchaseProduct(p,'tube-kit','scene-A:tube-kit:1').duplicate);
+ assert.equal(wallet.purchaseProduct(p,'tube-kit','scene-A:tube-kit:2').ok,false);
  assert.equal(wallet.effectiveProfile(p,{sandbox:true}).credits,Infinity);
 });
 
@@ -125,7 +129,7 @@ test('mission shop charges a real lot, preserves the stock on reload and restore
  assert.equal(t.missionPrepare('tube-kit').ok,false);
  t.setWorkshopProfile(wallet.awardMission({},'test-otros-pedidos').profile);
  const before=t.getWorkshopProfile().credits,previous=plain(t.missionSnapshot());
- assert.ok(t.missionPrepare('tube-kit').ok);const purchased=plain(t.missionSnapshot());
+ t.openTabletStore('Equipo');assert.ok(t.buyStoreOffer('quick-tube-kit','pocket').ok);const purchased=plain(t.missionSnapshot());
  assert.equal(t.getWorkshopProfile().credits,before-wallet.TUBE_LOT_COST);assert.equal(purchased.world.playerPocket.tubes,100);
  t.missionRestoreSnapshot(previous,{});assert.equal(t.missionPrice('tube-kit'),0);
  assert.ok(t.missionPrepare('tube-kit').ok);assert.equal(t.getWorkshopProfile().credits,before-wallet.TUBE_LOT_COST);

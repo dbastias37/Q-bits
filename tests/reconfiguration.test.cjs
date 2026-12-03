@@ -97,7 +97,8 @@ test('chamber is reachable by looking and pressing E; menu clicks transform and 
  assert.equal(doc.querySelector('#command-menu').hidden,false);assert.equal(doc.pointerLockElement,null);
  doc.querySelector('#command-actions').children[0].dispatchEvent({type:'click'});
  assert(s.job);assert.equal(doc.querySelector('#command-menu').hidden,true);assert.equal(doc.pointerLockElement,t.canvas);
- t.storyInput({code:'KeyJ',repeat:false,preventDefault(){}});assert.equal(t.story.mode,'codex');
+ t.storyInput({code:'KeyJ',repeat:false,preventDefault(){}});assert.equal(doc.querySelector('#page-catalog').hidden,false);
+ t.showCodex();assert.equal(t.story.mode,'codex');
  t.tickReconfiguration(5);near(s.job.time,0);
  t.storyInput({code:'Escape',repeat:false,preventDefault(){}});assert.equal(t.story.mode,'playing');assert.equal(doc.pointerLockElement,t.canvas);
  finish(t);assert.equal(matter(t).length,6);
