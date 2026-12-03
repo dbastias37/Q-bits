@@ -189,9 +189,9 @@
       Array.isArray(s.rolls)&&s.rolls.length===5&&s.rolls.every(isOre)&&Array.isArray(s.crew)&&s.crew.length===4&&
       s.crew.every(id=>s.wall&&id===null||Number.isSafeInteger(id)&&id>0)&&(!s.wall||legacy>=5&&validWallState(s));
   }
-  const hotbarSize=5;
+  const hotbarSize=5, reserveSize=10;
   const pocketKinds=['qbit',...kinds];
-  function newPocket(){return {ores:[],qbits:[],selected:null,slots:Array(hotbarSize).fill(null)};}
+  function newPocket(){return {ores:[],qbits:[],selected:null,slots:Array(hotbarSize).fill(null),reserve:Array(reserveSize).fill(null)};}
   function pocketCounts(pocket){
     const counts={qbit:pocket.qbits.length,...empty()};
     for(const ore of pocket.ores)counts[ore.kind]++;
@@ -207,18 +207,42 @@
       if(counts[pocket.selected]&&!pocket.slots.includes(pocket.selected))pocket.slots[hotbarSize-1]=pocket.selected;
       while(pocket.slots.length<hotbarSize)pocket.slots.push(null);
     }
+    if(!pocket.reserve){
+      pocket.reserve=pocketKinds.filter(kind=>counts[kind]&&!pocket.slots.includes(kind));
+      while(pocket.reserve.length<reserveSize)pocket.reserve.push(null);
+    }
     if(!counts[pocket.selected])pocket.selected=null;
     return pocket;
+  }
+  function movePocketStack(pocket,kind,area,index){
+    if(!pocketKinds.includes(kind)||!['slots','reserve'].includes(area))return false;
+    const target=pocket[area],source=pocket.slots.includes(kind)?pocket.slots:pocket.reserve;
+    const from=source.indexOf(kind);
+    if(from<0||!Number.isInteger(index)||index<0||index>=target.length)return false;
+    source[from]=target[index];target[index]=kind;
+    if(area==='slots')pocket.selected=kind;
+    else if(!pocket.slots.includes(pocket.selected))pocket.selected=null;
+    return true;
+  }
+  function clearPocketStack(pocket,kind){
+    for(const cells of [pocket.slots,pocket.reserve]){
+      const i=cells?.indexOf(kind);if(i>=0)cells[i]=null;
+    }
+    if(pocket.selected===kind)pocket.selected=null;
   }
   function validPocket(pocket){
     if(!pocket||!Array.isArray(pocket.qbits)||!Array.isArray(pocket.ores)||
        pocket.qbits.length>2000||pocket.ores.length>2000||
        pocket.selected!=null&&!pocketKinds.includes(pocket.selected))return false;
     if(pocket.ores.some(ore=>!isOre(ore?.kind)))return false;
-    if(pocket.slots===undefined)return true;
+    if(pocket.slots===undefined)return pocket.reserve===undefined;
     const slots=pocket.slots,counts=pocketCounts(pocket);
-    return Array.isArray(slots)&&slots.length===hotbarSize&&slots.every(k=>k===null||pocketKinds.includes(k)&&counts[k]>0)&&
-      slots.filter(Boolean).length===new Set(slots.filter(Boolean)).size&&(!pocket.selected||slots.includes(pocket.selected));
+    if(!Array.isArray(slots)||slots.length!==hotbarSize||pocket.selected&&!slots.includes(pocket.selected))return false;
+    const reserve=pocket.reserve;
+    if(reserve!==undefined&&(!Array.isArray(reserve)||reserve.length!==reserveSize))return false;
+    const cells=slots.concat(reserve||[]),stacks=cells.filter(Boolean);
+    return cells.every(k=>k===null||pocketKinds.includes(k)&&counts[k]>0)&&
+      stacks.length===new Set(stacks).size&&(reserve===undefined||pocketKinds.every(k=>!counts[k]||stacks.includes(k)));
   }
   function validStoredQbits(pocket,mounts,snapshot) {
     if(pocket!==undefined&&!validPocket(pocket))return false;
@@ -453,6 +477,6 @@
     result.grain=new Float32Array(grain);
     return result;
   }
-  return Object.freeze({newPocket,restorePocket,pocketCounts,pocketKinds,hotbarSize,validPocket,cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
+  return Object.freeze({newPocket,restorePocket,pocketCounts,pocketKinds,hotbarSize,reserveSize,movePocketStack,clearPocketStack,validPocket,cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
     wallFits,zoneWidth,stationPitch,maxStations,transform,zoneBounds,capacity,validZone,defaultZone,socket,deck,trayTiming,newTray,evaluateTray,affectedSlots,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
 });
