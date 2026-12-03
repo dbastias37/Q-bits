@@ -185,7 +185,7 @@ Blueprint o plano: es una guía de construcción. Acerca los tipos de piezas que
 
 Guardar: detén el mecanismo y suelta su carga. En Formas guardadas se distinguen Formas y Mecanismos. Un brazo guardado conserva sus conexiones, filtros y posturas. Exporta tus plantillas para tener una copia.
 
-Repisa: almacena el objeto real. Al recuperarlo, los controles quedan detenidos. Revisa el espacio y la posición del objeto antes de reiniciar una secuencia.
+Apunta a una repisa y pulsa **E** para abrir sus compartimentos junto a la mochila y la barra. Las flechas permiten guardar o retirar material. Al retroceder queda abierta la mochila. [Controles de repisas y familias](FAMILIAS_QBITS.md#abrir-repisas-y-familias-en-la-tableta). La repisa almacena el objeto real. Al recuperarlo, los controles quedan detenidos. Revisa el espacio y la posición del objeto antes de reiniciar una secuencia.
 
 ## 7 · Si algo no funciona
 
