@@ -413,22 +413,28 @@ const fragmentSource = `
       vec3 edges=vec3(.5)-abs(vLocal)+abs(vLocalNormal);
       float edge=1.-smoothstep(.008,.045,min(edges.x,min(edges.y,edges.z)));
       vec4 material;
-      if(dot(n,eye)<=0.)discard;
       if(isGlass){
-        // Tint the depth of the crystal on its outer face. Sharp socket
-        // edges must not project a second square through the mineral.
-        float innerLight=smoothstep(-.55,.55,dot(vLocal,vec3(.36,.74,.21)));
-        vec3 bodyColor=uTint.rgb*(.48+.30*max(n.y,0.)+.18*innerLight);
-        vec3 glass=mix(bodyColor,vec3(.95,1.,1.),min(.92,.35*edge+.31*rim+.44*strip));
-        material=vec4(glass,uTint.a*(.46+.22*rim+.10*strip));
+        // The far surface contributes a faint tinted edge. Both triangles
+        // of a face use the same cube coordinates, including at the diagonal.
+        float facingLight=.78+.20*n.y;
+        float polish=.68*edge+.45*strip+.23*rim;
+        float opacity=.29+.38*edge+.18*strip+.16*rim;
+        if(!gl_FrontFacing){
+          polish=.53*edge+.10*strip;
+          opacity=.035+.26*edge+.055*rim;
+        }
+        vec3 glass=mix(uTint.rgb*facingLight,vec3(.97,1.,1.),min(.88,polish));
+        material=vec4(glass,uTint.a*min(.92,opacity));
       }else{
+        if(dot(n,eye)<=0.)discard;
         float light=.43+.37*max(0.,n.y)+.22*max(0.,reflected.y);
         material=vec4(mix(uTint.rgb*light,vec3(.99,.99,.96),.38*strip+.16*edge),1.);
       }
       if(growing){
         float glint=smoothstep(.62,.98,dot(normalize(vLocal),vec3(.8,.6,0.)));
         vec3 seed=mix(vec3(.025,.40,.86),vec3(.82,.96,1.),glint);
-        material=mix(vec4(seed,isGlass?uTint.a*(.76+.24*glint):1.),material,uFarmCrystal.x);
+        float seedOpacity=isGlass ? uTint.a*(gl_FrontFacing ? .76+.24*glint : .10) : 1.;
+        material=mix(vec4(seed,seedOpacity),material,uFarmCrystal.x);
       }
       if(uTrayEffect.y!=0.){
         vec3 lamp=uTrayEffect.y<0.?vec3(1.,.54,.12):mix(uTint.rgb,vec3(.45,1.,.96),.7*step(1.,uTrayEffect.y));
@@ -444,7 +450,7 @@ const fragmentSource = `
         if(edge<0.)discard;
         vec3 light=uTrayEffect.x<0.?vec3(1.,.54,.12):vec3(.45,1.,.96);
         float glow=1.-smoothstep(0.,.13,edge);
-        material=mix(material,vec4(light,1.),glow);
+        material=mix(material,vec4(light,isGlass&&!gl_FrontFacing ? .30 : 1.),glow);
       }
       gl_FragColor=material;
       return;
@@ -9996,7 +10002,7 @@ function drawQubits(quietState=null){
   flushBlockInstances(false);
   if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
  flushBlockInstances(false);
- if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();if(mineralZone||mineralFarm||farmDraft)farmDraw();farmDrawPickups();missionDrawGuide();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);farmDrawCrystals();drawServoGuides();drawGuides();drawTaskGuides();if(tubeLines.length)tubeDraw();
+ if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();if(mineralZone||mineralFarm||farmDraft)farmDraw();farmDrawPickups();missionDrawGuide();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);if(tubeLines.length)tubeDrawSurface();farmDrawCrystals();drawServoGuides();drawGuides();drawTaskGuides();if(tubeLines.length)tubeDraw();
 }
 addQubit([position[0]-Math.sin(yaw)*1.25,HALF+.003,position[2]-Math.cos(yaw)*1.25]);
 
@@ -19307,7 +19313,13 @@ function createPocketModelRenderer(target){
   if(kind==='tube')context.uniform4f(loc.uTint,.32,.64,.64,1);
   else if(kind==='cargo')context.uniform4f(loc.uTint,...cargoTint(cargoColor));
   else if(kind!=='qbit')context.uniform4f(loc.uTint,...farmOreColor(kind));
-  context.drawArrays(context.TRIANGLES,kind==='tube'?mesh.count:0,kind==='tube'?tubeIcon.length/6:mesh.count);
+  if(minerals.ores[kind]?.glass){
+   context.enable(context.BLEND);
+   context.blendFuncSeparate(context.SRC_ALPHA,context.ONE_MINUS_SRC_ALPHA,context.ONE,context.ONE_MINUS_SRC_ALPHA);
+   context.depthMask(false);
+   drawGlassFaces(context,()=>context.drawArrays(context.TRIANGLES,0,mesh.count));
+   context.depthMask(true);context.disable(context.BLEND);
+  }else context.drawArrays(context.TRIANGLES,kind==='tube'?mesh.count:0,kind==='tube'?tubeIcon.length/6:mesh.count);
  };
 }
 // Parked families keep the original part index and save record. Only their
@@ -20173,13 +20185,16 @@ function tubeDrawPort(m,out){
 }
 function tubeDrawRide(line,r){
  const pose=tubeRidePose(line,r),unit=r.unit,kind=unit.mineral;
- const tint=r.kind==='qbit'?[1,1,1,1]:kind?farmOreColor(kind):cargoTint(unit.color);
- drawBox(pose.p,r.kind==='qbit'?pose.q.mult(unit.parts[0].q):pose.q,V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE),tint,r.kind==='qbit'?1:kind?farmCrystalSurface(kind):5);
+ if(kind){farmQueueCrystal(kind,pose.p,pose.q,CUBE_SIZE);return;}
+ const tint=r.kind==='qbit'?[1,1,1,1]:cargoTint(unit.color);
+ drawBox(pose.p,r.kind==='qbit'?pose.q.mult(unit.parts[0].q):pose.q,V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE),tint,r.kind==='qbit'?1:5);
+}
+function tubeDrawSurface(){
+ for(const l of tubeLines){tubeDrawPort(l.path.inlet,false);tubeDrawPort(l.path.outlet,true);}
+ if(tubeSurfaceMotion)for(const l of tubeLines)for(const r of l.rides)if(tubeAtSurface(l,r))tubeDrawRide(l,r);
 }
 function tubeDraw(){
- for(const l of tubeLines){tubeDrawPort(l.path.inlet,false);tubeDrawPort(l.path.outlet,true);}
  const hit=altDown()&&panel.hidden&&!tubePlanner&&tubeAim(),line=hit?.line;
- if(tubeSurfaceMotion)for(const l of tubeLines)for(const r of l.rides)if(tubeAtSurface(l,r))tubeDrawRide(l,r);
  if(!line)return;
  if(!line.mesh){
   const data=tubes.mesh(line.path,line.cells,room);
@@ -20192,6 +20207,7 @@ function tubeDraw(){
  gl.disable(gl.DEPTH_TEST);
  draw('glass',[.10,.46,.54,.155],gl.TRIANGLES);draw('edges',[.13,.42,.47,.60],gl.LINES);
  for(const r of line.rides)if(!tubeAtSurface(line,r))tubeDrawRide(line,r);
+ if(farmCrystalDraws.length){farmDrawCrystals();gl.enable(gl.BLEND);gl.depthMask(false);}
  draw('arrows',[.02,.38,.38,.90],gl.TRIANGLES);
  gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND);
 }
@@ -21546,10 +21562,7 @@ function farmDrawCabinet(f,fixture,ghost=null){
  if(seed&&f.phase!=='harvest'){
   const ore=f.rolls[4],rotation=Q();rotation.setFromAxisAngle(farmSpinAxis,(age*motion*2.7)%(Math.PI*2));
   const size=.007+.069*seed,facets=clamp((seed-.25)/.72,0,1);
-  gl.uniform2f(uniforms.uFarmCrystal,facets,minerals.ores[ore].glass?1:0);
-  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(!minerals.ores[ore].glass);
-  drawAsset(model.grain,at(0,layout.discY,-.060),q.mult(rotation),V(size,size,size),farmOreColor(ore),26);
-  gl.depthMask(true);gl.disable(gl.BLEND);
+  farmCrystalDraws.push({kind:ore,p:at(0,layout.discY,-.060),q:q.mult(rotation),side:size,grain:model.grain,facets});
  }
  for(const [i,[x,y]] of layout.sockets.entries()){
   drawBox(at(x,y-.058,.009),q,V(.053,.004,.003),f.crew[i]?[.22,.91,.82,1]:[.29,.36,.37,1]);
@@ -21632,8 +21645,14 @@ function farmDraw(){
  }
  gl.depthMask(true);gl.disable(gl.BLEND);
 }
-// Opaque scenery and all socket bases are in the depth buffer first. Each
-// mineral then contributes one front surface, from farthest to nearest.
+// Draw a convex shell from back to front. Opaque objects in the depth
+// buffer can occlude its rear edges independently from the near face.
+function drawGlassFaces(context,draw){
+ context.enable(context.CULL_FACE);
+ context.cullFace(context.FRONT);draw();
+ context.cullFace(context.BACK);draw();
+ context.disable(context.CULL_FACE);
+}
 function farmQueueCrystal(kind,p,q,side,cut=0,lamp=0,selected=false){
  farmCrystalDraws.push({kind,p,q,side,cut,lamp,selected});
 }
@@ -21645,15 +21664,22 @@ function farmDrawCrystals(){
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  for(const glass of [false,true]){
   gl.depthMask(!glass);
-  for(const {kind,p,q,side,cut,lamp,selected,pane} of farmCrystalDraws){
+  for(const {kind,p,q,side,cut=0,lamp=0,selected,pane,grain,facets,tint:grainTint} of farmCrystalDraws){
    if(pane){
     if(glass)drawBox(p,q,V(.862,.833,.002),[1,1,1,1],29);
     continue;
    }
-   if(!!minerals.ores[kind].glass!==glass)continue;
-   const base=farmOreColor(kind),color=selected?[base[0]*.7,base[1]*.8+.12,base[2]*.75+.24,1]:base;
+   if(!!minerals.ores[kind].glass!==glass||!renderSphereVisible(p,side*Math.sqrt(3)/2))continue;
+   const base=grainTint||farmOreColor(kind);
+   const color=selected?[base[0]*.7,base[1]*.8+.12,base[2]*.75+.24,1]:base;
+   bindGeometry(grain?grain.buffer:cubeGeometry);
+   setPose(p,q,V(side,side,side));tint(...color);
+   gl.uniform1f(uniforms.uKind,grain?26:farmCrystalSurface(kind));
    gl.uniform2f(uniforms.uTrayEffect,cut,lamp);
-   drawBox(p,q,V(side,side,side),color,farmCrystalSurface(kind));
+   if(grain)gl.uniform2f(uniforms.uFarmCrystal,facets,glass?1:0);
+   const count=grain?grain.count:36;
+   if(glass)drawGlassFaces(gl,()=>submitDraw(gl.TRIANGLES,0,count));
+   else submitDraw(gl.TRIANGLES,0,count);
   }
  }
  gl.uniform2f(uniforms.uTrayEffect,0,0);gl.depthMask(true);gl.disable(gl.BLEND);farmCrystalDraws.length=0;
@@ -21683,9 +21709,7 @@ function farmDrawBed(f,frame,bedColor){
   const centralOre=f.rolls[4],color=farmOreColor(centralOre),mix=t.oreColor;
   const tint=[.025+(color[0]-.025)*mix,.40+(color[1]-.40)*mix,.86+(color[2]-.86)*mix,t.spark];
   const side=CUBE_SIZE*t.diameter;
-  gl.uniform2f(uniforms.uFarmCrystal,t.facets,minerals.ores[centralOre].glass?1:0);
-  gl.depthMask(!minerals.ores[centralOre].glass);
-  draw('grain',p,tint,V(side,side,side),26,spin);
+  farmCrystalDraws.push({kind:centralOre,p,q:spin,side,tint,grain:farmMeshes.grain,facets:t.facets});
  }
  gl.depthMask(true);
 }
