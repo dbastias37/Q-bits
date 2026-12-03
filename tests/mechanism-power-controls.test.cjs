@@ -146,6 +146,16 @@ test('typing, dialogs, operational menus, pause and blueprint placement cannot l
  assert.equal(cells[1].mood.externalBattery.enabled,false);
 });
 
+test('interact with an equipped stack opens its preview on the floor and operates the mechanism in the crosshair',()=>{
+ const game=lab(),{t}=game,{base,motors}=fixture(t);
+ assert(t.farmPocketReceiveOre({id:1,bed:0,kind:'copper'}));
+ select(t,base.parts[0].id);t.setLook({camera:[2,1,2],yaw:0,pitch:-Math.PI/4});
+ key(game);up(game);assert.equal(t.getCreationPreview().pocketKind,'copper');
+ assert(motors.every(r=>!r.enabled));t.cancelUnitCreation();
+ aim(t,base.parts[0].id);key(game);up(game);
+ assert.equal(t.getCreationPreview(),null);assert(motors.every(r=>r.enabled));
+});
+
 test('E retains workshop and dialog priority, and its remapped binding activates power once',()=>{
  const game=lab(),{t,sandbox}=game,{base,motors}=fixture(t);select(t,base.parts[0].id);
  t.story.dialogue={text:'Texto',timing:sandbox.QBitsDialogueTiming.create('Texto'),time:0,hold:true};key(game);up(game);assert(motors.every(r=>!r.enabled));t.hideStoryDialogue();

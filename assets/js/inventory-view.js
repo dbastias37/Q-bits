@@ -174,9 +174,10 @@
     const reserve=makeCells(byId('pocket-stacks'),'reserve',rules.reserveSize,true);
     const bindings=makeCells(byId('pocket-bindings'),'slots',rules.hotbarSize,true);
     function actionLabels(){
-      place.textContent=labels.place+' · '+(placing?'Confirmar':'Colocar');
-      stow.textContent=labels.stow+' · Guardar';
-      stow.title='Guardar en la mochila · '+labels.stow;
+      place.textContent=placing==='draft'?labels.stow+' · Rellenar':labels.place+' · Colocar';
+      place.title=placing==='draft'?'Coloca todas las unidades trazadas':placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
+      stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
+      stow.title=placing?'Descartar el plano y guardar la pila':'Guardar en la mochila · '+labels.stow;
     }
     live.addEventListener('webglcontextlost',event=>{event.preventDefault();renderer=null;lastKind=null;});
     live.addEventListener('webglcontextrestored',()=>{
