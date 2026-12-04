@@ -23,11 +23,11 @@
  function copy(state){return {...state,...(state.pieces?{pieces:[...state.pieces]}:{})};}
  function valid(state){
   if(!state||typeof state!=='object')return false;
-  if(state.kind==='guide')return state.fixed===undefined||typeof state.fixed==='boolean';
+  if(state.kind==='guide')return (state.fixed===undefined||typeof state.fixed==='boolean')&&(state.cell===undefined||Number.isSafeInteger(state.cell)&&state.cell>=0&&state.cell<2000);
   const id=n=>n===null||Number.isSafeInteger(n)&&n>0;
   return (state.pieces===undefined||Array.isArray(state.pieces)&&state.pieces.length<=2000&&state.pieces.every(n=>Number.isSafeInteger(n)&&n!==0)&&new Set(state.pieces).size===state.pieces.length)&&state.kind==='car'&&Number.isInteger(state.speed)&&state.speed>=1&&state.speed<=60&&Number.isInteger(state.capacity)&&state.capacity>=1&&state.capacity<=64&&typeof state.loop==='boolean'&&Object.hasOwn(actions,state.action)&&id(state.track)&&id(state.watch)&&Number.isFinite(state.travel)&&state.travel>=0&&['idle','out','wait','back'].includes(state.phase)&&Number.isFinite(state.arrival)&&state.arrival>=0&&(state.cycle===null||Number.isSafeInteger(state.cycle)&&state.cycle>=0)&&Number.isFinite(state.settled)&&state.settled>=0;
  }
- function material(kind){return kind==='guide'?{kind:'guide'}:defaults();}
+ function material(kind,cell){return kind==='guide'?{kind:'guide',...(cell===undefined?{}:{cell})}:defaults();}
  function recipe(kind,unit,count=kind==='guide'?section:1){
   return {version:1,type:'rail',name:kind==='guide'?'Riel recto':'Adaptador de riel',groups:[{parts:Array.from({length:count},(_,key)=>({key,shape:'cube',weight:1,p:[(key-(count-1)/2)*unit,unit/2,0],q:[0,0,0,1],rail:kind}))}],joints:[]};
  }

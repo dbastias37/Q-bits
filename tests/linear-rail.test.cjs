@@ -196,3 +196,119 @@ test('a gripper mounted above the deck keeps the picked-up mass on its own rail 
  t.railSet(car,{capacity:6,speed:24});t.railCommand(car,'out');steps(48);near(car.part.mood.rail.travel,0);assert.match(car.g.railStatus,/Sobrecarga/);
  t.railSet(car,{capacity:8});steps(120);near(car.part.mood.rail.travel,.45);assert.equal(t.railLoad(car).total,7);
 });
+
+function shiftSnap(t,source,part=source.parts[0]){
+ t.keys.add('ShiftLeft');t.setHeld({g:source,part});
+ try{return t.findSnap();}finally{t.setHeld(null);t.keys.delete('ShiftLeft');}
+}
+function railAndSupport(game,length=3,reverse=false){
+ const {t,unit}=game,guide=unit('guide',length),cell=guide.railCells[1],at=t.rotorPart(cell.id).p;
+ const cube=t.addQubit([at.x,at.y,at.z-S-.003]),id=cube.parts[0].id;
+ const snap=reverse?shiftSnap(t,cube):shiftSnap(t,guide,cell);
+ assert.equal(snap?.railOp,'mount');const chassis=t.weld(snap,{sound:false});assert(chassis);
+ return {chassis,guide:chassis.railTracks[0],cubeId:id};
+}
+for(const reverse of [false,true])test('Shift mounts the guide on a cube with either part in hand, preserving the open channel and all material ('+reverse+')',()=>{
+ const game=bank(),{t}=game,{chassis,guide,cubeId}=railAndSupport(game,3,reverse);
+ assert.equal(guide.owner,chassis);assert.equal(t.rotorPart(cubeId).g,chassis);assert.equal(chassis.parts.length,4);
+ assert.equal(chassis.body.type,game.sandbox.CANNON.Body.DYNAMIC);assert.equal(chassis.body.shapes.length,game.model.guide.length+1);
+ assert.deepEqual(Array.from(guide.railCells,p=>p.mood.rail.cell),[0,1,2]);assert(!t.railStand(guide,true));
+ const ids=Array.from(guide.railCells,p=>p.id);const loose=t.railUnmount(guide);
+ assert.deepEqual(Array.from(loose.railCells,p=>p.id),ids);assert.equal(t.rotorPart(cubeId).g.parts.length,1);assert.equal(t.railGuides.size,1);
+});
+test('a moving and rotating support carries the dock through A–B, and a mid-stroke save restores the local travel',()=>{
+ const game=bank(),{t,steps,unit}=game,{chassis,guide,cubeId}=railAndSupport(game,6);
+ t.world.gravity.setZero();chassis.body.position.y+=.85;chassis.body.aabbNeedsUpdate=true;
+ const car=t.rotorPart(unit('car',1,.5,.65).parts[0].id);
+ assert(t.railDock(guide,car));assert(t.railSet(car,{action:'back',speed:24}));assert(t.railCommand(car,'out'));
+ const p=chassis.body.position.clone(),q=chassis.body.quaternion.clone(),s=car.part.mood.rail;
+ chassis.body.velocity.set(.16,.04,-.06);chassis.body.angularVelocity.set(0,1.15,0);chassis.body.wakeUp();
+ function onTrack(ctx,car){
+  const frame=ctx.railFrame(ctx.railGuideFor(car)),live=ctx.rotorPart(car.part.id);
+  near(live.p.distanceTo(frame.origin.vadd(frame.axis.scale(car.part.mood.rail.travel))),0,.00001);
+  const alignment=['x','y','z','w'].reduce((sum,axis)=>sum+live.q[axis]*frame.a.q[axis],0);
+  near(Math.abs(alignment),1,.00001);
+ }
+ steps(80,120);assert(s.travel>.15);assert(chassis.body.position.distanceTo(p)>.05);assert(Math.abs(chassis.body.quaternion.y-q.y)>.10);onTrack(t,car);
+ const copy=bank(),saved=copy.t.hydrateLabSnapshot(plain(t.saveLab()));for(const g of saved.groups)copy.t.makeGroup(g.parts,g.q,g.v,g.w);
+ const restored=copy.t.rotorPart(car.part.id);near(restored.part.mood.rail.travel,s.travel);assert.equal(copy.t.railGuideFor(restored).owner,copy.t.rotorPart(cubeId).g);onTrack(copy.t,restored);
+ steps(154,120);assert.equal(s.phase,'back');assert(s.travel>.4);onTrack(t,car);
+ steps(250,120);assert.equal(s.phase,'idle');near(s.travel,0);onTrack(t,car);
+});
+test('the guide menu mounts a stopped occupied kit and detaches the same guide and carriage from the support',()=>{
+ const game=bank(),{t,sandbox}=game,r=rig(game,3,false),cell=r.guide.railCells[1],at=t.rotorPart(cell.id).p;
+ const cube=t.addQubit([at.x+.02,at.y,at.z-S-.08]),id=cube.parts[0].id;
+ function pick(word){const menu=sandbox.document.querySelector('#command-actions'),button=menu.children.find(b=>b.textContent.includes(word));assert(button,word);assert(!button.disabled);button.dispatchEvent({type:'click'});}
+ t.railMenu(t.rotorPart(cell.id));pick('Montar riel en cubo o mecanismo');pick('#'+id);
+ const chassis=t.rotorPart(id).g,guide=t.railGuideFor(r.car());assert.equal(guide.owner,chassis);assert.equal(chassis.body.type,1);
+ near(r.car().p.distanceTo(t.railFrame(guide).origin),0);assert.equal(t.railMountSnap(guide.owner,r.car().g,.4),null);
+ t.railMenu(t.rotorPart(cell.id));pick('Desmontar riel del soporte');assert(!t.railGuideFor(r.car()).owner);assert.equal(t.rotorPart(id).g.parts.length,1);
+ assert.equal(t.railGuideFor(r.car()).body.type,sandbox.CANNON.Body.KINEMATIC);
+});
+test('a mounted guide extends and splits, retaining only the section with a physical support and exporting its design',()=>{
+ const game=bank(),{t,unit}=game,{guide,cubeId}=railAndSupport(game);
+ const other=unit('guide',3,.5,0),head=guide.railCells[0].id,third=other.railCells[0].id,extended=t.railExtend(guide,other);assert(extended);
+ assert.equal(extended.railCells.length,6);assert.equal(extended.owner,t.rotorPart(cubeId).g);
+ const [mounted,free]=t.railSplit(extended,3);assert.equal(mounted.owner,t.rotorPart(cubeId).g);assert(!free.owner);
+ assert.equal(mounted.railCells[0].id,head);assert.equal(free.railCells[0].id,third);
+ const blueprint=t.mechanismSnapshot(mounted.owner);assert(t.savedMechanismValid(blueprint));
+ const rebuilt=t.spawnSavedMechanism(blueprint,t.V(1,0,.5));assert(rebuilt);
+ assert.equal(rebuilt.railTracks.length,1);assert.equal(rebuilt.railTracks[0].owner,rebuilt);
+ assert.deepEqual(Array.from(rebuilt.railTracks[0].railCells,p=>p.mood.rail.cell),[0,1,2]);assert(!rebuilt.parts.some(p=>p.id===head));
+});
+test('the catalogue drone flies with a guide and a moving carriage, pays for its load, and retains its propeller and battery',()=>{
+ const game=bank(),{t,unit,steps}=game,drone=t.spawnSavedMechanism(t.propellerBlueprintTemplate(true),t.V(0,0,0));
+ const battery=drone.parts.find(t.isExternalBattery),bp=t.rotorPart(battery.id).p,rail=unit('guide',3,0,bp.z+S+.003),cell=rail.railCells[1];
+ const snap=shiftSnap(t,rail,cell);assert.equal(snap?.railOp,'mount');
+ const chassis=t.weld(snap,{sound:false});assert(chassis);const guide=chassis.railTracks[0],f=t.flightForGroup(chassis);
+ assert.equal(t.propellerLayout(chassis).length,1);const live=t.rotorPart(battery.id).part;live.mood.externalBattery.enabled=true;live.mood.energy=1;
+ const initial=t.flightSnapshot(f).load,car=t.rotorPart(unit('car',1,.5,.4).parts[0].id);assert(t.railDock(guide,car));
+ near(t.flightSnapshot(f).load-initial,1);t.configureFlight(f,{height:.32});assert(t.startFlight(f),f.status);
+ assert(t.railSet(car,{action:'hold',speed:18}));assert(t.railCommand(car,'out'));steps(480,120);
+ assert(f.enabled,f.status);near(t.bounds(chassis).min.y,.32,.045);near(car.part.mood.rail.travel,.18,.0001);
+ near(t.rotorPart(car.part.id).p.distanceTo(t.railFrame(guide).origin.vadd(t.railFrame(guide).axis.scale(.18))),0,.0001);
+ assert(live.mood.energy<1);assert.equal(chassis.body.type,game.sandbox.CANNON.Body.DYNAMIC);
+});
+test('an installed guide reserves the slot and both ends for the carriage and extensions',()=>{
+ const game=bank(),{t,unit}=game,{chassis,guide}=railAndSupport(game),cell=guide.railCells[1],at=t.rotorPart(cell.id).p;
+ const cube=t.addQubit([at.x,at.y,at.z+S]);assert(!shiftSnap(t,cube));
+ const frame=t.railFrame(guide),end=t.rotorPart(guide.railCells.at(-1).id).p;cube.body.position.set(end.x+S,end.y,end.z);cube.body.aabbNeedsUpdate=true;assert(!shiftSnap(t,cube));
+ t.removeGroup(cube);const car=unit('car',1,frame.origin.x,frame.origin.z+.004),socket=shiftSnap(t,car);
+ assert.equal(socket?.railOp,'dock');assert(t.weld(socket,{sound:false}));assert.equal(t.railGuideFor(t.rotorPart(car.parts[0].id)).owner,chassis);
+});
+test('a guide bolts onto the native robot base while all four articulations and gripper survive mounting and removal',()=>{
+ const {t,unit}=bank();t.spawnSavedMechanism(t.robotArmBlueprintTemplate(),t.V(0,0,0));const arm=t.robotArms[0],base=t.rotorPart(arm.baseId).g;
+ const cubes=base.parts.filter(p=>p.shape==='cube').map(p=>t.rotorPart(p.id));const front=Math.max(...cubes.map(p=>p.p.z));
+ const edge=cubes.filter(c=>c.p.z>front-.001).sort((a,b)=>a.p.x-b.p.x)[1],rail=unit('guide',3,edge.p.x,edge.p.z+S+.003);
+ const snap=t.railMountSnap(rail,base,.04,rail.railCells[1]);assert(snap);const joined=t.weld(snap,{sound:false});assert(joined);
+ assert.equal(t.rotorPart(arm.baseId).g,joined);assert.equal(t.robotArmRotors(arm).filter(r=>r.constraint).length,4);
+ const car=t.rotorPart(unit('car',1,1,.6).parts[0].id);assert(t.railDock(joined.railTracks[0],car));
+ assert(t.railUnmount(joined.railTracks[0]));assert.equal(t.robotArmRotors(arm).filter(r=>r.constraint).length,4);assert(t.rotorPart(arm.gripperId).part.mood.gripper);
+});
+test('detaching the last support cube through the ordinary separation action leaves the occupied rail valid on reload',()=>{
+ const game=bank(),{t,unit}=game,{guide,cubeId}=railAndSupport(game);
+ const car=t.rotorPart(unit('car',1,.65,.55).parts[0].id);assert(t.railDock(guide,car));t.detachPart(t.rotorPart(cubeId));
+ const free=t.railGuideFor(car);assert(free);assert(!free.owner);assert(free.railCells[0].mood.rail.fixed);
+ assert.equal(t.rotorPart(cubeId).g.parts.length,1);assert(t.hydrateLabSnapshot(plain(t.saveLab())));
+});
+test('mounting an occupied kit translates its tray, loose Q-bit and mineral together',()=>{
+ const game=bank(),{t,steps}=game,r=rig(game,6,true);tray(game,r);
+ const cargo=t.addQubit([-.08,.145,.268],2),ore=t.restoreLabCargo({id:101,p:t.V(.08,.145,.268),q:t.Q(),side:1,required:1,color:'#da204b',mineral:'ruby',farmBed:0,robotPhysical:true,stocked:true});
+ steps(90);assert.equal(t.railLoad(r.car()).count,2);
+ const cell=r.guide.railCells[2],at=t.rotorPart(cell.id).p,cube=t.addQubit([at.x+.055,at.y,at.z-.18]),snap=t.railMountSnap(r.guide,cube,.26,cell);assert(snap);
+ const before=r.car().p.clone(),qp=cargo.body.position.clone(),op=ore.body.position.clone();assert(t.weld(snap,{sound:false}));
+ const delta=r.car().p.vsub(before);assert(delta.norm()>.04);near(cargo.body.position.distanceTo(qp.vadd(delta)),0,.0001);near(ore.body.position.distanceTo(op.vadd(delta)),0,.0001);assert.equal(t.railLoad(r.car()).count,2);
+});
+test('two parallel guides on one chassis share a carriage platform, retain independent addresses and reload on that chassis',()=>{
+ const {t,model,unit,steps}=bank(),lower=unit('guide',6),lowId=lower.railCells[0].id;
+ const at=t.rotorPart(lower.railCells[2].id).p,spine=t.makeGroup([0,1,2,3].map(i=>({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V(at.x,at.y+i*S,at.z-S),q:t.Q()})));
+ const first=t.weld(t.railMountSnap(lower,spine,.04,lower.railCells[2]),{sound:false});assert(first);
+ const upper=unit('guide',6,0,.5),upperId=upper.railCells[0].id;upper.body.position.set(lower.body.position.x,lower.body.position.y+3*S,lower.body.position.z);upper.body.aabbNeedsUpdate=true;
+ const chassis=t.weld(t.railMountSnap(upper,first,.04,upper.railCells[2]),{sound:false});assert(chassis);assert.equal(chassis.railTracks.length,2);
+ const tracks=[lowId,upperId].map(id=>chassis.railTracks.find(rail=>rail.railCells[0].id===id));
+ const deck=t.makeGroup([0,1,2,3].map(i=>({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V(0,at.y+i*S,.65),q:t.Q(),mood:i===0||i===3?{rail:model.defaults()}:undefined})));
+ const cars=[0,3].map(i=>t.rotorPart(deck.parts[i].id));for(const [i,car] of cars.entries()){assert(t.railDock(tracks[i],car),'dock '+i);assert(t.railSet(car,{capacity:1}));}
+ t.world.gravity.setZero();chassis.body.velocity.set(.14,.04,.06);assert(t.railSet(cars[0],{speed:30}));assert(t.railCommand(cars[0],'out'));steps(200,120);
+ for(const [i,car] of cars.entries()){near(car.part.mood.rail.travel,.45);assert.equal(t.railGuideFor(car),tracks[i]);}assert.equal(t.railLoad(cars[0]).total,2);
+ assert(t.hydrateLabSnapshot(plain(t.saveLab())));assert(!t.railUnmount(tracks[0]));
+});
