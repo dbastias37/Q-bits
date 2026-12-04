@@ -248,3 +248,37 @@
 #panel.tablet #directory-sequence li {font:11px/1.25 var(--font-info);border-bottom:1px solid var(--edge);padding:2px 3px}
 #panel.tablet #directory-sequence li[aria-current="step"] {color:#e1fff6;background:#23585c;border-color:var(--aqua)}
 #panel.tablet .directory-row small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* The room and the contents of a mount share the tablet's full grid. */
+#page-mechanisms .directory-layout {background:rgba(18,43,47,.94);border-radius:5px}
+#page-mechanisms[data-view=list] .directory-layout {display:block}
+#page-mechanisms[data-view=list] .directory-index {height:100%;border:0}
+#page-mechanisms[data-view=list] .directory-inspector {display:none}
+#page-mechanisms:is([data-view=detail],[data-view=settings]) .directory-layout {display:block}
+#page-mechanisms:is([data-view=detail],[data-view=settings]) .directory-index {display:none}
+#page-mechanisms:is([data-view=detail],[data-view=settings]) .directory-inspector {height:100%}
+#panel.tablet #page-mechanisms:not([data-view=list]) #directory-back {display:inline-flex}
+#directory-heading {overflow-wrap:anywhere;min-width:0;flex:1}
+#directory-list {grid-template-columns:repeat(auto-fill,minmax(min(100%,96px),1fr));gap:7px;padding:2px;flex:1;align-content:start}
+#panel.tablet button.directory-row {
+  min-width:0;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;text-align:left;
+  gap:4px;padding:5px;border-radius:5px!important;border:1px solid #81afa659!important;background:#24454b!important
+}
+#panel.tablet button.directory-row:is(:hover,:focus-visible) {background:#30595e!important}
+.directory-row :is(canvas,img) {display:block;width:100%;height:53px;object-fit:contain;background:#c6d6d2;border-radius:3px}
+.directory-row[data-kind=folder] {position:relative}
+.directory-row[data-kind=folder]::before {
+  content:"";display:block;width:33%;height:3px;margin-bottom:-4px;
+  border-radius:3px 3px 0 0;background:#9dc7bb;position:relative
+}
+#panel.tablet .directory-row :is(strong,small) {white-space:normal;text-overflow:clip;overflow:visible}
+#panel.tablet #directory-up {font:600 13px system-ui;padding:5px 7px;flex:none}
+#panel.tablet #directory-rename {margin:0}
+#panel.tablet #directory-rename label {display:block;margin:0 0 2px;font:12px system-ui}
+#directory-rename > div {display:flex;align-items:center;gap:6px}
+#panel.tablet #directory-folder-name {flex:1;min-width:0;margin:0;font:14px system-ui}
+#panel.tablet #directory-rename button {font:600 13px system-ui}
+.directory-filters {display:flex;align-items:center;gap:5px}
+#panel.tablet .directory-filters #directory-search {flex:1;min-width:0}
+#panel.tablet .directory-filters #directory-kind {width:auto;max-width:49%;min-width:0;margin:0;padding:4px;font:12px system-ui}
+#panel.tablet #directory-edit {width:auto;flex:none;font:600 12px system-ui;padding:5px}

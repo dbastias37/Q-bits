@@ -1,0 +1,87 @@
+#context-bounds {
+  position:fixed;inset:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));pointer-events:none;visibility:hidden
+}
+#context-dismiss {position:fixed;inset:0;z-index:44;touch-action:manipulation}
+:is(#command-menu,#detach-menu).context-host {
+  --ctx-surface:#31363b;--ctx-edge:#626a70;--ctx-rule:#ffffff22;--ctx-hover:#ffffff18;--ctx-accent:#84e0d5;
+  --ctx-font:system-ui,Arial,sans-serif;--ctx-weight:450;
+  z-index:101;position:fixed;width:max-content;max-width:none;max-height:none;overflow:visible;
+  padding:0;background:none;border:0;box-shadow:none;text-shadow:none;
+  color:var(--ctx-ink);font:var(--ctx-weight) var(--ctx-size)/1.32 var(--ctx-font);outline:0;letter-spacing:normal
+}
+.context-host[data-theme=glass] {
+  --ctx-surface:rgba(251,253,255,.87)!important;--ctx-edge:#a6b5bc!important;--ctx-rule:#18314227!important;
+  --ctx-hover:#4973811a!important;--ctx-accent:#186d70!important
+}
+.context-host[data-font=robot] {--ctx-font:"Spaceman UI",ui-monospace,monospace!important}
+.context-host[data-font=bold] {--ctx-weight:750!important}
+.context-pane {
+  display:flex;flex-direction:column;box-sizing:border-box;width:min(var(--ctx-width),var(--ctx-max-width,calc(100vw - 16px)));
+  max-height:var(--ctx-max-height,calc(100dvh - 16px));padding:4px;
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:var(--ctx-surface);
+  color:var(--ctx-ink);border:1px solid var(--ctx-edge);border-radius:9px;
+  box-shadow:0 6px 22px #09151f36,0 1px 3px #09151f26
+}
+.context-host[data-theme=glass] .context-pane {backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.context-flyout {position:fixed}
+.context-list {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;min-height:0;flex:0 1 auto}
+.context-list:empty {display:none}
+.context-footer {display:flex;gap:3px;flex:none;border-top:1px solid var(--ctx-rule);margin-top:3px;padding-top:3px}
+:is(#command-menu,#detach-menu) :is(.context-title,.context-back) {
+  margin:0 0 3px;padding:.43em .58em .52em;color:inherit;font:inherit;font-weight:700;
+  border-bottom:1px solid var(--ctx-rule)!important;overflow-wrap:anywhere
+}
+:is(#command-menu,#detach-menu).context-host button {
+  display:flex;align-items:center;gap:.55em;min-height:2em;width:100%;padding:.32em .55em;
+  font:inherit;line-height:1.32;text-align:left;text-transform:none;white-space:normal;overflow-wrap:anywhere;
+  text-overflow:clip;letter-spacing:normal;text-shadow:none;text-decoration:none;color:inherit;border-radius:5px!important;cursor:pointer
+}
+:is(#command-menu,#detach-menu).context-host button:is(:hover,:focus-visible,[aria-expanded=true]):not(:disabled) {
+  background:var(--ctx-hover)!important;text-decoration:none
+}
+:is(#command-menu,#detach-menu).context-host button:focus-visible {outline:2px solid var(--ctx-accent);outline-offset:-2px}
+:is(#command-menu,#detach-menu).context-host button:disabled {opacity:.58;cursor:default}
+.context-host button svg {width:1.1em;height:1.1em;flex:none;fill:none;stroke:var(--ctx-accent);stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.context-host[data-menu-mode=text] button svg {display:none}
+.context-row[aria-haspopup]::after,.context-back::before {
+  content:"";width:.38em;height:.38em;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+  transform:rotate(45deg);margin:0 .3em 0 auto;flex:none
+}
+.context-back::before {transform:rotate(-135deg);margin:0 .2em}
+:is(#command-menu,#detach-menu).context-host .context-tool {width:auto;flex:1;font-size:.85em;justify-content:center}
+.context-editor {padding:.25em .45em .45em}
+.context-field {display:flex;align-items:center;justify-content:space-between;gap:.55em;flex-wrap:wrap;margin:0 0 .6em;font:inherit}
+.context-editor :is(select,input) {min-width:0;max-width:100%;font:inherit;accent-color:var(--ctx-accent)}
+.context-editor select {max-width:100%;font-size:.94em;padding:.2em;border:1px solid var(--ctx-edge);border-radius:4px}
+.context-range {display:flex;gap:.25em;align-items:center}
+.context-range input {width:5em}.context-range output {min-width:3em;font-size:.9em}
+.context-editor input[type=color] {width:3.1em;height:2em;padding:2px;border:1px solid var(--ctx-edge);border-radius:4px}
+.context-palette {display:flex;align-items:center;gap:.3em;flex-wrap:wrap}
+:is(#command-menu,#detach-menu).context-host .context-swatch {width:1.8em;justify-content:center;padding:0}
+.context-swatch::before {content:"";width:1em;height:1em;background:var(--swatch);border:1px solid var(--ctx-edge);border-radius:50%}
+:is(#command-menu,#detach-menu).context-host .context-auto {width:auto;font-size:.86em}
+.context-note {margin:.45em .55em .7em;overflow-wrap:anywhere}
+.context-host :is(#hub-form,#feeder-form) {min-height:0;overflow-y:auto;padding:.4em;scrollbar-width:thin}
+.context-host :is(#hub-form,#feeder-form) :is(label,output) {color:inherit;font:inherit;margin:0 0 .5em}
+.context-host :is(#hub-form,#feeder-form) :is(input,select) {font:inherit;max-width:100%;color:#20292f;background:#f5f7f8}
+#game-tip {
+  position:fixed;z-index:35;right:max(12px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 4.5rem);
+  display:flex;align-items:center;gap:.6em;max-width:min(32ch,calc(100vw - 24px));border:1px solid #8b9a9b55;border-radius:7px;
+  padding:6px 8px 6px 12px;background:#283537ef;color:#f3f7f7;font:14px/1.35 system-ui,sans-serif
+}
+#game-tip #notice {position:static;inset:auto;transform:none;margin:0;padding:0;width:auto;font:inherit;color:inherit;text-shadow:none;overflow-wrap:anywhere}
+#tip-close {background:transparent;color:inherit;border:0;font:20px system-ui;cursor:pointer}
+body:has(.context-host:not([hidden])) #game-tip {display:none}
+#touch-context {
+  position:absolute;right:max(16px,env(safe-area-inset-right));bottom:calc(var(--bottom) + 50px);
+  touch-action:manipulation;min-height:44px;padding:4px 10px;border:1px solid #afc1b8;border-radius:18px;
+  background:#1e3229ed;color:white;font:600 12px system-ui
+}
+#touch-navigation[data-hand=right] #touch-context {left:var(--edge);right:auto}
+#touch-navigation:has(#touch-settings:not([hidden])) #touch-context {display:none}
+@media (pointer:coarse) {
+  :is(#command-menu,#detach-menu).context-host button {min-height:44px}
+  .context-field :is(input,select) {min-height:32px}
+}
+.context-host[data-direction=left] .context-row[aria-haspopup]::after {transform:rotate(-135deg)}
+body:has(#panel:not([hidden])):has(#page-mechanisms:not([hidden])) #game-tip {bottom:auto;top:max(15px,env(safe-area-inset-top))}

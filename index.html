@@ -331,7 +331,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
 <link rel="stylesheet" href="assets/css/conveyor-panel.css?v=20261128-acoplador-1">
 <link rel="stylesheet" href="assets/css/servo-panel.css?v=20261117-culling-1">
   <link rel="stylesheet" href="assets/css/culling-lab.css?v=20261117-culling-1">
-  <link rel="stylesheet" href="assets/css/tablet.css?v=20261203-directorio">
+  <link rel="stylesheet" href="assets/css/tablet.css?v=20261204-carpetas">
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
   <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
   <link rel="stylesheet" href="assets/css/families.css?v=20261122-families-1">
@@ -340,6 +340,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
 <link rel="stylesheet" href="assets/css/tablet-store.css?v=20261203-tienda">
 <link rel="stylesheet" href="assets/css/tube-planner.css?v=2">
   <link rel="stylesheet" href="assets/css/factory-plant.css?v=20261204-planta-1">
+<link rel="stylesheet" href="assets/css/context-menu.css?v=20261204-carpetas">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
   <section id="boot-screen" aria-label="Inicio de Q-bits" data-stage="loading">
@@ -482,6 +483,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <div id="touch-navigation" hidden>
     <div id="touch-stick" role="group" aria-label="Palanca de movimiento"><i></i></div>
     <button id="touch-sprint" type="button" aria-label="Correr" aria-pressed="false">Correr</button>
+    <button id="touch-context" type="button">Acciones</button>
     <button id="touch-config" type="button" aria-label="Ajustar controles táctiles" aria-expanded="false" aria-controls="touch-settings">Ajustar</button>
     <div id="touch-settings" hidden><strong>Controles táctiles</strong>
       <label>Sensibilidad de cámara <input id="touch-sensitivity" type="range" min="50" max="200" step="10" value="100"><output id="touch-sensitivity-value">100%</output></label>
@@ -498,7 +500,9 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <p id="hint" role="status">Clic para entrar · WASD para caminar · Esc para liberar el mouse</p>
   <div id="tools" aria-label="Tableta y catálogo"><span id="tablet-hud-hint">M3 · Tableta</span><div id="selection"></div><div id="mood-selection" hidden><div id="mood-selection-label"></div><div class="mood-segments"><i id="mood-segment-neutral"></i><i id="mood-segment-excited"></i><i id="mood-segment-restless"></i></div></div></div><div id="mood-held-labels" aria-live="off"></div>
   <svg id="menu-link" aria-hidden="true"><path id="menu-link-path" d=""/></svg>
-  <div id="command-menu" hidden role="dialog" aria-label="Órdenes"><div id="command-title"></div><div id="command-actions"></div>
+  <div id="context-dismiss" hidden></div><div id="context-bounds" aria-hidden="true"></div>
+  <div id="command-menu" class="context-host" hidden role="dialog" aria-labelledby="command-title"><div id="command-pane" class="context-pane">
+    <div id="command-title" class="context-title"></div><div id="command-actions" class="context-list"></div>
     <form id="hub-form" hidden>
       <label>Aplicar a<select id="hub-scope"><option value="one">Esta bandeja</option><option value="all">Todas las bandejas</option></select></label>
       <div id="hub-rows"></div>
@@ -519,15 +523,15 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <label><input id="feeder-enabled" type="checkbox"> Emisión activa</label>
       <output id="feeder-status" aria-live="polite"></output>
       <button type="submit">Aplicar</button><button id="feeder-close" type="button">Cerrar</button><button id="feeder-remove" type="button">Retirar toma</button>
-    </form></div>
+    </form><div id="command-footer" class="context-footer"></div></div></div>
   <div id="route-readout" hidden></div>
   <div id="selection-rect" hidden aria-hidden="true"></div>
   <div id="callout"><svg aria-hidden="true"><path id="callout-path" d=""/></svg><div id="callout-text"><span id="callout-count"></span><small id="callout-weight"></small><div id="mood-callout" hidden><span id="mood-name"><span id="mood-unit-name"></span><span id="mood-state-description"></span></span><div id="mood-energy-track" role="progressbar" aria-label="Energía del Q-bit" aria-valuemin="0" aria-valuemax="100"><i id="mood-energy-fill"></i></div><span id="mood-energy-label"></span><span id="mood-group-count"></span></div></div></div>
-  <div id="detach-menu" hidden role="dialog" aria-label="Separar estructura"><div id="detach-title"></div><button id="detach-one" type="button">Sacar esta pieza</button><button id="detach-family" type="button">Desarmar en familias</button><button id="detach-floor" type="button">Colocar por tipo en el suelo</button><button id="detach-mixed" type="button">Desarmar en un contenedor mixto</button><button id="detach-intact" type="button">Guardar mecanismo completo</button><button id="detach-all" type="button">Desarmar en piezas sueltas</button><button id="detach-cancel" type="button">Cancelar</button></div>
+  <div id="detach-menu" class="context-host" hidden role="dialog" aria-labelledby="detach-title"><div id="detach-pane" class="context-pane"><div id="detach-title" class="context-title">Separar</div><div id="detach-actions" class="context-list"><button id="detach-one" type="button">Sacar esta pieza</button><button id="detach-family" type="button">Desarmar en familias</button><button id="detach-floor" type="button">Colocar por tipo en el suelo</button><button id="detach-mixed" type="button">Desarmar en un contenedor mixto</button><button id="detach-intact" type="button">Guardar mecanismo completo</button><button id="detach-all" type="button">Desarmar en piezas sueltas</button><button id="detach-cancel" type="button">Cancelar</button></div><div id="detach-footer" class="context-footer"></div></div></div>
   <div id="puzzle-status" hidden></div><div id="alpha-census"><span class="mini-cube" aria-hidden="true"><i class="front"></i><i class="back"></i><i class="right"></i><i class="left"></i><i class="top"></i><i class="bottom"></i></span><span id="alpha-census-text"></span></div>
   <section id="completion-panel" hidden role="dialog" aria-modal="true" aria-labelledby="completion-title"><h2 id="completion-title">Puzle 01 completado</h2><p>Buen trabajo, equipo.</p><p id="completion-detail"></p><div><button id="completion-continue" type="button">Seguir en la sala</button><button id="completion-restart" type="button">Reintentar</button><button id="completion-lab" type="button">Volver al banco</button></div></section>
   <div id="directory-observation" hidden><div><span id="directory-observed"></span><button type="button" id="directory-return">Volver a la ficha</button></div></div>
-  <div id="target"></div><div id="notice" role="status"></div>
+  <div id="target"></div><aside id="game-tip" hidden><span id="notice" role="status"></span><button id="tip-close" type="button" aria-label="Cerrar aviso">×</button></aside>
   <button id="dodeca-wallet" type="button" aria-label="Dodecaedros · mejoras y desbloqueos"><img class="dodeca-icon" src="assets/dodecaedro.svg" alt=""><span id="dodeca-balance">0</span><small>Dodecaedros</small></button>
   <div id="dodeca-reward" hidden role="status" aria-live="polite" aria-atomic="true"><span id="dodeca-reward-value"></span><small id="dodeca-reward-detail"></small></div>
   <section id="panel" class="tablet" hidden aria-label="Tableta Q-bits" data-mode="bank" data-group="bodies">
@@ -616,8 +620,9 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     <div id="page-mechanisms" role="tabpanel" aria-labelledby="tab-mechanisms" data-view="list" hidden>
       <div class="directory-layout">
         <div class="directory-index">
-          <div class="directory-heading"><h3>Mecanismos en sala</h3><span id="directory-count"></span></div>
-          <input id="directory-search" type="search" aria-label="Buscar mecanismo por nombre o número" placeholder="Buscar mecanismo" autocomplete="off">
+          <div class="directory-heading"><button id="directory-up" type="button" hidden>‹ Sala</button><h3 id="directory-heading">Mecanismos en sala</h3><span id="directory-count"></span><button id="directory-edit" type="button" aria-controls="directory-rename" aria-expanded="false" hidden>Nombrar</button></div>
+          <form id="directory-rename" hidden><label for="directory-folder-name">Nombre del mecanismo</label><div><input id="directory-folder-name" type="text" maxlength="48" autocomplete="off"><button type="submit">Guardar</button></div></form>
+          <div class="directory-filters"><input id="directory-search" type="search" aria-label="Buscar mecanismo por nombre o número" placeholder="Buscar mecanismo" autocomplete="off"><select id="directory-kind" aria-label="Filtrar componentes por tipo" hidden></select></div>
           <div id="directory-list" role="group" aria-label="Mecanismos instalados"></div>
           <p id="directory-empty"></p>
           <button id="directory-tools" type="button">Herramientas y planos</button>
@@ -1128,6 +1133,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <button type="button" id="tube-place">Colocar entrada</button></div>
     </section>
   </dialog>
-  <script src="assets/js/boot.js?v=20261204-planta-1" defer></script>
+  <script src="assets/js/boot.js?v=20261204-planta-carpetas" defer></script>
 </body>
 </html>

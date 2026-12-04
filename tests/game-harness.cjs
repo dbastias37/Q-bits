@@ -95,7 +95,7 @@ module.exports = function createGame(options = {}) {
   if (fs.existsSync(gameFile)) {
     const wheelFile=path.join(root,'assets/js/radial-menu.js');
     scripts = [fs.readFileSync(path.join(root, 'assets/js/cannon.min.js'), 'utf8'),
-      ...(fs.existsSync(wheelFile)?[fs.readFileSync(wheelFile,'utf8')]:[]), fs.readFileSync(path.join(root,'assets/js/rotor-power.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-reconfiguration.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/progression.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-automation.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-production.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/workshop.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/contact-sensors.js'),'utf8'), ...['furniture-models','charging-rack','linear-rail','tablet-model','tablet-view','mechanism-directory','reservoir-model','organizers','families','families-ui','workshop-panel','robot-arm-panel','conveyor-panel','assembler','servo-panel','battery-liquid','propeller-power','route-geometry','trajectory-model','trajectory-drive','trajectory-controller','trajectory-runtime','trajectory-panel','diagnostics','play-benchmark','touch-navigation'].filter(n=>fs.existsSync(path.join(root,'assets/js/'+n+'.js'))).map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), ...['controls','subtitles','dialogue-timing','guide-audio','footsteps','join-audio','selection-hud','preferences','graphics','culling','settings'].map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), fs.readFileSync(gameFile, 'utf8')];
+      ...(fs.existsSync(wheelFile)?[fs.readFileSync(wheelFile,'utf8')]:[]), fs.readFileSync(path.join(root,'assets/js/rotor-power.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-reconfiguration.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/progression.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-automation.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-production.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/workshop.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/contact-sensors.js'),'utf8'), ...['furniture-models','charging-rack','linear-rail','tablet-model','tablet-view','context-menu','mechanism-directory','reservoir-model','organizers','families','families-ui','workshop-panel','robot-arm-panel','conveyor-panel','assembler','servo-panel','battery-liquid','propeller-power','route-geometry','trajectory-model','trajectory-drive','trajectory-controller','trajectory-runtime','trajectory-panel','diagnostics','play-benchmark','touch-navigation'].filter(n=>fs.existsSync(path.join(root,'assets/js/'+n+'.js'))).map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), ...['controls','subtitles','dialogue-timing','guide-audio','footsteps','join-audio','selection-hud','preferences','graphics','culling','settings'].map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), fs.readFileSync(gameFile, 'utf8')];
   } else {
     scripts = [...fs.readFileSync(path.join(root, 'index.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   }
@@ -232,3 +232,24 @@ module.exports = function createGame(options = {}) {
   };
 };
 
+
+// Walk the same category buttons a player opens. Looking for a command never
+// executes a leaf, even when it is disabled or belongs to a nested submenu.
+module.exports.commandButton = function commandButton(doc, match) {
+  const matches = typeof match === 'function' ? match : label => label === match;
+  function find(list) {
+    for (const button of list.children) {
+      const label = button.dataset.action || button.dataset.branch || button.textContent;
+      if (matches(label)) return button;
+    }
+    for (const branch of list.children.filter(b=>b.dataset.branch&&!b.disabled)) {
+      branch.click();
+      const panel = doc.getElementById(branch.getAttribute('aria-controls'));
+      const found = find(panel.children[1]);
+      if (found) return found;
+      panel.children[0].click();
+    }
+    return null;
+  }
+  return find(doc.getElementById('command-actions'));
+};

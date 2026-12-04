@@ -1,5 +1,6 @@
 'use strict';
 const test=require('node:test');
+const {commandButton}=require('./game-harness.cjs');
 const assert=require('node:assert/strict');
 const rules=require('../assets/js/mineral-farm.js');
 const workshop=require('../assets/js/mission-workshop.js');
@@ -229,7 +230,7 @@ test('the first crop keeps the player in control and the close view opens only o
  assert.equal(t.farmCameraView(),null);
  function choose(label){
   assert.ok(t.farmMenu());
-  const button=sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent===label);
+  const button=commandButton(sandbox.document,label);
   assert.ok(button&&!button.disabled,label);button.click();
  }
  choose('Llevar al borde · recogida manual');
@@ -424,7 +425,7 @@ test('the hand cannot sweep a loose crystal through an occupied socket',()=>{
 });
 test('a marked stockpile receives a whole crop on separate floor spots and keeps the shared tray free',()=>{
  const g=cropForTray(['ruby','emerald','gold','diamond','silver']),{t,sandbox}=g;
- assert.ok(t.farmMenu());sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent==='Marcar acopio en el suelo').click();
+ assert.ok(t.farmMenu());commandButton(sandbox.document,'Marcar acopio en el suelo').click();
  assert.ok(t.farmDesignate(t.V(-1,0,.25)));
  advance(g,()=>t.cargos.length===5&&t.cargos.every(c=>c.stocked),90);
  assert.deepEqual(Array.from(t.getFarm().tray.slots),[null,null,null,null]);
@@ -472,7 +473,7 @@ test('a version four bank with four floor stations keeps their crews and still h
 
 test('the corner stockpile clears its approach for two consecutive crops and manual pickup yields the reserved ore',()=>{
  const game=planted(),{t,sandbox}=game,bed=t.getFarm(),claimants=new Set();
- t.farmMenu();sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent==='Marcar acopio en el suelo').click();
+ t.farmMenu();commandButton(sandbox.document,'Marcar acopio en el suelo').click();
  assert.ok(t.farmDesignate(t.V(3.87,0,3.87)));
  advance(game,()=>t.getFarmWork()?.stage==='push',110);
  const w=t.getFarmWork(),ore=w.cargo,first=ore.id,body=ore.body;
@@ -506,7 +507,7 @@ test('a free mineral shelf takes real cargo from four adjacent beds and keeps th
  assert.ok(t.updateShelfPlacement({p:t.V(-1,.5,-t.room.length/2),q:t.Q(),normal:t.V(0,0,1),wall:'north'}));
  const shelf=t.confirmShelfPlacement();assert.ok(shelf.mineralOnly);
  const index=7;
- assert.ok(t.openShelfMenu(shelf,index));sandbox.document.querySelector('#command-actions').children.find(b=>b.textContent==='Usar compartimento como acopio común').click();
+ assert.ok(t.openShelfMenu(shelf,index));commandButton(sandbox.document,'Usar compartimento como acopio común').click();
  for(const bed of t.farmBeds())assert.ok(t.farmChooseOrder('stock',bed));
  const cell=shelf.cells[index];
  advance(game,()=>{

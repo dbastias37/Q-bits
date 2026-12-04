@@ -6,7 +6,7 @@ function lab(researched=true,finite=false){const game=createGame(),{t,sandbox}=g
 function piece(t,shape='cube'){const p=t.getWorkshopBench().p,g=t.addQubit([p.x,p.y+.055,p.z],1,shape);return {g,id:g.parts[0].id};}
 function lookAt(game,p){const {t,sandbox}=game,doc=sandbox.document;t.canvas.requestPointerLock=()=>{doc.pointerLockElement=t.canvas;doc.dispatchEvent({type:'pointerlockchange'});};t.position.splice(0,3,p.x,t.EYE_HEIGHT,p.z+1.2);t.frame(0);t.canvas.requestPointerLock();const look=t.getLook(),dx=p.x-look.camera[0],dy=p.y-look.camera[1],dz=p.z-look.camera[2],pitch=Math.atan2(dy,Math.hypot(dx,dz)),yaw=Math.atan2(-dx,-dz);doc.dispatchEvent({type:'mousemove',movementX:(look.yaw-yaw)/.002,movementY:(look.pitch-pitch)/.002});}
 function pressE(t){t.storyInput({code:'KeyE',repeat:false,preventDefault(){}});}
-function button(game,text){const node=game.sandbox.document.querySelector('#command-actions').children.find(node=>node.textContent.includes(text));assert(node,'missing button: '+text);return node;}
+function button(game,text){const node=createGame.commandButton(game.sandbox.document,text=>text.includes(text));assert(node,'missing button: '+text);return node;}
 
 test('looking at the physical mission bench and pressing E buys research once and fits a sensor through real menu buttons',()=>{
  const game=lab(false,true),{t,sandbox}=game,store=new Map();sandbox.localStorage.setItem=(key,value)=>store.set(key,value);const {id}=piece(t);lookAt(game,t.getWorkshopBench().p);t.updateTarget();assert.match(sandbox.document.querySelector('#target').textContent,/E · mesa/);pressE(t);

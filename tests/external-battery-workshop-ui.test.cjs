@@ -5,7 +5,7 @@ const near=(a,b)=>assert(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 function lab(){const game=createGame(),{t,sandbox}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle',progress:{}});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.setupWorkshop();return game;}
 function bar(t,count){const p=t.getWorkshopBench().p;return t.makeGroup(Array.from({length:count},(_,i)=>({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V(p.x+(i-(count-1)/2)*.09,p.y+.055,p.z),q:t.Q()})));}
 function node(game,id){return game.sandbox.document.querySelector('#'+id);}
-function button(game,label){const found=node(game,'command-actions').children.find(b=>b.textContent.includes(label));assert(found,label);return found;}
+function button(game,label){const found=createGame.commandButton(game.sandbox.document,text=>text.includes(label));assert(found,label);return found;}
 function joinBattery(t,cell,rotor){const hit=t.rotorPart(rotor.aId),old=t.worldParts(hit.g),bp=t.worldParts(cell)[0];bp.p=hit.p.vadd(t.V(.09,-.09*5/56,0));t.removeGroup(hit.g);t.removeGroup(cell);const g=t.makeGroup([...old,bp]);t.refreshRotors();return {g,id:bp.id};}
 
 test('all three external battery versions are available immediately and preserve matter and existing joules',()=>{

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const createGame=require('./game-harness.cjs');
 const near=(a,b)=>assert(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 function lab(){const game=createGame(),{t,sandbox}=game;Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle',progress:{}});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;return game;}
-function commandButton(game,label){const found=game.sandbox.document.querySelector('#command-actions').children.find(button=>button.textContent===label);assert(found,`missing command ${label}`);return found;}
+function commandButton(game,label){const found=createGame.commandButton(game.sandbox.document,label);assert(found,`missing command ${label}`);return found;}
 
 test('an idle player loaded inside a desk, an energy tank or a white cargo body recovers into walkable space',()=>{
  const {t}=lab(),desk=t.setupWorkshop(),tank=t.createPowerReservoir(t.V(4,0,0)),cargo=t.newCargo(t.V(-4,0,0),6);
@@ -41,12 +41,12 @@ test('wall organization cannot target distant walls, floor, ceiling or through s
  t.setLook({camera:[0,1.5,-11]});t.story.scene='campaign';assert.equal(t.wallAim(t.V(0,0,-1)),null);t.story.scene='lab';t.puzzle.active=true;assert.equal(t.wallAim(t.V(0,0,-1)),null);
 });
 
-test('wall context replaces menu contents with organization and supports returning without placing anything',()=>{
+test('wall context opens the organization submenu and supports returning without placing anything',()=>{
  const game=lab(),{t}=game;t.setLook({camera:[0,1.5,-11]});const hit=t.wallAim(t.V(0,0,-1));t.openWallOrganization(hit);
  assert.equal(t.getCommandState().title,'Pared');assert.equal(game.sandbox.document.querySelector('#command-actions').children.length,2);
- commandButton(game,'Organización…').dispatchEvent({type:'click'});assert.equal(t.getCommandState().title,'Organización · elementos');assert.equal(game.sandbox.document.querySelector('#command-actions').children.length,4);
+ commandButton(game,'Organización…').dispatchEvent({type:'click'});const pane=game.sandbox.document.getElementById('context-level-1');assert.equal(pane.getAttribute('aria-label'),'Organización');assert.equal(pane.children[1].children.length,2);
  assert.equal(commandButton(game,'Un tipo por compartimento · hasta 50 elementos').disabled,true);assert.equal(commandButton(game,'Repisa modular · 15 compartimentos').disabled,false);
- commandButton(game,'Volver').dispatchEvent({type:'click'});assert.equal(t.getCommandState().title,'Pared');assert.equal(game.sandbox.document.querySelector('#command-actions').children.length,2);
+ pane.children[0].click();assert.equal(t.getCommandState().title,'Pared');assert.equal(game.sandbox.document.querySelector('#command-actions').children.length,2);
 });
 
 test('wall menu starts a valid blueprint, click confirms once and Escape or right click cancel without furniture',()=>{
