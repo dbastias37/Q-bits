@@ -14200,6 +14200,42 @@ function groundTrajectoryController(){
   blocked:trajectoryObstacle,drop:trajectoryDrop,topologyVersion:()=>mechanicalTopologyIndex()
  });return trajectoryGroundController;
 }
+function groundSegmentGap(point,a,b){
+ const dx=b.x-a.x,dz=b.z-a.z,squared=dx*dx+dz*dz;
+ const t=squared?clamp(((point.x-a.x)*dx+(point.z-a.z)*dz)/squared,0,1):0;
+ return Math.hypot(point.x-a.x-t*dx,point.z-a.z-t*dz);
+}
+// The standard pad is 35 cm from its solid beacon. Reserve a full yawing
+// footprint for a tracked receiver. Authored points/actions and other
+// receivers retain their original route; compute this only on preview/start.
+function crawlerBeaconApproach(route,component){
+ if(!crawlerTracks.length||!route?.valid||route.mode!=='ground'||!route.startId||!route.endId)return null;
+ const track=crawlerTracks.find(t=>t.closed&&component.includes(t.plan.base));if(!track)return null;
+ const beacons=[route.startId,route.endId].map(id=>trajectorySystem?.nodes.get(id)?.pose);
+ if(beacons.some(p=>!p))return null;
+ const center=track.plan.base.body.position;
+ let reach=0;
+ for(const g of component){
+  if(g.body.crawlerWheel){
+   const p=g.body.pointToWorldFrame(g.body.shapeOffsets[0]);
+   reach=Math.max(reach,Math.hypot(p.x-center.x,p.z-center.z)+g.body.shapes[0].radius);
+  }else for(const part of poses(g))for(const p of corners(part))reach=Math.max(reach,Math.hypot(p.x-center.x,p.z-center.z));
+ }
+ const clearance=reach+Math.SQRT2*HALF,standOff=Math.max(.35,clearance+.085);
+ const points=route.points.slice();
+ for(const [i,mark] of beacons.entries()){
+  const at=i?points.length-1:0,n=Math.hypot(mark.nx,mark.nz);if(n<.001)return null;
+  points[at]={...points[at],x:mark.x+standOff*mark.nx/n,z:mark.z+standOff*mark.nz/n};
+ }
+ const polyline=QBitsTrajectoryModel.makePolyline(QBitsTrajectoryModel.geometry(points,'ground'));
+ if(!polyline||polyline.points.some(p=>!inRoomXZ(p.x,p.z,.15))||polyline.length>route.range+1e-6)
+  return {error:'El chasis necesita más espacio en los extremos. Acerca las balizas o gira sus caras hacia el recorrido.'};
+ for(let i=1;i<polyline.points.length;i++){
+  if(beacons.some(mark=>groundSegmentGap(mark,polyline.points[i-1],polyline.points[i])<clearance+.004))
+   return {error:'El trayecto cruza una baliza con este chasis. Gira la baliza hacia un costado libre o ajusta un punto.'};
+ }
+ return {polyline,points,standOff,clearance};
+}
 function trajectoryObstacle(drive,target){
  const component=drive.component;if(!component?.length)return 'El mecanismo ya no está completo.';
  const own=new Set(component.map(g=>g.body));for(const grip of robotGrips.values())if(component.includes(robotGripperHit(grip.id)?.g))own.add(grip.body);
@@ -14217,6 +14253,11 @@ function trajectoryObstacle(drive,target){
   if(body.aabbNeedsUpdate)body.computeAABB();const a=body.aabb;
   const corridor={min:lower,max:upper};
   if(!boundsOverlap(corridor,{min:a.lowerBound,max:a.upperBound}))continue;
+  const marker=body.qubitGroup?.parts;
+  if(drive.trackApproach&&marker?.length===1&&marker[0].mood.trajectory?.role==='beacon'&&marker[0].mood.trajectory.routeId===drive.routeId){
+   const point=partPose(body.qubitGroup,marker[0]).p;
+   if(groundSegmentGap(point,center,add(center,shift))>drive.trackApproach.clearance+.004)continue;
+  }
   // A multi-lane frame can span a large empty volume above its outlet.
   if(body.qubitGroup&&!physicalCollisionParts(body.qubitGroup).some(solid=>boundsOverlap(corridor,solid)))continue;
   return 'Recorrido bloqueado · despeja el paso o modifica el trazado.';
@@ -14231,7 +14272,13 @@ function startTrajectoryFollower(node,route){
  if(component.some(g=>cubeIsHeld(g)||g.robotHeld||g.blueprintJob)||component.some(g=>conveyorForGroup(g)||robotArmForGroup(g)))return {ok:false,message:'Suelta el mecanismo y detén sus otros programas antes de iniciar.'};
  if(route.points.some(p=>['pick','drop'].includes(p.action))&&!component.some(g=>g.parts.some(p=>p.mood.gripper)))return {ok:false,message:'Tomar o soltar carga requiere una pinza en el mecanismo.'};
  if(route.mode!=='air'&&route.points.some(p=>p.action==='pick'))return {ok:false,message:'Tomar carga en vuelo requiere un dron.'};
- if(route.mode==='ground')return groundTrajectoryController().start(node,route);
+ if(route.mode==='ground'){
+  const approach=crawlerBeaconApproach(route,component);
+  if(approach?.error)return {ok:false,message:approach.error};
+  const result=groundTrajectoryController().start(node,approach?{...route,polyline:approach.polyline}:route);
+  if(result.ok&&approach){result.drive.trackApproach=approach;result.drive.trackRoute=route;route.trackApproach=approach;}
+  return result;
+ }
  const flight=flightForGroup(node.g);if(!flight)return {ok:false,message:'La cara hacia arriba requiere un dron con hélice y batería.'};
  if(flight.enabled)return {ok:false,message:'Aterriza y detén el vuelo manual antes de iniciar el recorrido.'};
  const points=route.polyline?.points;if(!points?.length)return {ok:false,message:'El recorrido todavía no está preparado.'};
@@ -14278,7 +14325,10 @@ function stepTrajectoryFollower(drive,route,dt){
  return {};
 }
 function stopTrajectoryFollower(drive,reason){
- if(drive.kind!=='air'){groundTrajectoryController().stop(drive,reason);return;}
+ if(drive.kind!=='air'){
+  if(drive.trackRoute&&drive.trackRoute.trackApproach===drive.trackApproach)delete drive.trackRoute.trackApproach;
+  groundTrajectoryController().stop(drive,reason);return;
+ }
  const f=drive.flight,live=f.enabled;delete f.trajectoryError;f.trip=null;
  // A route pause keeps an already airborne drone in its existing physical
  // hover controller. It continues spending battery; it is never frozen in air.
@@ -14289,11 +14339,12 @@ function trajectoryPanelSnapshot(id){
  const system=getTrajectorySystem(),node=system.nodes.get(id);if(!node)return null;
  const meta=node.part.mood.trajectory,route=system.routeFor(id);if(route)system.refresh(route);
  const availableGlyphs=QBitsTrajectoryModel.GLYPHS.length-system.routes.size;
- const active=system.followers.has(id),mode=route?.mode||node.mode,reason=route?.reason||(meta.role==='receiver'?'Este receptor sigue la cara de una pareja existente.':availableGlyphs?'Genera una cara nueva o vincula este cubo como fin.':'No quedan caras libres. Puedes vincular este cubo como fin o desvincular un recorrido.');
+ const approach=meta.role==='receiver'&&route?.valid&&crawlerTracks.length?(system.followers.get(id)?.drive.trackApproach||crawlerBeaconApproach(route,mechanicalComponentGroups(node.g))):null;
+ const active=system.followers.has(id),mode=route?.mode||node.mode,reason=approach?.error||(approach?'Inicio y llegada a '+Math.round(approach.standOff*100)+' cm de las balizas para dar espacio a la oruga.':route?.reason)||(meta.role==='receiver'?'Este receptor sigue la cara de una pareja existente.':availableGlyphs?'Genera una cara nueva o vincula este cubo como fin.':'No quedan caras libres. Puedes vincular este cubo como fin o desvincular un recorrido.');
  return {title:meta.role==='receiver'?'Receptor de trayectoria':route?(route.startId===id?'Baliza de inicio':'Baliza de fin'):'Cubo de trayectoria',role:meta.role,level:meta.level,
   routeId:route?.id||null,routeLabel:route?route.id.replace('route-','Recorrido '):'',glyph:route?QBitsTrajectoryModel.glyph(route.glyph):null,
-  status:active?'En recorrido':node.status||reason,mode,range:route?.range||QBitsTrajectoryModel.range(meta.level),length:route?.length||0,
-  paired:!!route?.endId,points:route?.points.map(p=>({...p}))||[],displayPoints:route?.displayPoints?.map(p=>({...p}))||[],running:active,canStart:meta.role==='receiver'&&!!route?.valid&&!active,reason,
+  status:active?'En recorrido':node.status||reason,mode,range:route?.range||QBitsTrajectoryModel.range(meta.level),length:approach?.polyline?.length??route?.length??0,
+  paired:!!route?.endId,points:(approach?.points||route?.points||[]).map(p=>({...p})),displayPoints:(approach?.polyline?.points||route?.displayPoints||[]).map(p=>({...p})),running:active,canStart:meta.role==='receiver'&&!!route?.valid&&!approach?.error&&!active,reason,
   availableGlyphs,glyphCapacity:QBitsTrajectoryModel.GLYPHS.length,canCreate:meta.role==='beacon'&&!route&&!meta.routeId&&availableGlyphs>0,
   loop:!!route?.loop,minHeight:.15,maxHeight:3,maxWait:60};
 }
@@ -14404,7 +14455,7 @@ function drawTrajectories(){
  const activeRoutes=new Set();for(const run of trajectorySystem.followers.values())activeRoutes.add(run.routeId);
  for(const node of trajectorySystem.nodes.values())if(renderGroupVisible(node.g))drawTrajectoryTag(node);
  for(const route of trajectorySystem.routes.values()){
-  const displayed=route.displayPoints||route.polyline?.points;if(!route.endId||!displayed?.length||!renderPointsVisible(displayed,.4))continue;
+  const displayed=route.trackApproach?.polyline.points||route.displayPoints||route.polyline?.points;if(!route.endId||!displayed?.length||!renderPointsVisible(displayed,.4))continue;
   prepareTrajectoryRibbon(route,route,displayed);
   const active=activeRoutes.has(route.id),color=route.valid?(route.mode==='air'?[.2,.56,.8,active?.95:.62]:[.08,.65,.47,active?.95:.62]):[.82,.35,.22,.6];
   drawCachedPowerRibbon(route,route.mode==='air'?route.drawPoints:route.projectedPoints,color,route.drawRevision);

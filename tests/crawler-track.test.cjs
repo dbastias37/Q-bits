@@ -262,3 +262,35 @@ for(const [positions,hz] of [[[[-2.5,0],[2.5,0]],120],[three,60],[[[-3,0],[0,2],
  const before=firstBack.vmult(t.V(1,0,0)),after=base.body.quaternion.vmult(t.V(1,0,0));assert(before.dot(after)>.94);
  assert(t.rotors.every(r=>!r.enabled&&!r.trajectoryDrive));assert.deepEqual(plain(t.rotors.map(r=>[r.direction,r.rpm])),prefs);
 });
+
+test('the receiver tablet fits a nine-axle course around two solid floor beacons, keeps the actions and respects obstructions',()=>{
+ const {t,base,plans}=rig(nine);plans.forEach(p=>mount(t,p));
+ function adapt(g,part,role){
+  part.mood.trajectory={version:1,level:2,face:0,role,routeId:null};
+  assert(t.onTrajectoryPartChanged(g,part));return part.id;
+ }
+ function beacon(x,z,angle){
+  const g=t.addQubit([x,.045,z]);g.body.quaternion.setFromAxisAngle(t.V(0,1,0),angle);g.body.aabbNeedsUpdate=true;return adapt(g,g.parts[0],'beacon');
+ }
+ const id=adapt(base,base.parts.find(p=>p.shape==='cube'),'receiver'),a=beacon(-.60,0,0),b=beacon(.9,-1.29,-Math.PI/2);
+ const system=t.getTrajectorySystem(),create=t.trajectoryPanelAction(a,'start-route');assert(create.ok);assert(system.pair(create.routeId,b).ok);
+ drive(t,null,2,120);const route=system.routes.get(create.routeId);
+ const via=[[.48,0,'pass'],[.48,-.60,'pass'],[1.32,-.60,'wait']].map(([x,z,action])=>({x,z,y:.012,action,wait:action==='wait'?.2:0}));
+ assert(system.edit(a,[route.points[0],...via,route.points.at(-1)]).ok);assert(system.assign(id,route.id).ok);
+ const authored=plain(system.snapshot()),preview=t.trajectoryPanelSnapshot(id);
+ assert(preview.canStart);assert.match(preview.reason,/espacio a la oruga/);
+ assert(preview.points[0].x-route.points[0].x>.25);
+ const start=t.trajectoryPanelAction(id,'run');assert(start.ok,start.message);
+ assert.deepEqual(plain(route.trackApproach.polyline.points),plain(preview.displayPoints));
+ let left=false,right=false,back=false,waited=false;
+ for(let i=0;i<120*36&&system.followers.has(id);i++){
+  const run=system.followers.get(id).drive;back||=run.travelSign===-1;waited||=run.phase==='wait';
+  t.stepPhysics(1/120);left||=base.body.angularVelocity.y>.35;right||=base.body.angularVelocity.y<-.35;
+ }
+ assert.equal(system.nodes.get(id).status,'Recorrido terminado.');assert(left&&right&&back&&waited);
+ assert.equal(route.trackApproach,undefined);assert.deepEqual(plain(system.snapshot()),authored);
+ const obstruction={...route.points[0],x:-.60,z:0};
+ assert(system.edit(a,[route.points[0],obstruction,route.points.at(-1)]).ok);
+ const blocked=t.trajectoryPanelSnapshot(id);assert(!blocked.canStart);assert.match(blocked.reason,/cruza una baliza/);
+ assert(!t.trajectoryPanelAction(id,'run').ok);assert(t.rotors.every(r=>!r.enabled));
+});
