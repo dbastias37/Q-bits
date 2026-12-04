@@ -25,7 +25,8 @@ const MISSION_A={id:'A',store:{catalogue:'after-completion'},name:'La primera en
 const MISSION_C={id:'C',store:{catalogue:'open',advancedEquipment:true},name:'Taller en crecimiento',construction:{cube:376,coupler:124,pyramid:40},production:60,room:{width:8,length:8,height:4,partLimit:900,cargoLimit:32},sources:[[-.97,2,-2.97],[-.97,2,-1.71]],hubs:[{wall:'east',u:-1.35,v:.034,intake:true},{wall:'east',u:1.35,v:.034,intake:true}],recommended:{}};
 
 let traceCall=null;
-let playBenchmark=null,touchNavigation=null;
+let playBenchmark=null,touchNavigation=null,factoryPlant=null;
+const batteryFlights=new Map();
 // Read earlier saves once and preserve them under the current identity.
 function readQbitsStorage(key){
  const current=window.localStorage.getItem(key);if(current!==null)return current;
@@ -47,7 +48,7 @@ function armSaveTimer(delay=AUTOSAVE_MS){
  }
 }
 function noteSaveActivity(){
- if(!story.started||!story.ready||playBenchmark?.active||sceneAuthoringActive||saveSession.preparing||saveSession.restoring)return;
+ if(!story.started||!story.ready||factoryPlant||playBenchmark?.active||sceneAuthoringActive||saveSession.preparing||saveSession.restoring)return;
  frozenSaveMode=null;saveActivity=true;
  if(saveTimer===null)armSaveTimer(awaitingSaveGesture?1000:AUTOSAVE_MS);
 }
@@ -710,7 +711,7 @@ const keys = new Set();
 let gamepadActive=false,gamepadMove=[0,0],gamepadRotationCodes=new Set(),hudInputActive=false,hudReturnCapture=false;
 const controlHolds=new Map(),controller=window.QBitsControls?.gamepad();
 const keyboardInput=window.QBitsControls?.keyboard(()=>savedPreferences.controls?.keyboard||window.QBitsControls.defaults().keyboard,(id,down,event)=>dispatchControlAction(id,down,'keyboard',event));
-function gameInputActive(){return !tubePlanner&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!hudInputActive&&!familyGroupingJob&&!familyUi?.isOpen()&&!trajectoryPanel?.isOpen&&Boolean(document.pointerLockElement===canvas||gamepadActive||touchNavigation?.touch||playBenchmark?.active);}
+function gameInputActive(){return !tubePlanner&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!hudInputActive&&!familyGroupingJob&&!familyUi?.isOpen()&&!trajectoryPanel?.isOpen&&Boolean(document.pointerLockElement===canvas||gamepadActive||touchNavigation?.touch||playBenchmark?.active||factoryPlant?.phase==='running');}
 function inputLabel(action){return window.QBitsControls?.labelFor(action,savedPreferences,gamepadActive?'gamepad':'keyboard')||action;}
 function walkingInputLabel(){return gamepadActive?'stick izquierdo':touchNavigation?.touch?'la palanca':['forward','left','backward','right'].map(inputLabel).join(' / ');}
 function lookingInputLabel(){return gamepadActive?'stick derecho':touchNavigation?.touch?'el dedo sobre la escena':'mouse';}
@@ -723,6 +724,10 @@ function setHudInput(enabled,source='keyboard'){
 function dispatchControlAction(id,down,source='keyboard',event={}){
  if(traceCall){traceCall('dispatchControlAction');if(down&&!event.cancelled)diagnostics.event(performance.now(),'dispatchControlAction · '+id);}
  if(cullingLab.benchmark||playBenchmark?.active)return;
+ if(factoryPlant&&down&&!['forward','backward','left','right','crouch','inspect','fullscreen','pause'].includes(id)){
+  if(id==='primary'&&story.mode==='playing')canvas.focus({preventScroll:true});
+  return;
+ }
  if(down&&(tubePlanner||familyUi?.isOpen()))return;
  if(down&&familyGroupingJob){if(id==='pause'){cancelFamilyGrouping();announce('Agrupación cancelada · piezas conservadas');}return;}
  if(down&&familyPlacement&&!['forward','backward','left','right','crouch','shift','primary','secondary','interact','pause','near','far','fullscreen'].includes(id)&&!['ShiftLeft','ShiftRight','KeyE','Enter','Escape'].includes(window.QBitsControls?.actions.find(a=>a.id===id)?.code))return;
@@ -821,7 +826,7 @@ function onPhysicalKeyUp(event){
  if(tabletMovement[action])keys.delete(tabletMovement[action]);
 }
 function onPhysicalMouseDown(event){
- if(playBenchmark?.active)return;
+ if(playBenchmark?.active||factoryPlant)return;
  if(traceCall)traceCall('onPhysicalMouseDown');
  if(familyGroupingJob||familyUi?.isOpen())return;
  if(familyPlacement){onCanvasMouseDown(event);return;}
@@ -833,7 +838,7 @@ function onPhysicalMouseDown(event){
  gamepadActive=false;
  if(keyboardInput?.down('Mouse'+event.button,event))event.preventDefault();else if(!keyboardInput)onCanvasMouseDown(event);
 }
-function onPhysicalMouseUp(event){if(playBenchmark?.active)return;if(keyboardInput?.up('Mouse'+event.button,event))event.preventDefault();else if(!keyboardInput||(event.button===0&&savedPreferences.controls?.keyboard.bindings.primary==='Mouse0'&&!controlHolds.has('primary')))onCanvasMouseUp(event);}
+function onPhysicalMouseUp(event){if(playBenchmark?.active||factoryPlant)return;if(keyboardInput?.up('Mouse'+event.button,event))event.preventDefault();else if(!keyboardInput||(event.button===0&&savedPreferences.controls?.keyboard.bindings.primary==='Mouse0'&&!controlHolds.has('primary')))onCanvasMouseUp(event);}
 function inputMenuScope(){
  if(mechanismDirectory.observing)return tabletEl('directory-observation');
  if(workshopPanel?.isOpen)return panel;
@@ -3519,11 +3524,20 @@ function flightGuidance(f,center,height,velocity,dt,clearance=height){
   trip.remaining=point.wait;
   if(point.action==='land')trip.phase='descend';
   else if(point.action==='wait')trip.phase='wait';
+  else if(point.action==='pick'){trip.phase='pick';trip.scan=0;}
   else if(point.action==='drop'){
    const node=trajectorySystem?.nodes.get(trip.trajectory?.receiverId),result=trajectoryDrop(node||{g:f.component[0]});
    if(!result.ok){f.trajectoryError=result.message;requestFlightLanding(f);}else if(point.wait>0)trip.phase='wait';else advance();
   }
   else advance();
+ }else if(trip.phase==='pick'){
+  trip.scan=(trip.scan||0)-dt;
+  if(trip.scan<=0){trip.scan=.12;
+   const grips=f.component.flatMap(g=>g.parts).filter(p=>p.mood.gripper);
+   if(grips.some(p=>robotGrips.has(p.id)||gripperGrab(p.id))){
+    if(point.wait>0){trip.phase='wait';trip.remaining=point.wait;}else advance();
+   }
+  }
  }else if(trip.phase==='descend'&&flightTouchdown(f,clearance,velocity)){
   trip.phase='ground';f.spool=0;
  }else if(trip.phase==='wait'||trip.phase==='ground'){
@@ -3596,7 +3610,7 @@ function updateFlights(dt){
    }
    const torque=V(axis.x*stiffness-b.angularVelocity.x*damping,yawTorque,axis.z*stiffness-b.angularVelocity.z*damping),size=torque.norm();if(size>budget)torque.scale(budget/size,torque);b.torque.vadd(torque,b.torque);
   }
-  f.phase=(f.phase+s.rpm*Math.PI/30*dt)%(Math.PI*2);f.status=s.reason==='overload'?flightProblem(s):f.landing?'Aterrizando':f.trip?({lift:'Despegue o ajuste de altura',travel:'En ruta',wait:'Parada en vuelo',descend:'Descenso',ground:'Parada en tierra'}[f.trip.phase]+' · punto '+(f.trip.index+1)+'/'+f.trip.points.length):s.height<s.config.height-.06?'Subiendo':'En vuelo';
+  f.phase=(f.phase+s.rpm*Math.PI/30*dt)%(Math.PI*2);f.status=s.reason==='overload'?flightProblem(s):f.landing?'Aterrizando':f.trip?({lift:'Despegue o ajuste de altura',travel:'En ruta',wait:'Parada en vuelo',pick:'Esperando carga en la pinza',descend:'Descenso',ground:'Parada en tierra'}[f.trip.phase]+' · punto '+(f.trip.index+1)+'/'+f.trip.points.length):s.height<s.config.height-.06?'Subiendo':'En vuelo';
   if(s.exhausted)stopFlight(f,'Batería agotada · sin sustentación');
  }
  if(!flightStates.size)return;
@@ -3813,19 +3827,19 @@ function makeFragments(parts,reference,velocity=V(),spin=V()){
   created.push(makeGroup(component.map(index=>parts[index]),reference,velocity,spin));
  }return created;
 }
-function detachPart(hit,all=false){if(missionBlocked('separar piezas')||missionGuideMember(hit?.g))return;
+function detachPart(hit,all=false,automatic=false){if(!automatic&&missionBlocked('separar piezas')||missionGuideMember(hit?.g))return;
  if(!hit||!groups.includes(hit.g))return;
  if(runningConveyorForGroups([hit.g])){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para separarla.');return;}
  const modules=conveyors.filter(c=>rotorPart(c.baseId)?.g===hit.g||conveyorRotors(c).some(r=>rotorGroups(r).includes(hit.g)));
  for(const c of modules)materializeConveyor(c);
- automationIntervention();
+ if(!automatic)automationIntervention();
  const g=hit.g;if(g.railCells){railSplit(g);return;}if(g.railTracks&&(all||hit.part.mood.rail?.kind==='guide')){const track=railTrackAt(g,hit.part)||g.railTracks[0];railUnmount(track);return;}if(railLocked(g)){announce('Desencaja el adaptador antes de separar la plataforma.');return;}if(all&&stagedDisassemblyEnabled()&&g.parts.length>1){beginStagedDisassembly([g]);return;}if(g.parts.length===1){announce('Este '+unitLabel(hit.part)+' ya está separado.');return;}
  if(held&&(held.items||[held]).some(item=>item.g===g))releaseQubit();const parts=worldParts(g),velocity=g.body.velocity.clone(),spin=g.body.angularVelocity.clone(),ref=g.body.quaternion.clone();
  removeGroup(g);
  if(all){withBodyCapacity(parts.length,()=>{for(const part of parts)makeGroup([part],part.q,velocity,spin,g.partShapes);});announce('Estructura desarmada');}
  else {
   const one=parts.find(p=>p.id===hit.part.id),rest=parts.filter(p=>p.id!==hit.part.id);
-  makeFragments(rest,ref,velocity,spin);const detached=makeGroup([one],one.q,velocity,spin);selected={g:detached,part:detached.parts[0]};announce(unitLabel(one)+' separado');
+  makeFragments(rest,ref,velocity,spin);const detached=makeGroup([one],one.q,velocity,spin);if(!automatic){selected={g:detached,part:detached.parts[0]};announce(unitLabel(one)+' separado');}
  }
  if(modules.length){refreshRotors();pruneConveyors();for(const c of modules)if(conveyors.includes(c)){conveyorEnsureSurfaces(c);virtualizeConveyor(c);}}
 }
@@ -7925,13 +7939,13 @@ function emitJoinSound(point){
  // Optional audio must never roll back an already committed physical assembly.
  try{if(story.mode==='playing'&&!storySuspended()&&!story.transition)window.QBitsJoinAudio?.play(point,camera,yaw);}catch{}
 }
-function weld(candidate,{sound=true}={}){
- if(missionBlocked('unir piezas'))return null;
+function weld(candidate,{sound=true,automatic=false}={}){
+ if(!automatic&&missionBlocked('unir piezas'))return null;
  if(traceCall)traceCall('weld');
  if(!candidate)return null;
  if(missionGuideMember(candidate.source)||missionGuideMember(candidate.target)){missionMessage('El Primordial es tu guía. Usa las piezas del suministro para construir.');return null;}
  if(runningConveyorForGroups([candidate.source,candidate.target])){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para modificarla.');return null;}
- automationIntervention();
+ if(!automatic)automationIntervention();
  if([candidate.source,candidate.target].some(g=>g?.parts.some(p=>p.mood.production))){announce('La materia de este lote se combina dentro de la cámara.');return null;}
  const {source,target,position,quaternion}=candidate;
  if(source===target||!groups.includes(source)||!groups.includes(target)||!position||!quaternion||!['x','y','z'].every(k=>Number.isFinite(position[k]))||!['x','y','z','w'].every(k=>Number.isFinite(quaternion[k]))||Math.abs(quaternion.x**2+quaternion.y**2+quaternion.z**2+quaternion.w**2-1)>1e-5)return null;
@@ -7997,6 +8011,7 @@ function weld(candidate,{sound=true}={}){
   selected=rotorPart(candidate.cellId);if(sound)emitJoinSound(candidate.face.p);
   noteSaveActivity();redraw=true;announce('Riel montado en el soporte · clic derecho en la guía para desmontarla');return joined;
  }
+ if(automatic){noteSaveActivity();redraw=true;return joined;}
  selected={g:joined,part:joined.parts[0]};queueSpeech(joined,'happy',{kind:'joined',indices:[7,9,15,17]});announce(candidate.propellerTip?(propellerLayout(joined).length?'Hélice lista · conecta una batería y abre Vuelo con clic derecho':'Primera pala colocada · acerca otro triangular al lado libre de la punta'):'Unidos · '+joined.parts.length+' '+groupUnitLabel(joined)+' · '+totalWeight(joined)+' u');if(sound)emitJoinSound(candidate.face?.p||position);return joined;
 }
 function applyOrientation(g,desired,strength=160,inertia=g.body.inertia){
@@ -8556,6 +8571,7 @@ function createChargingRack(point,angle=0,record=null,occupants=[]){
  return rack;
 }
 function removeChargingRack(rack){
+ for(const job of batteryFlights.values())if(job.rack===rack)endBatteryService(job);
  const index=chargingRacks.indexOf(rack);if(index<0)return;
  for(const bay of rack.bays)if(bay.group){rackGroups.delete(bay.group);resetBatteryLiquids(bay.group.body);}
  if(world.bodies.includes(rack.wall.body))world.removeBody(rack.wall.body);
@@ -8601,8 +8617,8 @@ function parkRackBattery(rack,i,g,animate=true){
  g.body.position.copy(add(center,sub(g.body.position,batteryVisualPacks(g)[0].p)));
  bay.group=g;bay.slide=animate?1:0;bay.ejecting=false;rackGroups.add(g);redraw=true;
 }
-function rackInsert(rack,i,g){
- if(missionBlocked('insertar una batería'))return false;
+function rackInsert(rack,i,g,automatic=false){
+ if(!automatic&&missionBlocked('insertar una batería'))return false;
  const issue=rackGroupIssue(rack,i,g);if(issue){announce(issue);return false;}
  if(held?.g===g){if(held.items?.length>1)return false;releaseQubit(false);}
  parkRackBattery(rack,i,g);noteSaveActivity();announce('Batería encajada · '+rackPowerStatus(rack));return true;
@@ -8612,9 +8628,9 @@ function rackExitParts(rack,g){
  for(const part of parts)part.p=add(part.p,delta);
  return parts;
 }
-function rackStartEject(rack,i){
+function rackStartEject(rack,i,automatic=false){
  const bay=rack.bays[i];
- if(!bay?.group||bay.ejecting||missionBlocked('retirar una batería'))return false;
+ if(!bay?.group||bay.ejecting||!automatic&&missionBlocked('retirar una batería'))return false;
  if(!creationPosesClear(rackExitParts(rack,bay.group))){announce('Despeja la salida frontal de la bahía.');return false;}
  bay.ejecting=true;noteSaveActivity();return true;
 }
@@ -8623,7 +8639,9 @@ function rackEject(rack,i){
  const parts=rackExitParts(rack,g);
  if(!creationPosesClear(parts)){announce('Despeja la salida frontal de la bahía.');return false;}
  const made=makeGroup(parts,g.body.quaternion);rackGroups.delete(g);resetBatteryLiquids(g.body);
- bay.group=null;bay.slide=0;bay.ejecting=false;selected={g:made,part:made.parts[0]};noteSaveActivity();redraw=true;
+ bay.group=null;bay.slide=0;bay.ejecting=false;
+ const service=[...batteryFlights.values()].some(job=>job.rack===rack&&job.bay===i&&job.cellId===made.parts[0].id);
+ if(!service)selected={g:made,part:made.parts[0]};noteSaveActivity();redraw=true;
  announce('Batería retirada · '+rackPercent(made)+' %');return made;
 }
 function rackPercent(g){return Math.round(100*g.parts.reduce((n,p)=>n+p.mood.energy,0)/g.parts.length);}
@@ -8682,6 +8700,10 @@ function rackInteraction(hit=aimChargingRack(),menu=false){
    const price=rackFree()?'gratis':Object.entries(cost).map(([k,n])=>n+' '+minerals.ores[k].name.toLowerCase()).join(' + ');
    choices.push({label:'Ampliar a '+rackTier(bay.level+1)+' · '+price,run:()=>{rackUpgrade(rack,i);rackInteraction(hit,true);}});
   }
+ }
+ if(!automationMission){
+  const active=[...batteryFlights.values()].find(job=>job.rack===rack);
+  choices.push(active?{label:'Detener servicio · '+active.status,run:()=>{endBatteryService(active);captureMouse();}}:{label:'Asignar dron de baterías a una cinta',run:()=>batteryServiceMenu(rack)});
  }
  if(!automationMission&&!rack.bays.some(b=>b.group)&&!rackCable(rack))choices.push({label:'Retirar rack vacío',run:()=>{removeChargingRack(rack);noteSaveActivity();captureMouse();}});
  choices.push({label:'Cerrar',run:()=>captureMouse()});
@@ -8929,6 +8951,7 @@ function serializePowerNetwork(){
  return {version:1,...(chargingRacks.length?{racks:rackSnapshot()}:{}),reservoirs:powerReservoirs.map(r=>({id:r.id,p:[r.p.x,r.p.y,r.p.z],energy:r.cell.mood.energy,enabled:r.enabled})),cables:powerCables.map(c=>({id:c.id,from:{...c.from},to:{...c.to},points:c.points.map(p=>[p.x,p.y,p.z]),materials:c.materials.map(p=>({...powerCopyMaterial(p),p:[p.p.x,p.p.y,p.p.z],q:[p.q.x,p.q.y,p.q.z,p.q.w]}))}))};
 }
 function clearPowerNetwork(discardPacks=false){
+ batteryFlights.clear();
  clearPowerRibbonCache();powerCables.length=0;
  for(const rack of [...chargingRacks]){
   const packs=rack.bays.map(b=>b.group).filter(Boolean);removeChargingRack(rack);
@@ -9201,7 +9224,7 @@ function mechanismPowerScope(subject){
   available:states.length>0};
 }
 function setMechanismPower(subject,enabled,options={}){
- if(missionBlocked('cambiar la energía'))return false;
+ if(!options.automatic&&missionBlocked('cambiar la energía'))return false;
  if(typeof enabled!=='boolean'||certifiedAutomation())return false;
  const scope=mechanismPowerScope(subject),batteriesOnly=options.batteriesOnly===true;
  if(!scope.available||batteriesOnly&&!scope.batteries.length)return false;
@@ -9214,7 +9237,7 @@ function setMechanismPower(subject,enabled,options={}){
  // The normal power step handles empty cells and loss of electrical supply.
  if(batteriesOnly){setBatteries();automationIntervention();noteSaveActivity();redraw=true;return true;}
  trajectoryStopForGroups(scope.groups);
- automationIntervention('Energía del conjunto ajustada: ensayo reiniciado.');
+ if(!options.automatic)automationIntervention('Energía del conjunto ajustada: ensayo reiniciado.');
  let ok=true;
  if(enabled){
   setBatteries();
@@ -9513,6 +9536,10 @@ function stepLogic(dt){
  // the remaining synchronous steps, until a wake or edit invalidates it.
  if(idleMoodBatch)flushIdleMoods(idleMoodBatch.passiveWorld===true);
  tickStats.logic++;
+ if(factoryPlant)factoryPlantTick(dt);
+ if(batteryFlights.size)for(const job of batteryFlights.values()){
+  job.scan-=dt;if(job.scan<=0){job.scan=job.phase==='watch'?.25:.05;tickBatteryService(job);}
+ }
  if(automationMission)missionTick(dt);
  if(ceilingFeeders.length||feederDrops.size)tickCeilingFeeders(dt);
  if(hubTrays.length)tickDeliveryHub(dt);
@@ -9582,6 +9609,7 @@ function showArmControls(){
  switchPanelTab('mechanisms');directoryFromSelection('arm',true);
 }
 function openPanel(){
+ if(factoryPlant)return;
  cancelUnitCreation();closeWorkshopPanel(false);cancelShelfPlacement();closeCommandMenu(false);
  if(!selectedRotors().length){
   const explicit=selected?.part&&mechanicalPartIndex().get(selected.part.id);
@@ -9629,7 +9657,7 @@ panel.addEventListener('mousedown',event=>{if(window.QBitsControls?.keyboardActi
 for(const surface of [panel,canvas])surface.addEventListener('auxclick',event=>{if(event.button===1)event.preventDefault();});
 document.addEventListener('mouseup',onPhysicalMouseUp);
 function handleWheel(event){
- if(playBenchmark?.active)return;
+ if(playBenchmark?.active||factoryPlant)return;
  if(traceCall)traceCall('handleWheel');
  if(familyPlacement&&gameInputActive()){event.preventDefault();familyPlacement.turns=(familyPlacement.turns+Math.sign(event.deltaY)*(savedPreferences.invertPieceRotation?-1:1)+4)%4;updateFamilyPlacement();return;}
  if(robotPoseDraft){
@@ -12084,7 +12112,7 @@ function updateMechanismPanel(){
  refreshSensorPanel();updateRobotArmPanel();updateConveyorPanel();updateAssemblerPanel();updateFlightPanel();updateServoPanel();
  const targets=controlRotors(),rotor=targets[0]||selectedRotor(),set=activeRotorSet(),available=mechanismsAvailable(),rpm=rotor?.rpm??mechanismDefaults.rpm;
  const common=(field,format)=>targets.length>1&&targets.some(r=>r[field]!==targets[0][field])?'Varios':format(rotor?.[field]??mechanismDefaults[field]);
- document.querySelector('#mechanism-unlock').textContent=dodecaSandbox()?'Banco libre · todos los mecanismos disponibles.':sceneAuthoringActive&&hubMode==='setup'?'Editor · prepara los mecanismos iniciales. Las mejoras y el saldo de la misión son finitos.':mechanismsUnlocked()?'Mecanismos desbloqueados · tus planos utilizan piezas existentes.':'Tableta → Dodecaedros → Licencia de mecanismos · 24 Dodecaedros.';
+ document.querySelector('#mechanism-unlock').textContent=!factoryPlant&&dodecaSandbox()?'Banco libre · todos los mecanismos disponibles.':sceneAuthoringActive&&hubMode==='setup'?'Editor · prepara los mecanismos iniciales. Las mejoras y el saldo de la misión son finitos.':mechanismsUnlocked()?'Mecanismos desbloqueados · tus planos utilizan piezas existentes.':'Tableta → Dodecaedros → Licencia de mecanismos · 24 Dodecaedros.';
  document.querySelector('#rotor-status').textContent=targets.length?(set?.name||'Selección')+' · '+targets.length+' rotor'+(targets.length===1?'':'es')+' · '+targets.filter(r=>r.enabled).length+' en marcha'+(targets.some(r=>r.stalled)?' · revisa los rotores atascados':''):'Ctrl + clic sobre cada rotor para añadirlo o quitarlo. También puedes usar '+inputLabel('select')+'.';
  const nameInput=document.querySelector('#rotor-set-name');if(document.activeElement!==nameInput)nameInput.value=set?.name||'';
  document.querySelector('#rotor-set-create').disabled=!targets.length;document.querySelector('#rotor-set-create').textContent=set?'Renombrar conjunto':'Crear conjunto';
@@ -12479,6 +12507,7 @@ function stowTablet(){
  else if(!story.ready||story.mode==='playing')captureMouse();
 }
 function toggleTablet(){
+ if(factoryPlant)return;
  if(settingsScreen?.isOpen||story.mode!=='playing'||story.transition||document.body.dataset.booting==='true')return;
  if(panel.hidden)openPanel();else stowTablet();
 }
@@ -13170,6 +13199,7 @@ tabletEl('tablet-workshop').addEventListener('click',()=>{if(tabletNearBench())o
 tabletEl('tab-inventory').addEventListener('click',()=>{if(pocketInPlay()){closeWorkshopPanel(false);switchPanelTab('inventory');}});
 let storeOpeningCategory;
 function openTabletStore(category){
+ if(factoryPlant)return false;
  if(story.transition||settingsScreen?.isOpen)return false;
  closeWorkshopPanel(false);closeCommandMenu(false);closeDetachMenu(false);
  if(panel.hidden)releaseForTablet();showTablet();storeOpeningCategory=category;
@@ -13321,7 +13351,11 @@ function trajectoryObstacle(drive,target){
  for(const body of nearby){
   if(own.has(body)||!body.collisionFilterGroup||!body.collisionFilterMask||body.shapes.some(shape=>shape instanceof CANNON.Plane))continue;
   if(body.aabbNeedsUpdate)body.computeAABB();const a=body.aabb;
-  if(a.upperBound.x>lower.x&&a.lowerBound.x<upper.x&&a.upperBound.y>lower.y&&a.lowerBound.y<upper.y&&a.upperBound.z>lower.z&&a.lowerBound.z<upper.z)return 'Recorrido bloqueado · despeja el paso o modifica el trazado.';
+  const corridor={min:lower,max:upper};
+  if(!boundsOverlap(corridor,{min:a.lowerBound,max:a.upperBound}))continue;
+  // A multi-lane frame can span a large empty volume above its outlet.
+  if(body.qubitGroup&&!physicalCollisionParts(body.qubitGroup).some(solid=>boundsOverlap(corridor,solid)))continue;
+  return 'Recorrido bloqueado · despeja el paso o modifica el trazado.';
  }
  return null;
 }
@@ -13331,7 +13365,8 @@ function startTrajectoryFollower(node,route){
  if(component.some(g=>g.parts.some(p=>p.mood.trajectory?.role==='beacon')))return {ok:false,message:'Las balizas quedan en el piso; une solo el receptor al mecanismo.'};
  if([...getTrajectorySystem().followers.values()].some(run=>run.drive.component?.some(g=>component.includes(g))))return {ok:false,message:'Este mecanismo ya tiene un receptor en marcha.'};
  if(component.some(g=>cubeIsHeld(g)||g.robotHeld||g.blueprintJob)||component.some(g=>conveyorForGroup(g)||robotArmForGroup(g)))return {ok:false,message:'Suelta el mecanismo y detén sus otros programas antes de iniciar.'};
- if(route.points.some(p=>p.action==='drop')&&!component.some(g=>g.parts.some(p=>p.mood.gripper)))return {ok:false,message:'Soltar carga requiere una pinza en el mecanismo.'};
+ if(route.points.some(p=>['pick','drop'].includes(p.action))&&!component.some(g=>g.parts.some(p=>p.mood.gripper)))return {ok:false,message:'Tomar o soltar carga requiere una pinza en el mecanismo.'};
+ if(route.mode!=='air'&&route.points.some(p=>p.action==='pick'))return {ok:false,message:'Tomar carga en vuelo requiere un dron.'};
  if(route.mode==='ground')return groundTrajectoryController().start(node,route);
  const flight=flightForGroup(node.g);if(!flight)return {ok:false,message:'La cara hacia arriba requiere un dron con hélice y batería.'};
  if(flight.enabled)return {ok:false,message:'Aterriza y detén el vuelo manual antes de iniciar el recorrido.'};
@@ -13427,7 +13462,7 @@ function trajectoryPanelAction(id,action,payload={}){
  else if(action==='point-update'){
   const p=points[payload.index],patch=payload.patch;if(!p||!patch)return fail('El punto ya no existe.');
   if(Object.keys(patch).some(k=>!['y','action','wait'].includes(k)))return fail('El cambio contiene datos desconocidos.');
-  if(route.mode==='ground'&&(patch.action==='land'||patch.y!==undefined&&patch.y!==.012))return fail('Aterrizar y cambiar altura requieren una ruta aérea.');
+  if(route.mode==='ground'&&(['land','pick'].includes(patch.action)||patch.y!==undefined&&patch.y!==.012))return fail('Tomar carga, aterrizar y cambiar altura requieren una ruta aérea.');
   Object.assign(p,patch);
  }else if(action!=='loop')return fail('Acción desconocida.');
  return system.edit(id,points,action==='loop'?payload.value:route.loop);
@@ -13631,6 +13666,7 @@ function captureLabRuntime(){
  const pair=r=>({aId:r.aId,bId:r.bId});
  return {version:1,time:simTime,blocked:robotGrips.size?'robot-grip':null,
   trajectoryReceivers:trajectorySystem?[...trajectorySystem.followers.keys()]:[],
+  ...(batteryFlights.size?{batteryServices:[...batteryFlights.values()].map(j=>({grip:j.gripId,base:j.belt.baseId,rack:j.rack.id,phase:j.phase,bay:j.bay,returnBay:j.returnBay,cell:j.cellId}))}:{}),
   motion:groups.filter(g=>!g.virtualConveyor).map(g=>({id:g.parts[0].id,v:xyz(g.body.velocity),w:xyz(g.body.angularVelocity)})),
   conveyors:conveyors.filter(c=>c.running).map(c=>({baseId:c.baseId,phase:c.phase||0})),
   servos:rotors.filter(r=>r.servo&&r.enabled&&!servoMarchFor(r)).map(r=>({...pair(r),goal:r.servoGoal??r.servo.target,settled:r.servoSettled||0,stuck:r.servoStuck||0})),
@@ -13658,7 +13694,7 @@ function restoreLabRuntime(saved){
   let trip=null;
   if(record.trip){
    const r=record.trip,origin=vec(r.origin),depart=vec(r.depart),route={loop:r.loop,points:r.points};
-   if(!origin||!depart||!QBitsPropellerPower.validConfig({...flightConfig(f),route})||!r.points.length||!Number.isInteger(r.index)||r.index<0||r.index>=r.points.length||!['lift','travel','wait','descend','ground'].includes(r.phase)||!finite(r.remaining)||r.remaining<0){fail('La trayectoria guardada del dron no es válida.');continue;}
+   if(!origin||!depart||!QBitsPropellerPower.validConfig({...flightConfig(f),route})||!r.points.length||!Number.isInteger(r.index)||r.index<0||r.index>=r.points.length||!['lift','travel','wait','pick','descend','ground'].includes(r.phase)||!finite(r.remaining)||r.remaining<0){fail('La trayectoria guardada del dron no es válida.');continue;}
    trip={loop:r.loop,points:r.points.map(p=>({...p})),index:r.index,phase:r.phase,remaining:r.remaining,origin,depart};
   }
   // Do not call startFlight: it moves the route origin to the current position
@@ -13724,6 +13760,14 @@ function restoreLabRuntime(saved){
   for(const r of rotors)if(rotorGroups(r).some(g=>component.includes(g)))configureRotor(r,{enabled:false},true);
   const f=flightForGroup(node.g);if(f?.enabled){f.trip=null;f.landing=false;const state=flightSnapshot(f);if(state.height<.05)stopFlight(f,'Recorrido pausado al cargar');else{configureFlight(f,{route:null,speed:0,height:clamp(state.height,.15,3)},true);f.hold=state.center.clone();f.status='Recorrido pausado al cargar · manteniendo altura';}}
   node.status='Recorrido pausado al cargar · vuelve a iniciarlo';
+ }
+ for(const record of array(saved.batteryServices)){
+  const rack=chargingRacks.find(r=>r.id===record?.rack),belt=conveyors.find(c=>c.baseId===record?.base);
+  if(!rack||!belt||!Number.isSafeInteger(record?.grip)||!['watch','rackAbove','present','oldAbove','pick','park','standby','landing'].includes(record.phase)||
+     [record.bay,record.returnBay].some(i=>i!=null&&(!Number.isInteger(i)||!rack.bays[i]))){fail('Reasigna el dron de baterías en el rack.');continue;}
+  const job=startBatteryService(rack,belt,record.grip,true);
+  if(!job){fail('El dron de baterías ya no está disponible.');continue;}
+  Object.assign(job,{phase:record.phase,bay:record.bay,returnBay:record.returnBay,cellId:record.cell});
  }
  return {ok:!warnings.length,warnings};
 }
@@ -15445,7 +15489,7 @@ function drawStoryGlass(){
 }
 const storyTargetMesh=buildLathe([[.88,.006],[1,.006]],72);
 function clearNarrativeScene(){
- endDirectoryObservation();
+  endDirectoryObservation();
  Object.assign(mechanismDirectory,{catalog:null,items:null,key:null,view:'list',presentation:null,lastImage:null});
  mechanismDirectory.ui?.reconcile(new Map());
  clearEquipmentFinishes();
@@ -15751,6 +15795,7 @@ function persistCampaignCheckpoint(level=story.scene==='campaign'?story.level:0,
  return result;
 }
 function saveCurrentGame(options={}){
+ if(factoryPlant)return {ok:false,deferred:true};
  if(automationMission)return missionSave();
  if(playBenchmark?.active)return {ok:false,deferred:true};
  if(traceCall)traceCall('saveCurrentGame');
@@ -15932,9 +15977,11 @@ function enterLab(capture=true){
  world.gravity.y=-settings.gravity;world.defaultContactMaterial.friction=settings.friction;world.defaultContactMaterial.restitution=settings.bounce;world.broadphase.dirty=true;ui.veil.style.opacity='0';setupWorkshop();if(saved?.runtime&&saveSession.restoring)saveSession.restoreWarnings=restoreLabRuntime(saved.runtime).warnings;saveSession.labActive=true;updatePanel();if(!saveSession.restoring&&!saveSession.preparing)saveCurrentGame();if(capture)captureMouse();
 }
 function showMain(){
+ if(factoryPlant){leaveFactoryPlant();return;}
  if(sceneAuthoringActive){sceneAuthoringActive=false;clearNarrativeScene();story.lab=null;saveSession.labActive=false;saveSession.campaignActive=false;gameScene('intro');story.started=false;}
  saveCurrentGame();document.querySelector('#wake-screen').hidden=true;gameMode('menu');pause(false);panel.hidden=true;document.querySelector('#main-continue').hidden=!story.started&&!['campaign','lab'].some(mode=>saveStore.read(mode).status==='ready');ui.veil.style.opacity='0';ui.top.style.height='0';ui.bottom.style.height='0';canvas.style.filter='none';document.querySelector('#main-play').focus({preventScroll:true});}
 function openPauseMenu(){
+ if(factoryPlant){pauseFactoryPlant();return;}
  // The construction dialog owns focus. A native selector or a late pointer-lock
  // event can blur the window while the player is still drawing the same route.
  if(tubePlanner){pause(false);if(document.hidden)saveCurrentGame();return;}
@@ -16012,6 +16059,8 @@ function initStory(){
  missionInitUI();
  story.lab=saveLab();story.labAlpha={...alphaSettings};try{story.progress=normalizedCampaignProgress(JSON.parse(readQbitsStorage('qbits.campaign.v1')||'{}'));}catch{story.progress={};}story.ready=true;initializeSavedGames();
  const click=(id,fn)=>document.querySelector('#'+id).addEventListener('click',fn);
+ click('main-plant',openFactoryPlant);click('plant-pause',pauseFactoryPlant);
+ click('plant-tube',()=>{if(factoryPlant){factoryPlant.showTube=!factoryPlant.showTube;redraw=true;factoryPlantHUD();}});click('plant-play',playFactoryPlant);click('plant-restart',openFactoryPlant);click('plant-exit',leaveFactoryPlant);
  click('main-play',()=>showSavedGames('campaign'));click('wake-button',wakeUp);click('skip-encounter',finishEncounter);click('main-continue',()=>story.started?resumeGame():showSavedGames());click('main-levels',showLevelSelector);click('main-lab',()=>showSavedGames('lab'));click('main-benchmark',()=>playBenchmark.open());click('main-saves',()=>showSavedGames());click('pause-button',openPauseMenu);click('pause-resume',resumeGame);click('pause-restart',restartCurrent);click('pause-levels',showLevelSelector);click('pause-main',showMain);click('pause-lab',()=>showSavedGames('lab'));click('pause-save',()=>saveCurrentGame({manual:true}));click('levels-back',backFromLevels);click('complete-repeat',()=>{sceneFade(()=>beginCampaignLevel(story.level||1));captureForTransition();});click('complete-next',()=>{sceneFade(()=>beginCampaignLevel(Math.min(LEVELS.length-1,story.level+1)));captureForTransition();});click('complete-levels',showLevelSelector);click('complete-main',showMain);click('complete-lab',()=>showSavedGames('lab'));
  for(const mode of ['campaign','lab']){click('saves-'+mode+'-continue',()=>continueSavedGame(mode,{fade:true}));click('saves-'+mode+'-new',()=>requestNewSavedGame(mode));}
  click('saves-back',closeSavedGames);click('saves-confirm-cancel',()=>{const mode=saveSession.confirmation;saveSession.confirmation=null;document.querySelector('#saves-confirm').hidden=true;document.querySelector('#saves-'+(mode||saveSession.focusMode)+'-new').focus({preventScroll:true});});
@@ -16880,7 +16929,7 @@ function tickDeliveryHub(dt){
   }
  }
  if(hubVictoryPending&&hubTrays.every(t=>['open','closed'].includes(t.phase))&&panel.hidden&&commandMenu.hidden&&!held){
-  hubVictoryPending=false;showHubComplete();
+  hubVictoryPending=false;if(!factoryPlant)showHubComplete();
  }
 }
 function openHubMenu(hit){
@@ -17143,6 +17192,7 @@ function emitFeederPart(f){
  if(automationMission&&!material)return false;
  const g=material?makeGroup([{...material,p,q:Q()}]):addQubit([p.x,p.y,p.z],1,f.shape);
  if(n)g.body.velocity.set(n.x*model.wallSpeed,model.wallVerticalSpeed,n.z*model.wallSpeed);
+ if(factoryPlant?.sources){const i=factoryPlant.sources.indexOf(f);if(i>=0)factoryPlant.issued[i].push(g.parts[0].id);}
  feederDrops.set(g,{source:f.id,idle:f.idle,elapsed:0,grounded:false});
  redraw=true;return true;
 }
@@ -17545,7 +17595,7 @@ function effectiveWorkshopProfile(){
  return effectiveWorkshopCache.profile;
 }
 function updateDodecaWallet(){
- const profile=effectiveWorkshopProfile(),value=QBitsWorkshop.formatCurrency(profile.credits);
+ const profile=factoryPlant?.profile||effectiveWorkshopProfile(),value=QBitsWorkshop.formatCurrency(profile.credits);
  for(const id of ['dodeca-balance','tablet-dodeca-balance']){const el=document.getElementById(id);if(el&&el.textContent!==value)el.textContent=value;}
  const label=(profile.infinite?'Dodecaedros infinitos · banco':value+' Dodecaedros')+' · abrir Tienda de mejoras';
  const wallet=document.getElementById('dodeca-wallet');if(wallet&&wallet.getAttribute('aria-label')!==label){wallet.setAttribute('aria-label',label);wallet.title=label;}
@@ -17558,8 +17608,8 @@ function dodecaReward(result,origin,matter=0,label='Entrega aprobada'){
  const target=origin||add(V(...camera),mul(direction(),1.4));
  dodecaFX.emit(target,Math.max(matter,result.added||0,1));redraw=true;updateDodecaWallet();
  const now=performance.now();dodecaToastAmount=(now-dodecaToastAt<250?dodecaToastAmount:0)+(result.added||0);dodecaToastAt=now;
- document.getElementById('dodeca-reward-value').textContent=dodecaSandbox()?'∞ Dodecaedros':dodecaToastAmount?'+'+dodecaToastAmount+' Dodecaedros':'Esencia recibida';
- document.getElementById('dodeca-reward-detail').textContent=dodecaSandbox()?'Banco libre · todas las mejoras disponibles':label+(result.added?'': ' · '+formatWeight(workshopProfile.matterRemainder)+' / 1 de esencia acumulada');
+ document.getElementById('dodeca-reward-value').textContent=!factoryPlant&&dodecaSandbox()?'∞ Dodecaedros':dodecaToastAmount?'+'+dodecaToastAmount+' Dodecaedros':'Esencia recibida';
+ document.getElementById('dodeca-reward-detail').textContent=!factoryPlant&&dodecaSandbox()?'Banco libre · todas las mejoras disponibles':label+(result.added?'': ' · '+formatWeight(workshopProfile.matterRemainder)+' / 1 de esencia acumulada');
  const toast=document.getElementById('dodeca-reward');toast.hidden=false;
  clearTimeout(dodecaRewardTimer);dodecaRewardTimer=setTimeout(()=>{toast.hidden=true;},3200);
 }
@@ -17573,15 +17623,16 @@ function commitDodecaReward(result){
  announce(error);return {...result,ok:false,profile:previous,added:0,error};
 }
 function awardDodecaDelivery(key,ordinal,matter,origin,missionKey=null){
- const options={sandbox:dodecaSandbox()};
- let result=QBitsWorkshop.awardDelivery(workshopProfile,{key,ordinal,matter},options);
+ const options={sandbox:!factoryPlant&&dodecaSandbox()};
+ let result=QBitsWorkshop.awardDelivery(factoryPlant?.profile||workshopProfile,{key,ordinal,matter},options);
  // Shipment and final mission bonus share one durable transaction. A failed
  // storage write leaves both the original matter and the previous wallet intact.
  if(result.ok&&missionKey){
   const mission=QBitsWorkshop.awardMission(result.profile,missionKey,options);
   result=mission.ok?{...result,profile:mission.profile,added:result.added+mission.added,duplicate:result.duplicate&&mission.duplicate}:mission;
  }
- result=commitDodecaReward(result);
+ if(factoryPlant&&result.ok){factoryPlant.profile=result.profile;factoryPlant.credits=result.profile.credits;}
+ else if(!factoryPlant)result=commitDodecaReward(result);
  if(!result.ok){announce(result.error);return result;}
  dodecaReward(result,origin,matter,missionKey?'Entrega y misión completadas':'Entrega aprobada');return result;
 }
@@ -20485,7 +20536,7 @@ function createBenchmarkRoom(){
 touchNavigation=window.QBitsTouchNavigation.create(document,canvas,{
  visible:()=>story.ready&&story.mode==='playing'&&!storySuspended()&&!story.transition&&storyLookAllowed()&&!settingsScreen?.isOpen&&!hudInputActive&&
   (panel.hidden||tabletTab==='inventory'&&!!storageContext&&(!!storageContext.shelf||!pocketHasFamily(storageContext.family))),
- dragMouse:()=>!!playBenchmark?.active,
+ dragMouse:()=>!!playBenchmark?.active||factoryPlant?.phase==='running',
  start:()=>{gamepadActive=false;noteSaveActivity();},
  look(dx,dy){
   gamepadActive=false;yaw-=dx;yaw=Math.atan2(Math.sin(yaw),Math.cos(yaw));
@@ -21491,7 +21542,7 @@ function tubeDrawBlueprintPorts(){
  }
 }
 function tubeDraw(){
- const hit=altDown()&&panel.hidden&&!tubePlanner&&tubeAim(),line=hit?.line;
+ const hit=altDown()&&panel.hidden&&!tubePlanner&&tubeAim(),line=hit?.line||(factoryPlant?.showTube&&factoryPlant.line);
  if(!line)return;
  line.mesh??=tubeBuffers(tubes.mesh(line.path,line.cells,room));
  const draw=(name,color,mode)=>tubeDrawBuffer(line.mesh[name],color,mode);
@@ -23827,11 +23878,312 @@ function missionInitUI(){
  click('mission-save',()=>{const r=missionSave();missionMessage(r.ok?'Misión guardada.':r.error);});click('mission-exit',()=>{missionSave();missionDeactivate();clearNarrativeScene();gameScene('intro');story.started=false;showMain();});
 }
 
+// A prebuilt lab installation. Its controller operates the same switches, grippers,
+// batteries, tube, drive motors and order intake available on the workshop floor.
+function factoryDrone(x,z,height=0,sideArm=false){
+ const recipe=propellerBlueprintTemplate(true),parts=recipe.groups[0].parts;
+ for(const p of parts)p.p[1]+=.18;
+ // A short underslung arm keeps the propeller clear of the rack and the line.
+ for(const [key,y] of [[4,.135],[5,.045]])parts.push({key,shape:'cube',weight:1,p:[0,y,0],q:[0,0,0,1],...(key===5?{gripper:copyGripperConfig({capacity:4})}:{})});
+ if(sideArm){parts.find(p=>p.key===5).p[2]=-CUBE_SIZE;parts.push({key:6,shape:'cube',weight:1,p:[0,.135,-CUBE_SIZE],q:[0,0,0,1]},{key:7,shape:'cube',weight:1,p:[0,HALF,0],q:[0,0,0,1]});}
+ const drone=spawnSavedMechanism(recipe,V(x,height,z));
+ if(!drone)throw Error('No hay espacio para el dron.');
+ const cell=drone.parts.find(isExternalBattery);cell.mood.energy=1;toggleExternalBattery(cell.id,true);
+ return {group:drone,flight:flightForGroup(drone),grip:drone.parts.find(p=>p.mood.gripper).id,receiver:drone.parts.find(p=>p.shape==='cube'&&!p.mood.gripper&&!isExternalBattery(p))};
+}
+function batteryServiceSocket(belt){
+ const base=rotorPart(belt.baseId);
+ return base&&{base,p:add(base.p,base.q.vmult(V(0,CUBE_SIZE,0)))};
+}
+function startBatteryService(rack,belt,gripId,restoring=false){
+ const grip=rotorPart(gripId),flight=grip&&flightForGroup(grip.g);
+ if(!chargingRacks.includes(rack)||!conveyors.includes(belt)||!flight||!grip.part.mood.gripper||batteryFlights.has(gripId)||flight.enabled&&!restoring||robotGrips.has(gripId))return null;
+ if([...batteryFlights.values()].some(s=>s.belt===belt||s.flight===flight||s.rack===rack))return null;
+ const job={rack,belt,gripId,flight,phase:'watch',scan:0,status:'Vigilando la batería de la cinta',installed:0,returned:0,cellId:null};
+ batteryFlights.set(gripId,job);if(!restoring)noteSaveActivity();return job;
+}
+function endBatteryService(job){
+ if(!job)return;
+ batteryFlights.delete(job.gripId);noteSaveActivity();
+ if(job.flight.enabled)requestFlightLanding(job.flight);
+}
+function batteryServiceMenu(rack){
+ const grips=groups.flatMap(g=>g.parts).filter(p=>p.mood.gripper&&flightForGroup(rotorPart(p.id).g));
+ const choices=[];
+ for(const grip of grips)for(const belt of conveyors.filter(b=>!b.ports?.assemblyLane||b.ports.assemblyLane==='C')){
+  choices.push({label:'Dron #'+grip.id+' → cinta #'+belt.id,run:()=>{
+   const job=startBatteryService(rack,belt,grip.id);
+   announce(job?'Servicio asignado · esperando una batería nivel I cargada':'Ese dron, rack o cinta está en uso.');captureMouse();
+  }});
+ }
+ if(!choices.length)choices.push({label:'Instala una cinta y un dron con pinza y batería.',disabled:true});
+ choices.push({label:'Cerrar',run:()=>captureMouse()});
+ openCommandMenu(rack.p,'Abastecimiento de baterías',choices);
+}
+// Hold a physical grip face above a point. The flight controller supplies the
+// forces, accounts for the carried mass and pays its own battery on every step.
+function batteryServiceAim(job,point){
+ const f=job.flight,grip=rotorPart(job.gripId),s=f.power||flightSnapshot(f);
+ const face=add(grip.p,grip.q.vmult(V(0,-HALF,0)));
+ const height=clamp(s.height+point.y-face.y,.15,3);
+ configureFlight(f,{speed:0,height},true);
+ f.hold=add(s.center,sub(point,face));
+ return Math.hypot(point.x-face.x,point.z-face.z)<.027&&Math.abs(point.y-face.y)<.028&&s.velocity.norm()<.12;
+}
+function tickBatteryService(job){
+ const {rack,belt,gripId,flight}=job,socket=batteryServiceSocket(belt),grip=rotorPart(gripId);
+ if(!socket||!grip||!chargingRacks.includes(rack)||!conveyors.includes(belt)){endBatteryService(job);return;}
+ const carry=robotGrips.get(gripId),bay=rack.bays[job.bay],cell=job.cellId&&rotorPart(job.cellId);
+ const mouth=rackPoint(rack,rackModel.mouthX,.19,rackModel.front+.22);
+ const high=Math.max(.80,socket.p.y+.58);
+ function aim(p,y){return batteryServiceAim(job,V(p.x,y,p.z));}
+ if(job.phase==='watch'){
+  const installed=socket.base.g.parts.filter(isExternalBattery).map(p=>partPose(socket.base.g,p)).find(o=>o.p.distanceTo(socket.p)<.018);
+  if(installed&&installed.part.mood.energy>.14){job.status=belt.running?'Cinta alimentada':'Batería disponible · cinta detenida';return;}
+  if(installed&&externalBatteryPack(installed.part.id)?.parts.length!==1){job.status='El servicio admite baterías de nivel I';return;}
+  const i=rack.bays.findIndex(b=>b.level===1&&b.group&&!b.ejecting&&rackPercent(b.group)>=85);
+  if(i<0){job.status='Esperando una batería nivel I cargada';return;}
+  let empty=-1;
+  if(installed){
+   empty=rack.bays.findIndex(b=>b.level===1&&!b.group);
+   if(empty<0){job.status='Se necesita una bahía libre para la batería usada';return;}
+   }
+  if(!flight.enabled){configureFlight(flight,{route:null,speed:0,height:high},true);if(!startFlight(flight)){job.status=flight.status;return;}}
+  job.bay=i;
+  if(installed){job.returnBay=empty;job.cellId=installed.part.id;job.phase='oldAbove';}
+  else{job.cellId=rack.bays[i].group.parts[0].id;job.phase='rackAbove';}
+  return;
+ }
+ if(job.phase==='landing'&&!flight.enabled){job.phase='watch';return;}
+ if(!flight.enabled){
+  if(carry||!startFlight(flight)){job.status=flight.status;return;}
+ }
+ if(job.phase==='rackAbove'){
+  job.status='Buscando batería en el rack';
+  if(aim(mouth,high))job.phase='present';
+ }else if(job.phase==='present'){
+  if(!bay?.group||bay.group.parts[0].id!==job.cellId){job.phase='watch';return;}
+  const exit=rackExitParts(rack,bay.group)[0].p,front=add(exit,rack.q.vmult(V(0,0,.025)));
+  if(aim(front,exit.y+HALF+.022)&&rackStartEject(rack,job.bay,true))job.phase='pick';
+ }else if(job.phase==='oldAbove'){
+  job.status='Retirando la batería usada';
+  if(!cell){delete job.returnBay;job.phase='watch';return;}
+  if(aim(socket.p,high)){
+   if(!setMechanismPower(socket.base.g,false,{automatic:true})){job.status=belt.status;return;}
+   detachPart(cell,false,true);job.phase='pick';
+  }
+ }else if(job.phase==='pick'){
+  if(!cell||cell.g.parts.length!==1){
+   if(!rack.bays.some(b=>b.ejecting&&b.group?.parts.some(p=>p.id===job.cellId))){delete job.returnBay;job.phase='watch';}
+   return;
+  }
+  job.status='Alineando la pinza con la batería';
+  const p=cell.g.body.position;
+  aim(p,Math.max(.15,p.y+HALF+.024));
+  const check=gripperCheck(gripId);
+  if(check.ok&&check.candidate.g===cell.g&&gripperGrab(gripId)){
+   job.phase='lift';job.source=p.clone();
+  }
+ }else if(job.phase==='lift'||job.phase==='cross'||job.phase==='dock'){
+  if(carry?.g?.parts[0]?.id!==job.cellId){job.phase='pick';return;}
+  const target=job.returnBay===undefined?socket.p:mouth;
+  job.status=job.returnBay===undefined?'Llevando batería a la cinta':'Devolviendo batería al rack';
+  if(job.phase==='lift'){if(aim(job.source,high))job.phase='cross';return;}
+  if(job.phase==='cross'){if(aim(target,high))job.phase='dock';return;}
+  if(job.returnBay!==undefined){
+   if(!aim(mouth,.30))return;
+   releaseGripper(gripId);
+   if(rackInsert(rack,job.returnBay,cell.g,true)){job.returned++;delete job.returnBay;job.phase='watch';}
+   else job.phase='pick';
+  }else{
+   const offset=sub(cell.g.body.position,rotorPart(gripId).p);
+   const faceY=rotorPart(gripId).q.vmult(V(0,-HALF,0)).y;
+   aim(V(target.x-offset.x,0,target.z-offset.z),target.y-offset.y+faceY+.009);
+   if(cell.g.body.position.distanceTo(target)>.040)return;
+   releaseGripper(gripId);
+   const rotation=socket.base.q.mult(cell.part.q.inverse());
+   const placed=weld({source:cell.g,target:socket.base.g,quaternion:rotation,position:sub(target,rotation.vmult(cell.part.offset))},{sound:false,automatic:true});
+   if(!placed){job.phase='pick';return;}
+   job.installed++;job.phase='park';
+   job.status=setMechanismPower(placed,true,{automatic:true})?'Batería instalada':'Batería instalada · '+belt.status;
+  }
+ }else if(job.phase==='park'){
+  if(aim(socket.p,high)){job.phase='standby';}
+ }else if(job.phase==='standby'){
+  const parking=rackPoint(rack,.48,0,.55);
+  if(aim(parking,high)){requestFlightLanding(flight);job.phase='landing';}
+ }
+}
+function factoryFixture(p,size,color){
+ return storyWall(V(...p),mul(V(...size),.5),{color});
+}
+function factoryWire(tank,end,points=[]){
+ const start={kind:'reservoir',id:tank.id},count=Math.ceil(powerPort(start).distanceTo(powerPort(end))/2)+1;
+ const materials=Array.from({length:count},()=>{const id=allocateUnitId();return {id,shape:'cube',weight:1,mood:newMood(id),p:V(),q:Q()};});
+ const result=connectPowerCable(start,end,points,materials);
+ if(!result.ok)throw Error(result.error);
+}
+function buildFactoryPlant(plant){
+ function requirePart(value,name){if(!value)throw Error('No se pudo instalar '+name+'.');return value;}
+ setRoom({width:8,length:8,height:4,partLimit:700,cargoLimit:32});
+ workshopPlacement={x:-2.62,z:-1.55,angle:Math.PI/2};setupWorkshop();
+ const entry={wall:'west',slot:4},steps=['straight','straight','right','straight','straight'];
+ const cells=tubes.trace(room,entry,steps,tubeOccupied);
+ const line=tubeAddLine(entry,steps,'south',cells);plant.line=line;
+ const out=line.path.outlet,inlet=line.path.inlet;
+ const pickup=V(out.x,.222,out.z-.49),tilt=.40,rotation=Q();rotation.setFromAxisAngle(V(0,0,1),tilt);
+ const catchColor=[.27,.37,.38],edge=[.39,.49,.49];
+ factoryFixture([pickup.x,.035,out.z-.399],[.23,.07,.29],catchColor);
+ factoryFixture([pickup.x,.098,pickup.z-.068],[.23,.088,.025],edge);
+ factoryFixture([pickup.x-.103,.10,out.z-.41],[.018,.075,.27],edge);
+ const armPlan=robotArmBlueprintTemplate(),base=armPlan.groups[0].parts[0],gripPart=armPlan.groups.flatMap(g=>g.parts).find(p=>p.gripper);
+ const carKey=26,carP=V(base.p[0],base.p[1],base.p[2]-.09);
+ armPlan.groups[0].parts.push({key:carKey,shape:'cube',weight:1,p:carP.toArray(),q:[0,0,0,1],rail:'car'});
+ const face=add(V(...gripPart.p),V(0,-HALF,0)),origin=sub(pickup,rotation.vmult(face));
+ requirePart(spawnSavedMechanism(armPlan,add(origin,V(0,-.003,.12)),rotation),'el brazo del riel');
+ const arm=robotArms.at(-1),car=rotorPart([...railCars.keys()].at(-1)),n=12,travel=(n-1)*CUBE_SIZE;
+ const middle=add(car.p,rotation.vmult(V(travel/2,-HALF,-rails.offset*CUBE_SIZE)));
+ const guide=requirePart(spawnSavedMechanism(rails.recipe('guide',CUBE_SIZE,n),sub(middle,V(0,.003,.12)),rotation),'la guía inclinada');
+ requirePart(railDock(guide,car),'el adaptador');railSet(car,{speed:32,capacity:40,action:'hold'});
+ plant.arm=arm;plant.car=car;plant.railPhase='pickup';
+ const drop=add(pickup,rotation.vmult(V(travel,0,0)));
+ const assemblyOrigin=V(drop.x+.83,0,drop.z-.63);
+ requirePart(spawnSavedMechanism(assemblerBlueprintTemplate(),assemblyOrigin),'el acoplador');
+ plant.station=assemblerStations()[0];
+ const feed=(x,z)=>{const f=requirePart(createCeilingFeeder(V(x,2,z)),'la toma');
+  configureFeeder(f,{height:2,shape:'cube',rate:10,idle:600,enabled:false});f.wait=.1;return f;};
+ const a=conveyorPortWorld(plant.station.A,'entry');
+ plant.sources=[feed(inlet.x+inlet.n[0]*.43,inlet.z+inlet.n[2]*.43),feed(a.p.x+.12,a.p.z)];
+ const port=conveyorPortWorld(plant.station.C,'exit').p;
+ const pad=V(port.x+.19,.21,port.z);
+ factoryFixture([pad.x,.140,pad.z],[.35,.280,.34],catchColor);
+ factoryFixture([pad.x+.146,.321,pad.z],[.022,.10,.34],edge);
+ for(const sign of [-1,1])factoryFixture([pad.x,.315,pad.z+sign*.158],[.31,.077,.018],edge);
+ plant.pad=pad;
+ const finalPoint=V(room.width/2-hub.size.depth-.272,0,.04);
+ const finalPlan=conveyorBlueprintTemplate('straight',true),socket=finalPlan.groups[0].parts[0],cellKey=mechanismPartCount(finalPlan);
+ finalPlan.groups[0].parts.push({key:cellKey,shape:'cube',weight:1,p:[socket.p[0],socket.p[1]+CUBE_SIZE,socket.p[2]],q:[0,0,0,1],battery:{pack:cellKey,enabled:true}});
+ requirePart(spawnSavedMechanism(finalPlan,finalPoint),'la cinta de entrega');plant.final=conveyors.at(-1);
+ const used=rotorPart(plant.final.baseId).g.parts.find(isExternalBattery);
+ used.mood.energy=.10;plant.usedId=used.id;
+ plant.tray=requirePart(createHubTray({wall:'east',u:.04,v:.034}),'la bandeja del HUB');
+ plant.tray.rows=[{kind:'package',count:1,repeat:3}];
+ const tank=requirePart(createPowerReservoir(V(-.80,0,-.72),{enabled:true}),'el depósito');
+ const rack=requirePart(createChargingRack(V(.48,0,-1.20)),'el rack');plant.rack=rack;
+ factoryWire(tank,{kind:'rack',id:rack.id},[V(-.14,.16,-1.62),V(.48,.16,-1.62)]);factoryWire(tank,{kind:'part',id:plant.station.A.baseId});
+ for(const i of [0,1]){
+  const id=allocateUnitId(),p=rackPoint(rack,rackModel.mouthX,rackModel.height(i),.5);
+  const g=makeGroup([{id,shape:'cube',weight:1,p,q:Q(),mood:{...newMood(id),energy:i?.7:.96,externalBattery:{version:1,ownerId:id,packId:id,enabled:false}}}]);
+  requirePart(rackInsert(rack,i,g),'la batería');
+ }
+ requirePart(farmDesignateWall({wall:'north',u:-1.65,v:1.15}),'el condensador');
+ for(let i=0;i<4;i++)requirePart(farmWallInsertWorker(mineralFarm,i,addQubit([-1.6+i*.12,HALF+.003,-3],1)),'el equipo del condensador');
+ farmWallSetAutomatic(mineralFarm,true);
+ const service=factoryDrone(.95,-.53,0,true);plant.service=requirePart(startBatteryService(rack,plant.final,service.grip),'el servicio de baterías');
+ const start=V(pad.x-.05,.395,pad.z),end=V(finalPoint.x-.11,.66,finalPoint.z);
+ const delivery=factoryDrone(start.x,start.z+.48);plant.delivery=delivery;
+ const system=getTrajectorySystem();
+ const q=Q();q.setFromAxisAngle(V(0,0,1),Math.PI/2);
+ const beacon=p=>{const id=allocateUnitId();return makeGroup([{id,shape:'cube',weight:1,p:V(p.x,HALF+.002,p.z-.35),q,mood:{...newMood(id),trajectory:{version:1,level:1,face:0,role:'beacon',routeId:null}}}]).parts[0].id;};
+ delivery.receiver.mood.trajectory={version:1,level:1,face:0,role:'receiver',routeId:null};onTrajectoryPartChanged(delivery.group,delivery.receiver);
+ const route=system.createStart(beacon(start));requirePart(route.ok,'la baliza de origen');
+ requirePart(system.pair(route.routeId,beacon(end)).ok&&system.assign(delivery.receiver.id,route.routeId).ok,'el cubo de trayectoria');
+ const waypoint=(p,y,action)=>({x:p.x,y,z:p.z,action,wait:0});
+ plant.waypoints=[waypoint(start,start.y,'pick'),waypoint(start,.85,'pass'),waypoint(end,.85,'pass'),waypoint(end,end.y,'drop')];
+ plant.sources.forEach(f=>f.enabled=false);
+ clearSelection();resetGameInputs();posture.height=EYE_HEIGHT;bobHeight=0;bobSide=0;
+ position.splice(0,3,-2.80,EYE_HEIGHT,.72);camera.splice(0,3,...position);yaw=-2.12;pitch=-.31;
+ document.getElementById('notice').textContent='';
+}
+function factoryPlantTick(dt){
+ const f=factoryPlant;if(!f||f.phase!=='running')return;
+ f.clock+=dt;f.scan-=dt;if(f.scan>0)return;f.scan=.10;
+ const s=f.car.part.mood.rail,grip=f.arm.gripperId;
+ if(f.railPhase==='pickup'){
+  const check=gripperCheck(grip);
+  if(check.ok&&check.candidate.body.velocity.norm()<.14&&feederDrops.get(check.candidate.g)?.source===f.sources[0].id&&gripperGrab(grip)){
+   railCommand(f.car,'out');f.railPhase='out';
+  }
+ }else if(f.railPhase==='out'&&s.phase==='idle'){
+  releaseGripper(grip);railCommand(f.car,'back');f.railPhase='back';f.transfers++;
+ }else if(f.railPhase==='back'&&s.phase==='idle')f.railPhase='pickup';
+ const product=robotGrips.get(f.delivery.grip)?.g;
+ if(product&&assemblerOriginals(product))f.picked.add(product.parts[0].id);
+ for(const [i,source] of f.sources.entries())source.enabled=f.issued[i].length<Math.min(hub.total(f.tray.rows),f.picked.size+1);
+ if(!f.routeStarted&&f.clock>.8){
+  const sys=getTrajectorySystem(),id=f.delivery.receiver.id,edited=sys.edit(id,f.waypoints,true),result=edited.ok?sys.start(id):edited;
+  f.routeStarted=result.ok;f.routeMessage=result.message;
+ }
+ if(!f.finishing&&f.tray.done===hub.total(f.tray.rows)&&f.tray.phase==='open'){
+  f.finishing=true;getTrajectorySystem().stop(f.delivery.receiver.id,'Pedido completo');requestFlightLanding(f.delivery.flight);
+ }
+ if(f.finishing&&!f.delivery.flight.enabled){
+  f.phase='complete';gameMode('plant');pause(false);document.getElementById('plant-restart').focus({preventScroll:true});
+ }
+ factoryPlantHUD();
+}
+function factoryPlantHUD(){
+ const f=factoryPlant;if(!f)return;
+ const ready=f.phase==='ready',running=f.phase==='running',paused=f.phase==='paused',complete=f.phase==='complete';
+ const hud=document.getElementById('plant-panel');
+ const heldProduct=f.delivery&&robotGrips.has(f.delivery.grip);
+ const guide=ready?'Primordial · «Sigue el primer cubo desde el túnel. Nos vemos en la bandeja».':'';
+ const totals=f.tray?hub.total(f.tray.rows):3;
+ const score=(f.tray?.done||0)+' / '+totals+' bandejas   ·   '+f.credits+' dodecaedros';
+ const details=f.finishing&&running?'Pedido entregado · dron aterrizando':running?(f.car.g.railStatus||f.service.status)+' · '+(heldProduct?'Dron llevando un par':f.transfers+' traslados por riel'):'';
+ const stamp=[f.phase,score,details,f.showTube,f.error].join('|');
+ if(f.hudStamp===stamp)return;f.hudStamp=stamp;
+ hud.hidden=false;hud.dataset.expanded=String(!running);
+ document.getElementById('plant-title').textContent=({ready:'Planta autónoma',paused:'Planta en pausa',complete:'Pedido completado',error:'Montaje detenido'})[f.phase]||'Planta en marcha';
+ document.getElementById('plant-summary').textContent=f.error||guide||score;
+ document.getElementById('plant-stations').textContent=details||(complete?'6 cubos entregados · 12 dodecaedros por completar el pedido':ready||paused?'Camina con '+walkingInputLabel()+(gamepadActive?' y mira con el stick derecho.':' y arrastra la vista para mirar.'):'');
+ document.getElementById('plant-play').hidden=!ready&&!paused;
+ document.getElementById('plant-play').textContent=ready?'Play':'Continuar';
+ document.getElementById('plant-pause').hidden=!running;
+ const tube=document.getElementById('plant-tube');tube.hidden=complete||f.phase==='error';tube.setAttribute('aria-pressed',String(!!f.showTube));tube.textContent=f.showTube?'Ocultar túnel':'Ver túnel';
+ document.getElementById('plant-restart').hidden=ready||running;
+ document.getElementById('plant-exit').hidden=running;
+}
+function openFactoryPlant(){
+ if(story.transition||(!factoryPlant&&!['menu','boot'].includes(story.mode)))return false;
+ if(!factoryPlant&&story.started&&!saveBeforeSwitch())return false;
+ const previous=factoryPlant?.previous||{settings:{...settings},moods:{...moodSettings},alpha:{...alphaSettings},serial};
+ clearNarrativeScene();gameScene('lab');gameMode('playing');story.started=true;story.phase='factory-plant';panel.hidden=true;ui.veil.style.opacity='0';
+ Object.assign(settings,freshLabDefaults.settings);world.gravity.y=-settings.gravity;world.defaultContactMaterial.friction=settings.friction;world.defaultContactMaterial.restitution=settings.bounce;
+ const f=factoryPlant={previous,phase:'ready',clock:0,scan:0,issued:[[],[]],picked:new Set(),transfers:0,credits:0,profile:QBitsWorkshop.normalizeProfile({})};
+ document.body.dataset.factoryPlant='true';
+ try{buildFactoryPlant(f);}catch(e){f.phase='error';f.error=e.message;console.error('Planta autónoma',e);}
+ gameMode('plant');pause(false);resetSimulationClock(performance.now(),true);factoryPlantHUD();redraw=true;
+ document.getElementById(f.phase==='error'?'plant-restart':'plant-play').focus({preventScroll:true});return true;
+}
+function playFactoryPlant(){
+ const f=factoryPlant;if(!f||!['ready','paused'].includes(f.phase))return false;
+ gameMode('playing');
+ if(f.phase==='ready'){
+  const problem=startHubOrder();
+  if(problem||!setMechanismPower(rotorPart(f.final.baseId).g,true)||!setMechanismPower(rotorPart(f.station.A.baseId).g,true)){f.error=problem||f.station.A.status;f.phase='error';gameMode('plant');factoryPlantHUD();return false;}
+ }
+ f.phase='running';resetSimulationClock();factoryPlantHUD();canvas.focus({preventScroll:true});return true;
+}
+function pauseFactoryPlant(){
+ if(!factoryPlant||factoryPlant.phase!=='running')return;
+ factoryPlant.phase='paused';gameMode('plant');pause(false);factoryPlantHUD();document.getElementById('plant-play').focus({preventScroll:true});
+}
+function leaveFactoryPlant(){
+ if(!factoryPlant)return;
+ const prev=factoryPlant.previous;clearNarrativeScene();factoryPlant=null;delete document.body.dataset.factoryPlant;
+ document.getElementById('plant-panel').hidden=true;
+ Object.assign(settings,prev.settings);Object.assign(moodSettings,prev.moods);Object.assign(alphaSettings,prev.alpha);serial=prev.serial;
+ world.gravity.y=-settings.gravity;world.defaultContactMaterial.friction=settings.friction;world.defaultContactMaterial.restitution=settings.bounce;
+ gameScene('intro');story.started=false;saveSession.labActive=false;saveSession.campaignActive=false;showMain();touchNavigation?.sync();
+}
+
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 window.QBitsGame={
   missions:{enter:enterAutomationMission,snapshot:missionSnapshot,requestMaterial:missionRequestMaterial,prepare:missionPrepare,start:missionStartAttempt,stop:missionStopAttempt,help:missionHelp,restore:missionRestoreCheckpoint,repeatSolo:missionRepeatSolo,demo:missionStartDemo,nextContract:missionNextContract,challenge:missionStartChallenge,leaveChallenge:missionLeaveChallenge,storePlan:missionStorePlan},
   sceneEditor:Object.freeze({open:openAuthoringScene,hubExample:openHubExample,capture:captureAuthoringScene,catalog:()=>SCENE_AUTHORING_CATALOG.map(entry=>({...entry})),beginPlacement:beginSceneAuthoringPlacement,cancelPlacement:cancelSceneAuthoringPlacement,placement:()=>sceneAuthoringPlacement?{...sceneAuthoringPlacement,valid:!!creationPreview?.valid,reason:creationPreview?.reason}:null,beginMarker:beginSceneAuthoringMarker,cancelMarker:cancelSceneAuthoringMarker,setMarkers:setSceneAuthoringMarkers,suspendInput:()=>{if(!sceneAuthoringActive)return false;story.intentionalUnlock=true;if(document.pointerLockElement===canvas)document.exitPointerLock();return true;},resumeInput:()=>{if(!sceneAuthoringActive)return false;captureMouse();return true;},spawn:spawnSceneAuthoringItem,isActive:()=>sceneAuthoringActive,exit:()=>{if(!sceneAuthoringActive)return false;showMain();return true;}}),
   culling:{toggle:toggleCulling,toggleObserver:toggleCullingObserver,toggleStats:toggleCullingStats,benchmark:startCullingBenchmark,cancel:cancelCullingBenchmark,snapshot:()=>({enabled:visuals.culling!==false,observer:cullingLab.observer,stats:cullingLab.stats,benchmark:!!cullingLab.benchmark,last:cullingLab.last,result:cullingLab.result})},
+  factory:Object.freeze({open:openFactoryPlant,play:playFactoryPlant,pause:pauseFactoryPlant,leave:leaveFactoryPlant}),
   openBenchmark:()=>playBenchmark.open(),
   quickWake,
   applyPreferences:()=>applyPreferences(savedPreferences),

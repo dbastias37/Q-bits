@@ -2,7 +2,7 @@
 (function(root){
  'use strict';
  const SVG='http://www.w3.org/2000/svg';
- const POINT_ACTIONS={pass:'Pasar',wait:'Esperar',land:'Aterrizar',drop:'Soltar carga'};
+ const POINT_ACTIONS={pass:'Pasar',wait:'Esperar',land:'Aterrizar',drop:'Soltar carga',pick:'Tomar carga'};
  const finite=value=>typeof value==='number'&&Number.isFinite(value);
  const metres=value=>finite(value)?String(Math.round(value*100)/100).replace('.',',')+' m':'—';
  const hasRoute=value=>value?.routeId!==undefined&&value?.routeId!==null&&value?.routeId!=='';
@@ -103,7 +103,7 @@
    const airborne=s.mode==='air';heightLabel.hidden=!airborne;waitLabel.hidden=action.value==='pass';
    height.min=String(finite(s.minHeight)?s.minHeight:.15);height.max=String(finite(s.maxHeight)?s.maxHeight:3);
    wait.max=String(finite(s.maxWait)?s.maxWait:60);
-   const land=action.children[2];land.hidden=!airborne;land.disabled=!airborne;
+   for(const opt of action.children)if(opt.value==='land'||opt.value==='pick'){opt.hidden=!airborne;opt.disabled=!airborne;}
    const blocked=busy||!permission('point-update',s);for(const node of [height,action,wait,buttons.get('point-save'),buttons.get('point-remove')])node.disabled=blocked;
   }
   function refresh(){
@@ -132,7 +132,7 @@
    if(current?.routeId!==draftRoute||pointKey(point)!==draftKey){dirty=false;draft=null;refresh();message('El recorrido cambió. Revisa este punto antes de guardarlo.',true);return false;}
    const choice=action.value,seconds=wait.value===''?NaN:Number(wait.value),altitude=height.value===''?NaN:Number(height.value),airborne=current.mode==='air';
    const low=finite(current.minHeight)?current.minHeight:.15,high=finite(current.maxHeight)?current.maxHeight:3;
-   if(!POINT_ACTIONS[choice]||choice==='land'&&!airborne){message('Elige una acción válida para este recorrido.',true);return false;}
+   if(!POINT_ACTIONS[choice]||['land','pick'].includes(choice)&&!airborne){message('Elige una acción válida para este recorrido.',true);return false;}
    if(airborne&&(!Number.isFinite(altitude)||altitude<low||altitude>high)){message('La altura debe estar entre '+metres(low)+' y '+metres(high)+'.',true);return false;}
    const maxWait=finite(current.maxWait)?current.maxWait:60;
    if(choice!=='pass'&&(!Number.isFinite(seconds)||seconds<0||seconds>maxWait)){message('La espera debe estar entre 0 y '+maxWait+' segundos.',true);return false;}
