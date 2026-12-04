@@ -3145,8 +3145,9 @@ function rayPart(origin,dir,pose,max=40,half=pose.half?.x||HALF){
   return {distance:near,point:add(origin,mul(dir,near)),normal:pose.q.vmult(normal)};
  }
  for(const k of ['x','y','z']){
-  if(Math.abs(d[k])<1e-9){if(Math.abs(o[k])>half)return null;continue;}
-  let a=(-half-o[k])/d[k],b=(half-o[k])/d[k],sign=-1;if(a>b){[a,b]=[b,a];sign=1;}
+  const extent=typeof half==='number'?half:half[k];
+  if(Math.abs(d[k])<1e-9){if(Math.abs(o[k])>extent)return null;continue;}
+  let a=(-extent-o[k])/d[k],b=(extent-o[k])/d[k],sign=-1;if(a>b){[a,b]=[b,a];sign=1;}
   if(a>near){near=a;normal=V();normal[k]=sign;}far=Math.min(far,b);if(near>far)return null;
  }return {distance:near,point:add(origin,mul(dir,near)),normal:pose.q.vmult(normal)};
 }
@@ -4664,12 +4665,14 @@ function findCompoundSquareSnap(source,target,limit){
 // an adaptation of a cube; its active face is local -Y, never an extra body.
 const robotArms=[],robotGrips=new Map(),robotWorkingParts=new Set(),gripperFormCache=new WeakMap();let robotArmSerial=0;
 const GRIPPER_MIN_REACH=1.8,GRIPPER_MAX_REACH=5;
+const GRIPPER_GRID_HALF=1.5*CUBE_SIZE;
 const robotJointName=i=>['Base','Hombro','Codo','Muñeca'][i]||'Eje '+(i+1);
 function gripperReach(config){return (config.reachCm??GRIPPER_MAX_REACH)/100;}
 function copyGripperConfig(input={}){
- return {version:1,mode:input.mode??'any',color:input.color??'#f4f4f1',targetId:input.targetId??null,shape:input.shape??'cube',capacity:input.capacity??4,reachCm:input.reachCm??GRIPPER_MAX_REACH,...(input.formSignature?{formSignature:input.formSignature}:{})};
+ return {version:1,mode:input.mode??'any',color:input.color??'#f4f4f1',targetId:input.targetId??null,shape:input.shape??'cube',capacity:input.capacity??4,reachCm:input.reachCm??GRIPPER_MAX_REACH,spatialPickup:input.spatialPickup??true,...(input.formSignature?{formSignature:input.formSignature}:{})};
 }
 function validGripperConfig(input){
+ if(input?.spatialPickup!==undefined&&typeof input.spatialPickup!=='boolean')return false;
  return !!input&&typeof input==='object'&&!Array.isArray(input)&&input.version===1&&['any','color','piece','shape','form'].includes(input.mode)&&/^#[0-9a-f]{6}$/i.test(input.color)&&(['cube','pyramid','tetra','coupler'].includes(input.shape))&&(input.targetId===null||Number.isSafeInteger(input.targetId)&&input.targetId!==0)&&Number.isInteger(input.capacity)&&input.capacity>=1&&input.capacity<=MAX_QUBITS&&(input.reachCm===undefined||Number.isFinite(input.reachCm)&&input.reachCm>=GRIPPER_MIN_REACH&&input.reachCm<=GRIPPER_MAX_REACH)&&(input.formSignature===undefined||typeof input.formSignature==='string'&&input.formSignature.length<=512000)&&(input.mode!=='form'||!!input.formSignature);
 }
 function robotGripperHit(partOrId){return rotorPart(typeof partOrId==='object'?partOrId.id:partOrId);}
@@ -4679,7 +4682,7 @@ function configureGripper(partOrId,patch={}){
  if(hit.g.virtualConveyor){const conveyor=hit.g.virtualConveyor.conveyor;if(conveyor.running){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para modificarla.');return false;}materializeConveyor(conveyor);refreshRotors();}
  const arm=robotArmForGroup(hit.g);if(arm&&(arm.running||arm.jogging))stopRobotArm(arm,'Detenido para ajustar el agarre');
  const grip=robotGrips.get(hit.part.id);
- if(grip&&(Object.keys(patch).some(key=>key!=='capacity')||grip.weight>config.capacity))releaseGripper(hit.part.id);
+ if(grip&&(Object.keys(patch).some(key=>key!=='capacity'&&key!=='spatialPickup')||grip.weight>config.capacity))releaseGripper(hit.part.id);
  if(grip&&robotGrips.has(hit.part.id))for(const equation of grip.constraint.equations){
   equation.maxForce=Math.max(12,config.capacity*5);equation.minForce=-equation.maxForce;
  }
@@ -4712,15 +4715,53 @@ function gripperMatches(config,candidate){
  if(config.mode==='form')return !!candidate.g&&gripperFormSignature(candidate.g)===config.formSignature;
  return gripperColor(candidate)===config.color.toLowerCase();
 }
+function robotBodiesInBounds(box){
+ const bodies=[];
+ world.broadphase.aabbQuery(world,new CANNON.AABB({lowerBound:box.min,upperBound:box.max}),bodies);
+ return bodies;
+}
+function gripperNearby(hit,width,depth,back){
+ return robotBodiesInBounds(gripperAreaBounds(hit,width,depth,back));
+}
+function gripperAreaBounds(hit,width,depth,back){
+ const p=add(hit.p,hit.q.vmult(V(0,-HALF+(back-depth)/2,0)));
+ return collisionPoseBounds({p,q:hit.q,half:V(width,(back+depth)/2,width)});
+}
+function gripperSolids(hit,candidate,width,depth,back){
+ const g=candidate.g;
+ if(!g)return [cargoPose(candidate.cargo)];
+ if(g.parts.length<=8)return poses(g);
+ const b=g.body,local={p:b.pointToLocalFrame(hit.p),q:b.quaternion.inverse().mult(hit.q)};
+ const entries=[];
+ collisionIndexSome(partQueryIndex(g),gripperAreaBounds(local,width,depth,back),entry=>{
+  entries.push(entry);return false;
+ });
+ return entries.sort((a,b)=>a.index-b.index).map(entry=>partPose(g,entry.part));
+}
+function gripperCandidate(body,component,config,detailed=false){
+ const g=body.qubitGroup,cargo=body.cargoRef;
+ if(body.world!==world||(!g&&!cargo)||g&&(!liveGroups.has(g)||component.includes(g)))return null;
+ const busy=g?cubeIsHeld(g)||g.robotHeld||g.robotGrip||g.blueprintJob||g.route||g.haulJob||g.cooler||g.pin||railLocked(g)||body.type!==CANNON.Body.DYNAMIC||!!rotorForGroup(g):
+  cargo===farmHand||cargo.job||cargo.pin||cargo.robotHeld||cargo.intake!=null;
+ if(busy&&!detailed)return null;
+ const weight=g?totalWeight(g):cargo.required||cargo.side**3;
+ if(weight>config.capacity&&!detailed)return null;
+ const candidate={g,cargo,body,weight,busy};
+ if(g){
+  const part=config.mode==='form'?(gripperMatches(config,candidate)?g.parts[0]:null):g.parts.find(part=>gripperMatches(config,{g,part}));
+  candidate.part=part||g.parts[0];candidate.matches=!!part;
+ }else candidate.matches=gripperMatches(config,candidate);
+ return candidate.matches||detailed?candidate:null;
+}
 function gripperFaceDistance(hit,candidate,reach=.13,anchor=null){
- const inverse=hit.q.inverse(),normal=hit.q.vmult(V(0,-1,0)),solids=candidate.g?poses(candidate.g):[cargoPose(candidate.cargo)];let nearest=Infinity;
+ const inverse=hit.q.inverse(),normal=hit.q.vmult(V(0,-1,0)),solids=gripperSolids(hit,candidate,HALF,reach,.016);let nearest=Infinity;
  // Inspect each solid, not a group's bounding box: hollow forms keep their holes.
  for(const pose of solids){
   const local=corners(pose).map(p=>inverse.vmult(sub(p,hit.p))),min=V(Infinity,Infinity,Infinity),max=V(-Infinity,-Infinity,-Infinity);
   for(const p of local)for(const axis of ['x','y','z']){min[axis]=Math.min(min[axis],p[axis]);max[axis]=Math.max(max[axis],p[axis]);}
   if(min.x>HALF-.005||max.x< -HALF+.005||min.z>HALF-.005||max.z< -HALF+.005||max.y> -HALF+.015)continue;
   for(const x of [0,-.03,.03])for(const z of [0,-.03,.03]){
-   const origin=add(hit.p,hit.q.vmult(V(x,-HALF+.015,z))),contact=rayPart(origin,normal,pose,reach);
+   const origin=add(hit.p,hit.q.vmult(V(x,-HALF+.015,z))),contact=rayPart(origin,normal,pose,reach,pose.half||HALF);
    if(!contact)continue;
    const distance=Math.max(0,contact.distance-.015);
    if(distance<nearest-1e-8){nearest=distance;if(anchor)anchor.copy(contact.point);}
@@ -4732,8 +4773,14 @@ function gripperPathClear(hit,candidate,component){
  const gap=candidate.distance;if(gap<.002)return true;
  const probe={p:add(hit.p,hit.q.vmult(V(0,-HALF-gap/2,0))),q:hit.q,half:V(.033,Math.max(.0005,gap/2-.0005),.033)};
  if(puzzleObstacleBounds().some(w=>obbOverlap(probe,{p:w.p,q:w.q||Q(),half:w.half},.0002)))return false;
- if(groups.some(g=>g!==candidate.g&&!component.includes(g)&&poses(g).some(p=>obbOverlap(probe,p,.0002))))return false;
- return !cargos.some(c=>c!==candidate.cargo&&obbOverlap(probe,cargoPose(c),.0002));
+ const region=collisionPoseBounds(probe);
+ return !robotBodiesInBounds(region).some(body=>{
+  if(body===candidate.body)return false;
+  const g=body.qubitGroup;
+  if(g&&!component.includes(g))return physicalCollisionParts(g).some(e=>boundsOverlap(region,e)&&obbOverlap(probe,e.pose,.0002));
+  if(body.familyRef)return obbOverlap(probe,familyPose(body.familyRef),.0002);
+  return body.cargoRef&&obbOverlap(probe,cargoPose(body.cargoRef),.0002);
+ });
 }
 function gripperSupply(hit){
  const external=externalBatterySummary(hit.g);return external.active?{...external,parts:external.cells}: {active:false,parts:[hit.part],storedJ:hit.part.mood.energy*gameBatteryCapacity(hit.part)};
@@ -4761,26 +4808,20 @@ function releaseGripper(partOrId){
 }
 // The same read-only check explains failed pickups and gates the real grip.
 // Long-range measurement is requested only from the paused panel, never per frame.
-function gripperCheck(partOrId,detailed=false){
+function gripperCheck(partOrId,detailed=false,nearby=null){
  const fail=(code,message)=>({ok:false,code,message});
  const hit=robotGripperHit(partOrId),config=hit?.part.mood.gripper;
  if(!hit||!validGripperConfig(config))return fail('missing','Selecciona un cubo de agarre.');
  if(robotGrips.has(hit.part.id))return fail('holding','Ya sostiene un objeto. Pulsa Soltar antes de probar otra toma.');
- const component=rotorConnectedGroups([hit.g]),heldGroups=new Set((held?.items||[]).map(item=>item.g));
- if(component.some(g=>heldGroups.has(g)))return fail('held-arm','Suelta el brazo de tu mano antes de iniciarlo.');
+ const component=rotorConnectedGroups([hit.g]);
+ if(component.some(cubeIsHeld))return fail('held-arm','Suelta el brazo de tu mano antes de iniciarlo.');
  if(gripperSupply(hit).storedJ<.05)return fail('energy','Agarre sin energía. Recarga o acopla y activa una batería.');
- const candidates=[],reach=gripperReach(config),limit=reach+.00001,rangeText=(reach*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm';
+ const candidates=[],reach=gripperReach(config),limit=reach+.00001;
  const arm=robotArms.find(a=>a.gripperId===hit.part.id);
  const capacity=arm?robotLiftCapacity(config,robotArmRotors(arm)):config.capacity;
  const search=detailed ? .8 : .13;
- for(const g of groups){if(component.includes(g))continue;
-  const part=config.mode==='form'?(gripperFormSignature(g)===config.formSignature?g.parts[0]:null):g.parts.find(part=>gripperMatches(config,{g,part}));
-  const candidate={g,part:part||g.parts[0],body:g.body,weight:totalWeight(g),matches:!!part,busy:heldGroups.has(g)||g.robotHeld||g.blueprintJob||g.route||g.haulJob||g.cooler||g.body.type!==CANNON.Body.DYNAMIC||!!rotorForGroup(g)};
-  if(!detailed&&(candidate.busy||!part||candidate.weight>config.capacity))continue;
-  const contact=V(),distance=gripperFaceDistance(hit,candidate,search,contact);if(distance<Infinity)candidates.push({...candidate,distance,contact});
- }
- for(const cargo of cargos){const candidate={cargo,body:cargo.body,weight:cargo.required||cargo.side**3,busy:!!(cargo===farmHand||cargo.job||cargo.robotHeld||cargo.intake!=null)};candidate.matches=gripperMatches(config,candidate);
-  if(!detailed&&(candidate.busy||!candidate.matches||candidate.weight>config.capacity))continue;
+ for(const body of nearby||gripperNearby(hit,HALF,search,.016)){
+  const candidate=gripperCandidate(body,component,config,detailed);if(!candidate)continue;
   const contact=V(),distance=gripperFaceDistance(hit,candidate,search,contact);if(distance<Infinity)candidates.push({...candidate,distance,contact});
  }
  candidates.sort((a,b)=>a.distance-b.distance||(a.part?.id||a.cargo.id)-(b.part?.id||b.cargo.id));
@@ -4790,7 +4831,7 @@ function gripperCheck(partOrId,detailed=false){
   if(problem)return fail('energy',problem);
   return {ok:true,code:'ready',message:'Objeto al alcance ('+(chosen.distance*100).toFixed(1)+' cm) · '+chosen.weight.toFixed(1)+' / '+capacity+' u.',candidate:chosen};
  }
- const nearest=candidates[0];
+ const nearest=candidates[0],rangeText=String(+(reach*100).toFixed(1)).replace('.',',')+' cm';
  if(!nearest)return fail('alignment','Sin objeto frente a la cara naranja. Centra un cubo suelto frente a ella. Alcance: '+rangeText+'.');
  if(nearest.busy)return fail('busy','Objeto ocupado o articulado. Suéltalo y detén sus órdenes; prueba con un cubo suelto.');
  if(!nearest.matches)return fail('filter','El objeto no coincide con el filtro. Elige Cualquier sólido y pulsa Aplicar filtro y alcance.');
@@ -4801,7 +4842,10 @@ function gripperCheck(partOrId,detailed=false){
 }
 function gripperGrab(partOrId,feedback=null){
  const check=gripperCheck(partOrId);if(feedback)Object.assign(feedback,check);if(!check.ok)return false;
- const hit=robotGripperHit(partOrId),config=hit.part.mood.gripper,chosen=check.candidate;
+ return gripperAttach(robotGripperHit(partOrId),check.candidate);
+}
+function gripperAttach(hit,chosen){
+ const config=hit.part.mood.gripper;
  if(!spendGripperEnergy(hit,.05))return false;
  const contact=chosen.contact;
  const constraint=robotLockConstraint(hit.g.body,chosen.body,Math.max(12,config.capacity*5));
@@ -4891,6 +4935,7 @@ function registerRobotArm(gripperId){
 function configureRobotArm(arm,patch={}){if(!robotArms.includes(arm)||patch.repeat!==undefined&&typeof patch.repeat!=='boolean')return false;if(patch.repeat!==undefined)arm.repeat=patch.repeat;return true;}
 function stopRobotArm(arm,reason='Detenido',blocked=false){
  if(!robotArms.includes(arm))return false;arm.running=false;arm.jogging=false;arm.waypoints=[];arm.state=blocked?'blocked':'idle';arm.status=reason;redraw=true;
+ arm.pickFrame=null;arm.placeFrame=null;arm.pickTarget=null;arm.pickMisses=null;arm.dropAnchor=null;
  // Stopping is safe inside a weld transaction, while an old body may already
  // be absent. Do not refresh/prune the shared topology until rebuilding ends.
  for(const rotor of robotArmRotors(arm)){rotor.enabled=false;rotor.actualRpm=0;rotor.driveVelocity=0;rotor.constraint?.disableMotor();unpinRotor(rotor);for(const g of rotorGroups(rotor))if(g){g.body.angularVelocity.set(0,0,0);g.body.wakeUp();}}
@@ -4939,11 +4984,136 @@ function jogRobotArm(arm,index,degrees){
 function startRobotArm(arm){
  if(!robotArms.includes(arm)||arm.running||arm.jogging||robotGrips.has(arm.gripperId))return false;
  if(!robotPoseValid(arm.poses.pick,arm.joints.length)||!robotPoseValid(arm.poses.place,arm.joints.length)){if(arm)arm.status='Guarda primero las posturas Tomar y Dejar';return false;}
- if(!robotBeginMotion(arm,arm.poses.home||arm.poses.pick))return false;rememberMechanismRun(robotGripperHit(arm.baseId).g,'arm',arm);arm.state=arm.poses.home?'home':'return';arm.status=arm.poses.home?'Yendo a la posición inicial':'Volviendo a Tomar';return true;
+ if(!robotBeginMotion(arm,arm.poses.home||arm.poses.pick))return false;
+ robotRememberPickupArea(arm);rememberMechanismRun(robotGripperHit(arm.baseId).g,'arm',arm);arm.state=arm.poses.home?'home':'return';arm.status=arm.poses.home?'Yendo a la posición inicial':'Volviendo a Tomar';return true;
 }
 function robotTargetError(rotor,target){
  const current=robotRelativePose(rotor),difference=new CANNON.Quaternion(...target).mult(current.inverse()),axis=V(0,1,0);
  let error=2*Math.atan2(V(difference.x,difference.y,difference.z).dot(axis),difference.w);while(error>Math.PI)error-=2*Math.PI;while(error< -Math.PI)error+=2*Math.PI;return error;
+}
+// Keep A in the chassis frame so a mounted wrist scans the taught square even
+// when the support moves. The correction is a temporary motor destination.
+function robotPickupFrame(arm,base){
+ return {p:base.pointToWorldFrame(arm.pickFrame.p),q:base.quaternion.mult(arm.pickFrame.q)};
+}
+function robotProgramFrame(arm,pose,hit,model){
+ if(!model||!pose)return null;
+ const angles=robotArmRotors(arm).map((r,i)=>robotTargetError(r,pose[i]));
+ for(const link of model.chain)angles[link.index]*=link.sign;
+ const sample=robotKinematicSample(model,angles);
+ return {p:sub(sample.point,mul(sample.normal,HALF)),q:sample.links.at(-1).rotation.mult(hit.part.q)};
+}
+function robotTaughtPickupFrame(arm,hit){
+ return arm.pickFrame?robotPickupFrame(arm,robotGripperHit(arm.baseId).g.body):robotProgramFrame(arm,arm.poses.pick,hit,robotKinematics(arm));
+}
+function robotRememberPickupArea(arm){
+ const hit=robotGripperHit(arm.gripperId);
+ if(hit.part.mood.gripper.spatialPickup===false)return;
+ const base=robotGripperHit(arm.baseId).g.body,model=robotKinematics(arm),frame=robotProgramFrame(arm,arm.poses.pick,hit,model);
+ if(frame)arm.pickFrame={p:base.pointToLocalFrame(frame.p),q:base.quaternion.inverse().mult(frame.q)};
+ const place=robotProgramFrame(arm,arm.poses.place,hit,model);
+ if(place)arm.placeFrame={p:base.pointToLocalFrame(place.p),normal:base.vectorToLocalFrame(place.q.vmult(V(0,-1,0)))};
+}
+function robotPickupSpot(frame,candidate,config){
+ const inverse=frame.q.inverse(),normal=frame.q.vmult(V(0,-1,0)),reach=gripperReach(config);
+ const solids=gripperSolids(frame,candidate,GRIPPER_GRID_HALF,reach+HALF,HALF);
+ let best=null;
+ for(const solid of solids){
+  const local=inverse.vmult(sub(solid.p,frame.p));
+  if(Math.abs(local.x)>GRIPPER_GRID_HALF||Math.abs(local.z)>GRIPPER_GRID_HALF)continue;
+  if(solid.part&&config.mode!=='form'&&!gripperMatches(config,{g:candidate.g,part:solid.part}))continue;
+  const origin=add(frame.p,frame.q.vmult(V(local.x,0,local.z)));
+  const face=rayPart(origin,normal,solid,reach+CUBE_SIZE,solid.half||HALF);
+  if(!face||face.normal.norm2()<.5)continue;
+  const depth=face.distance-HALF,lateral=local.x*local.x+local.z*local.z;
+  const error=Math.max(0,-depth,depth-reach),score=lateral+error*error;
+  const id=solid.part?.id??-candidate.cargo.id;
+  if(best&&(score>best.score||score===best.score&&id>=best.id))continue;
+  const gap=clamp(depth,.35*reach,.65*reach);
+  best={body:candidate.body,id,local:V(local.x,depth,local.z),lateral,score,normal,surface:face.point,point:sub(face.point,mul(normal,gap))};
+ }
+ return best;
+}
+function robotNearbyPickup(arm,hit,frame,bodies){
+ const config=hit.part.mood.gripper,component=rotorConnectedGroups([hit.g]),capacity=robotLiftCapacity(config,robotArmRotors(arm));
+ let best=null;
+ for(const body of bodies){
+  const candidate=gripperCandidate(body,component,config);
+  if(!candidate||candidate.weight>capacity)continue;
+  const spot=robotPickupSpot(frame,candidate,config);
+  if(!spot)continue;
+  const miss=arm.pickMisses?.get(body);
+  if(miss&&simTime<miss.until&&spot.local.distanceSquared(miss.local)<.012**2)continue;
+  if(!best||spot.score<best.score-1e-10||Math.abs(spot.score-best.score)<=1e-10&&spot.id<best.id)best=spot;
+ }
+ return best;
+}
+function robotMissedPickup(arm,spot){
+ (arm.pickMisses||=new WeakMap()).set(spot.body,{local:spot.local,until:simTime+2});
+}
+function robotCarryPickup(arm,hit,candidate,spot=null){
+ if(!gripperAttach(hit,candidate))return;
+ arm.dropAnchor=spot&&candidate.body.pointToLocalFrame(spot.surface);
+ arm.dropCorrections=0;
+ arm.pickMisses=null;arm.pickTarget=null;
+ if(robotSetRoute(arm,arm.poses.place)){arm.state='carry';arm.status='Tomado · llevando a B';}
+}
+function robotAlignPickup(arm,hit,spot){
+ const model=robotKinematics(arm);if(!model)return false;
+ const solution=solveRobotPose(model,spot.point,spot.normal,null,true);
+ // At the workspace boundary, a real face contact may still be achievable
+ // when the exact centre is unreachable. Check the actual solid in both cases.
+ const s=solution.sample;if(!s||s.normal.dot(spot.normal)<.95)return false;
+ const probe={p:sub(s.point,mul(s.normal,HALF)),q:s.links.at(-1).rotation.mult(hit.part.q)};
+ const candidate={g:spot.body.qubitGroup,cargo:spot.body.cargoRef,body:spot.body};
+ candidate.distance=gripperFaceDistance(probe,candidate);
+ if(candidate.distance>gripperReach(hit.part.mood.gripper)||!gripperPathClear(probe,candidate,rotorConnectedGroups([hit.g])))return false;
+ if(!robotSetRoute(arm,solution.pose||robotAnglesToPose(model,solution.angles),{local:true}))return false;
+ arm.pickTarget=spot;arm.state='align';arm.status='Objeto detectado · alineando la pinza';return true;
+}
+function robotScanPickup(arm,hit,base){
+ const config=hit.part.mood.gripper,frame=arm.pickFrame&&robotPickupFrame(arm,base.body);
+ const bodies=frame?gripperNearby(frame,GRIPPER_GRID_HALF,gripperReach(config)+HALF,HALF):null;
+ const check=gripperCheck(arm.gripperId,false,bodies);
+ if(check.code==='energy'||check.code==='held-arm'){stopRobotArm(arm,check.message,true);return;}
+ const spot=frame&&robotNearbyPickup(arm,hit,frame,bodies);
+ const aligned=spot&&check.ok&&check.candidate.body===spot.body&&
+  (spot.lateral<=.018**2||robotPickupSpot(hit,check.candidate,config)?.lateral<=.018**2);
+ if(spot&&!aligned){
+  if(robotAlignPickup(arm,hit,spot))return;
+  robotMissedPickup(arm,spot);
+ }
+ if(check.ok)robotCarryPickup(arm,hit,check.candidate);
+ else if(['blocked','rotor-load'].includes(check.code)&&!spot)stopRobotArm(arm,check.message,true);
+ else if(frame&&bodies.some(b=>arm.pickMisses?.has(b)))arm.status='La muñeca no alcanza el objeto · acércalo al centro de A o despeja el paso';
+ else arm.status=frame?'Esperando en A · deja un objeto compatible dentro de la cuadrícula':check.message;
+}
+function robotAbandonPickup(arm){
+ robotMissedPickup(arm,arm.pickTarget);arm.pickTarget=null;
+ if(robotArmRotors(arm).every((r,i)=>Math.abs(robotTargetError(r,arm.poses.pick[i]))<.05)){
+  arm.target=arm.poses.pick;arm.destination=arm.target;arm.waypoints=[];arm.scan=0;arm.state='wait';arm.status='Esperando otro objeto en A';return;
+ }
+ if(robotSetRoute(arm,arm.poses.pick)){arm.state='return';arm.status='Objetivo perdido · volviendo a buscar en A';}
+}
+function robotFinishAlignment(arm,hit,base){
+ const target=arm.pickTarget,check=gripperCheck(arm.gripperId,false,[target.body]);
+ const spot=check.ok&&robotPickupSpot(robotPickupFrame(arm,base.body),check.candidate,hit.part.mood.gripper);
+ if(spot&&spot.id===target.id){robotCarryPickup(arm,hit,check.candidate,spot);return;}
+ if(check.code==='energy'){stopRobotArm(arm,check.message,true);return;}
+ robotAbandonPickup(arm);
+}
+function robotCenterDelivery(arm,base){
+ const grip=robotGrips.get(arm.gripperId);
+ if(!grip||!arm.dropAnchor||!arm.placeFrame||arm.dropCorrections>=2)return false;
+ const normal=base.vectorToWorldFrame(arm.placeFrame.normal);
+ const difference=sub(base.pointToWorldFrame(arm.placeFrame.p),grip.body.pointToWorldFrame(arm.dropAnchor));
+ const lateral=sub(difference,mul(normal,difference.dot(normal)));
+ if(lateral.norm2()<.012**2||lateral.norm2()>GRIPPER_GRID_HALF**2)return false;
+ const model=robotKinematics(arm);if(!model)return false;
+ const point=add(add(model.point,lateral),mul(normal,-.012));
+ const solution=solveRobotPose(model,point,model.normal,null,true);
+ if(!solution.pose||!robotSetRoute(arm,solution.pose,{local:true}))return false;
+ arm.dropCorrections++;arm.status='Centrando la carga en B';return true;
 }
 function updateRobotArms(dt){
  if(traceCall)traceCall('updateRobotArms');
@@ -4955,19 +5125,25 @@ function updateRobotArms(dt){
   arm.elapsed+=dt;
   if(arm.state==='wait'){
    arm.scan=(arm.scan||0)-dt;
-   if(arm.scan<=0){
-    arm.scan=.10;const feedback={};
-    if(gripperGrab(arm.gripperId,feedback)){if(!robotSetRoute(arm,arm.poses.place))continue;arm.state='carry';arm.elapsed=0;arm.stuck=0;arm.lastError=Infinity;arm.deadline=robotMotionDeadline(arm);arm.status='Tomado · llevando a B';}
-    else if(['blocked','energy','rotor-load'].includes(feedback.code))stopRobotArm(arm,feedback.message,true);
-    else arm.status=feedback.message;
-   }
+   if(arm.scan<=0){arm.scan=.10;robotScanPickup(arm,hit,base.g);}
    continue;
+  }
+  if(arm.state==='align'){
+   arm.scan-=dt;
+   if(arm.pickTarget.body.world!==world){robotAbandonPickup(arm);continue;}
+   if(arm.scan<=0){
+    arm.scan=.1;
+    const config=hit.part.mood.gripper,candidate=gripperCandidate(arm.pickTarget.body,rotorConnectedGroups([hit.g]),config);
+    const spot=candidate&&robotPickupSpot(robotPickupFrame(arm,base.g.body),candidate,config);
+    if(!spot||spot.id!==arm.pickTarget.id||spot.local.distanceSquared(arm.pickTarget.local)>HALF**2){robotAbandonPickup(arm);continue;}
+   }
   }
   const errors=members.map((r,i)=>Math.abs(robotTargetError(r,arm.target[i]))),max=Math.max(...errors),speed=Math.max(...members.map(r=>Math.abs(r.actualRpm||0)));
   arm.settled=max<.05&&speed<1.2?arm.settled+dt:0;
   if(max<arm.lastError-.003){arm.lastError=max;arm.stuck=0;}else arm.stuck+=dt;
   if(arm.elapsed>arm.deadline||max>.1&&(arm.stuck>3||arm.stuck>.4&&members.some(r=>r.stalled))){
-   if(!arm.routeRetried&&arm.destination){robotSetRoute(arm,arm.destination,true);continue;}
+   if(arm.state==='align'){robotAbandonPickup(arm);continue;}
+   if(!arm.routeRetried&&arm.destination){robotSetRoute(arm,arm.destination,{retry:true});continue;}
    stopRobotArm(arm,'Movimiento bloqueado · revisa espacio, fuerza y carga',true);continue;
   }
   if(arm.settled<.12)continue;arm.settled=0;arm.elapsed=0;arm.stuck=0;arm.lastError=Infinity;
@@ -4977,23 +5153,36 @@ function updateRobotArms(dt){
    continue;
   }
   if(arm.jogging){stopRobotArm(arm,'Postura lista · puedes guardarla');continue;}
-  if(arm.state==='return'){arm.state='wait';arm.status='Esperando objeto compatible bajo la cara de agarre';arm.scan=0;}
-  else if(arm.state==='carry'){releaseGripper(arm.gripperId);arm.cycles++;if(!arm.repeat){stopRobotArm(arm,'Ciclo completado');continue;}if(!robotSetRoute(arm,arm.poses.pick))continue;arm.state='return';arm.deadline=robotMotionDeadline(arm);arm.status='Soltado · volviendo a A';}
+  if(arm.state==='return'){
+   arm.state='wait';arm.status='Esperando objeto compatible en A';arm.scan=0;
+  }
+  else if(arm.state==='align')robotFinishAlignment(arm,hit,base.g);
+  else if(arm.state==='carry'){
+   if(robotCenterDelivery(arm,base.g.body))continue;
+   releaseGripper(arm.gripperId);arm.dropAnchor=null;arm.cycles++;
+   if(!arm.repeat){stopRobotArm(arm,'Ciclo completado');continue;}
+   if(!robotSetRoute(arm,arm.poses.pick))continue;arm.state='return';arm.status='Soltado · volviendo a A';
+  }
  }
 }
 function driveRobotArms(dt){
  if(traceCall)traceCall('driveRobotArms');
  for(const arm of robotArms){if(!arm.running&&!arm.jogging)continue;
-  const members=robotArmRotors(arm);for(let i=0;i<members.length;i++){
+  const members=robotArmRotors(arm);
+  const aligning=arm.state==='align',errors=aligning?members.map((r,i)=>robotTargetError(r,arm.target[i])):null;
+  const duration=aligning?Math.max(dt,...members.map((r,i)=>Math.abs(errors[i])/robotJointSpeed(r))):0;
+  for(let i=0;i<members.length;i++){
    const rotor=members[i];if(!rotor.enabled||!rotor.constraint)continue;
-   const reduction=robotJointReduction(rotor),error=robotTargetError(rotor,arm.target[i]),limit=robotJointSpeed(rotor);
+   const reduction=robotJointReduction(rotor),error=aligning?errors[i]:robotTargetError(rotor,arm.target[i]),limit=robotJointSpeed(rotor);
    let brake=arm.jointBrakes.get(rotor.id);
    if(brake&&Math.abs(error)>.05){world.removeConstraint(brake);arm.jointBrakes.delete(rotor.id);brake=null;}
    const brakeTolerance=arm.state==='carry' ? .03 : .012;
    if(!brake&&Math.abs(error)<brakeTolerance&&Math.abs(rotor.actualRpm||0)<1.2){brake=robotJointBrake(rotor);if(brake){arm.jointBrakes.set(rotor.id,brake);world.addConstraint(brake);}}
    if(brake){rotor.driveVelocity=0;rotor.motorImpulse=0;rotor.constraint.disableMotor();continue;}
    const brakingAngle=(12*2*Math.PI/60)/(5*reduction);
-   const speed=-limit*clamp(error/brakingAngle,-1,1);rotor.driveVelocity=speed;rotor.constraint.enableMotor();rotor.constraint.setMotorSpeed(speed);rotor.constraint.setMotorMaxForce(rotor.maxTorque*reduction*dt);
+   let speed=-limit*clamp(error/brakingAngle,-1,1);
+   if(aligning)speed=-Math.sign(error)*Math.min(Math.abs(speed),Math.abs(error)/duration);
+   rotor.driveVelocity=speed;rotor.constraint.enableMotor();rotor.constraint.setMotorSpeed(speed);rotor.constraint.setMotorMaxForce(rotor.maxTorque*reduction*dt);
   }
  }
 }
@@ -5074,11 +5263,15 @@ function robotRouteScene(model,grip){
  const moving=new Set(model.chain.map(link=>link.child)),obstacles=[];
  const reach=model.reach+Math.max(...model.chain.map(link=>link.position.distanceTo(link.pivot)+link.child.body.boundingRadius))+(grip?.body.boundingRadius||0);
  const pad=V(reach,reach,reach),center=model.chain[0].pivot,region={min:sub(center,pad),max:add(center,pad)};
- for(const g of groups)if(!moving.has(g)&&g!==grip?.g&&!g.virtualConveyor&&boundsOverlap(region,physicalGroupBounds(g)))obstacles.push(...rigidCollisionParts(g),...conveyorGroupSurfaces(g).map(collisionEntry));
+ for(const body of robotBodiesInBounds(region)){
+  const g=body.qubitGroup,c=body.cargoRef;
+  if(g&&!moving.has(g)&&g!==grip?.g&&!g.virtualConveyor)obstacles.push(...physicalCollisionParts(g));
+  if(c&&c!==grip?.cargo)obstacles.push(collisionEntry(cargoPose(c)));
+  if(body.familyRef)obstacles.push(collisionEntry(familyPose(body.familyRef)));
+ }
  for(const wall of [...puzzleObstacleBounds(),...alphaObstacles()]){
   const entry=collisionEntry({p:wall.p,q:wall.q||Q(),half:wall.half});if(boundsOverlap(region,entry))obstacles.push(entry);
  }
- for(const c of cargos)if(c!==grip?.cargo&&boundsOverlap(region,cargoBounds(c)))obstacles.push(collisionEntry(cargoPose(c)));
  const wrist=model.chain.at(-1),inverse=wrist.rotation.inverse();
  const load=grip?{offset:inverse.vmult(sub(grip.body.position,wrist.position)),q:inverse.mult(grip.body.quaternion)}:null;
  return (angles,clearance=0)=>{
@@ -5104,7 +5297,7 @@ function robotRouteScene(model,grip){
 
 // Plan in hinge space. A folded posture on either side allows a lift, a
 // base rotation and a descent without dragging the wrist or payload sideways.
-function robotPlanRoute(arm,target){
+function robotPlanRoute(arm,target,localPickup=false){
  const model=robotKinematics(arm);if(!model)return null;
  const members=robotArmRotors(arm),end=members.map((r,i)=>robotTargetError(r,target[i]));
  for(const link of model.chain)end[link.index]*=link.sign;
@@ -5117,7 +5310,24 @@ function robotPlanRoute(arm,target){
   return true;
  };
  const [base,shoulder,elbow,wrist]=model.chain;
- if(!clear(end)){
+ let endpointClear=clear(end);
+ if(grip&&arm.dropAnchor&&arm.placeFrame&&target===arm.poses.place){
+  // Keep the picked surface centred at the taught B even when the payload
+  // was caught off-centre or the loaded joints deflected under gravity.
+  const requested=robotKinematicSample(model,end),tip=requested.links.at(-1),link=tip.link;
+  const offset=link.rotation.inverse().vmult(sub(grip.body.pointToWorldFrame(arm.dropAnchor),link.position));
+  const surface=add(tip.position,tip.rotation.vmult(offset)),chassis=robotGripperHit(arm.baseId).g.body;
+  const normal=chassis.vectorToWorldFrame(arm.placeFrame.normal);
+  const goal=add(chassis.pointToWorldFrame(arm.placeFrame.p),mul(normal,HALF));
+  const centred=add(requested.point,sub(goal,surface));
+  for(const clearance of [.006,.018,.032]){
+   const solution=solveRobotPose(model,sub(centred,mul(normal,clearance)),normal,end,true);
+   if(solution.pose&&clear(solution.angles)){
+    end.splice(0,end.length,...solution.angles);target=solution.pose;endpointClear=true;break;
+   }
+  }
+ }
+ if(!endpointClear){
   // Approaching a loose pickup can leave the braked wrist a few mm lower
   // under gravity. Allow a small lift within the servo settling tolerance.
   if(!shoulder||target!==arm.poses.pick)return null;
@@ -5148,6 +5358,14 @@ function robotPlanRoute(arm,target){
  const yawFirst=[...zero];yawFirst[base.index]=end[base.index];
  const yawLast=[...end];yawLast[base.index]=0;
  for(const mid of [yawFirst,yawLast])if(edge(zero,mid)&&edge(mid,end))return [robotAnglesToPose(model,mid),target];
+ if(localPickup){
+  // Leave the side of an adjacent cube vertically before crossing it.
+  const lift=mul(model.normal,-CUBE_SIZE*.7),atEnd=robotKinematicSample(model,end);
+  const up=solveRobotPose(model,add(model.point,lift),model.normal,zero,true);
+  const across=up.pose&&solveRobotPose(model,add(atEnd.point,lift),atEnd.normal,end,true);
+  if(across?.pose&&edge(zero,up.angles)&&edge(up.angles,across.angles)&&edge(across.angles,end))return [up.pose,across.pose,target];
+  return null;
+ }
  const reverseSweep=()=>{
   const yaw=end[base.index];if(Math.abs(yaw)<.12)return null;
   const around=[...end];around[base.index]-=Math.sign(yaw)*2*Math.PI;
@@ -5169,9 +5387,9 @@ function robotPlanRoute(arm,target){
  }
  return null;
 }
-function robotSetRoute(arm,target,retry=false){
- const route=robotPlanRoute(arm,target);
- if(!route){stopRobotArm(arm,'Recorrido bloqueado · despeja el paso o cambia la altura de la postura en P.',true);return false;}
+function robotSetRoute(arm,target,{retry=false,local=false}={}){
+ const route=robotPlanRoute(arm,target,local);
+ if(!route){if(!local)stopRobotArm(arm,'Recorrido bloqueado · despeja el paso o cambia la altura de la postura en P.',true);return false;}
  arm.destination=target;arm.routeRetried=retry;
  arm.target=route.shift();arm.waypoints=route;arm.elapsed=0;arm.settled=0;arm.stuck=0;arm.lastError=Infinity;
  arm.deadline=robotMotionDeadline(arm);return true;
@@ -5201,7 +5419,7 @@ function robotPoseClear(sample){
  }
  return true;
 }
-function solveRobotPose(model,target,normal,warm=null){
+function solveRobotPose(model,target,normal,warm=null,localPickup=false){
  if(target.distanceTo(model.chain[0].pivot)>model.reach+.004)return {reason:'Fuera del alcance del brazo'};
  const count=model.chain.length,zero=Array(count).fill(0),radial=sub(target,model.chain[0].pivot),from=sub(model.point,model.chain[0].pivot),axis=model.chain[0].axis;
  const yaw=Math.atan2(axis.dot(from.cross(radial)),from.dot(radial)-axis.dot(from)*axis.dot(radial)),seed=(base,bend)=>{
@@ -5211,15 +5429,19 @@ function solveRobotPose(model,target,normal,warm=null){
   if(count>3)angles[model.chain[3].index]=bend*.4;
   return angles;
  };
- const seeds=[...(warm?[warm]:[]),seed(yaw,0),zero,seed(yaw,1.1),seed(yaw,-1.1),seed(yaw+Math.PI,0),seed(yaw+Math.PI,1.1),seed(yaw+Math.PI,-1.1)];
+ let seeds;
+ if(localPickup)seeds=warm?[warm,zero]:[zero,seed(yaw,.55),seed(yaw,-.55),seed(yaw+Math.PI,1.1),seed(yaw+Math.PI,-1.1)];
+ else seeds=[...(warm?[warm]:[]),seed(yaw,0),zero,seed(yaw,1.1),seed(yaw,-1.1),seed(yaw+Math.PI,0),seed(yaw+Math.PI,1.1),seed(yaw+Math.PI,-1.1)];
  let best=null,blocked=false;
  for(const initial of seeds){
   const angles=[...initial];
-  for(let i=0;i<32;i++){
+  for(let i=0;i<(localPickup?18:32);i++){
    const sample=robotKinematicSample(model,angles),gap=target.distanceTo(sample.point),alignment=sample.normal.dot(normal),score=gap+.06*(1-alignment);
    if(!best||score<best.score)best={sample,angles:[...angles],score};
    if(gap<.0045&&alignment>.98){
-    if(!robotPoseClear(sample)){blocked=true;break;}
+    // The automatic correction validates the entire short route, including
+    // this endpoint, before enabling a motor.
+    if(!localPickup&&!robotPoseClear(sample)){blocked=true;break;}
     return {sample,angles,pose:robotAnglesToPose(model,angles)};
    }
    const columns=[];
@@ -5294,12 +5516,27 @@ function drawRobotPoseDraft(){
  drawBox(add(point,mul(normal,.002)),rotation,V(.07,.003,.07),color);
  drawWideLines([point,draft.target],[...color.slice(0,3),.9],2);
  const links=draft.solution?.sample?.links||[];
+ if(draft.name==='pick'){
+  const hit=robotGripperHit(draft.arm.gripperId);
+  if(hit&&hit.part.mood.gripper.spatialPickup!==false){
+   const q=valid?links.at(-1).rotation.mult(hit.part.q):rotation;
+   drawRobotPickupGrid(add(point,mul(normal,.004)),q,color.slice(0,3).concat(.92));
+  }
+ }
  for(const {link,position,rotation} of links){
   for(const pose of rigidQueryPoses(link.child,position,rotation)){
    if(pose.half)drawBox(pose.p,pose.q,mul(pose.half,2),color);else drawUnitMesh(pose,color,3);
   }
  }
  gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(uniforms.uJitter,visuals.jitter/100);
+}
+function drawRobotPickupGrid(center,q,color){
+ const lines=[],half=GRIPPER_GRID_HALF,at=(x,z)=>add(center,q.vmult(V(x,0,z)));
+ for(let i=0;i<=3;i++){
+  const s=i*CUBE_SIZE-half;
+  lines.push(at(-half,s),at(half,s),at(s,-half),at(s,half));
+ }
+ drawWideLines(lines,color,2);
 }
 
 // A completed conveyor retains its real chassis and hinged Q-bit rollers.
@@ -9813,6 +10050,10 @@ function drawRobotArmLight(arm){
   const signal=robotArmSignal(arm),pulse=.32+.68*(.5-.5*Math.cos(simTime*Math.PI*2/2.8));
   const color=signal==='blocked'?[1,.12,.08,1]:signal==='off'?[.16,.24,.22,1]:[.14*(signal==='waiting'?pulse:1),.94*(signal==='waiting'?pulse:1),.48*(signal==='waiting'?pulse:1),1];
   drawBox(add(base.p,base.q.vmult(V(0,HALF+.004,0))),base.q,V(.021,.011,.021),color);
+  if(!robotPoseDraft&&altDown()&&selected&&robotArmForGroup(selected.g,selected.part?.id)===arm){
+   const hit=robotGripperHit(arm.gripperId),frame=hit&&hit.part.mood.gripper.spatialPickup!==false&&robotTaughtPickupFrame(arm,hit);
+   if(frame)drawRobotPickupGrid(add(frame.p,frame.q.vmult(V(0,-HALF-.004,0))),frame.q,[.25,.75,1,.92]);
+  }
 }
 function drawGripperMark(pose){
  const active=robotGrips.has(pose.part.id),config=pose.part.mood.gripper;
@@ -11555,7 +11796,7 @@ function robotPanelSnapshot(){
  targets:groups.filter(g=>!component.includes(g)).flatMap(g=>g.parts.map(p=>({id:p.id,label:(p.mood.name||'Pieza')+' · #'+p.id}))).concat(cargos.filter(c=>c.intake==null).map(c=>({id:-c.id,label:'Cuerpo '+c.id+' · '+c.color+' · '+c.required+' u'}))),gripper:config?{...config,reachCm:gripperReach(config)*100,id:hit.part.id,name:hit.part.mood.name,energy:supply.storedJ,load,pieces}:null};
  if(arm){
   const members=robotArmRotors(arm),running=arm.running||arm.jogging,holding=!!grip,capacity=robotLiftCapacity(config,members);
-  snapshot.arm={name:'Brazo Q-bits',status:robotArmStatus(arm),signal:robotArmSignal(arm),running,holding,phase:arm.state==='wait'?'detect':arm.state==='carry'?'move':arm.state,repeat:arm.repeat,
+  snapshot.arm={name:'Brazo Q-bits',status:robotArmStatus(arm),signal:robotArmSignal(arm),running,holding,phase:arm.state==='wait'?'detect':arm.state==='align'?'grab':arm.state==='carry'?'move':arm.state,repeat:arm.repeat,
    homeReady:!!arm.poses.home,pickReady:!!arm.poses.pick,placeReady:!!arm.poses.place,load,pieces,capacity,energy,cycles:arm.cycles,
    canFit:capacity<config.capacity,posable:robotKinematics(arm)!==null,
    efficiency:Math.max(0,100-load/capacity*100),joints:members.map((r,i)=>({name:robotJointName(i),rpm:r.rpm,maxTorque:r.maxTorque,capacity:r.capacity,angle:arm.poses.pick?-robotTargetError(r,arm.poses.pick[i])*180/Math.PI:0}))};
@@ -11575,10 +11816,19 @@ function robotPanelAction(action,payload={}){if(missionBlocked('cambiar el mecan
  if(!hit)return finish(false,'Selecciona primero un cubo de agarre.');
  if(action==='check'){
   const check=gripperCheck(hit.part.id,true),problem=arm?robotPowerProblem(arm):'';
+  if(arm&&!problem&&hit.part.mood.gripper.spatialPickup!==false&&['alignment','distance','filter','busy'].includes(check.code)){
+   const frame=robotTaughtPickupFrame(arm,hit);
+   if(frame&&robotNearbyPickup(arm,hit,frame,gripperNearby(frame,GRIPPER_GRID_HALF,gripperReach(hit.part.mood.gripper)+HALF,HALF)))return finish(true,'Objeto compatible en la cuadrícula de A. Al iniciar, la muñeca comprobará el recorrido hasta él.');
+  }
   return finish(check.ok&&!problem,problem&&check.code!=='rotor-load'?problem+' '+check.message:check.message);
  }
  if(action==='register'){const made=registerRobotArm(hit.part.id);return finish(made,made?'Montaje registrado. Enseña A y B con los ajustes de cada eje.':'Conecta una cadena de uno a cuatro rotores a una base y al agarre.');}
  if(arm&&(arm.running||arm.jogging)&&!['check','stop','release'].includes(action))return finish(false,'Detén el brazo antes de ajustarlo.');
+ if(action==='spatialPickup'){
+  const ok=arm&&typeof payload.value==='boolean'&&configureGripper(hit.part.id,{spatialPickup:payload.value});
+  if(ok)noteSaveActivity();
+  return finish(ok,ok?(payload.value?'Muñeca inteligente activa en A.':'Toma directa en A.'):'Selecciona un brazo detenido.');
+ }
  if(action==='capacity'){
   const ok=configureGripper(hit.part.id,{capacity:payload.capacity});
   if(ok)noteSaveActivity();
@@ -13385,7 +13635,7 @@ function captureLabRuntime(){
   conveyors:conveyors.filter(c=>c.running).map(c=>({baseId:c.baseId,phase:c.phase||0})),
   servos:rotors.filter(r=>r.servo&&r.enabled&&!servoMarchFor(r)).map(r=>({...pair(r),goal:r.servoGoal??r.servo.target,settled:r.servoSettled||0,stuck:r.servoStuck||0})),
   marches:[...servoMarches].map(m=>({members:m.members.map(pair),phase:m.phase,elapsed:m.elapsed,period:m.period,strideRamp:m.strideRamp||0,settled:m.settled,blocked:m.blocked})),
-  arms:robotArms.filter(a=>a.running||a.jogging).map(a=>({gripperId:a.gripperId,state:a.state,jogging:!!a.jogging,destination:copy(a.destination||a.target),cycles:a.cycles||0,scan:a.scan||0})),
+  arms:robotArms.filter(a=>a.running||a.jogging).map(a=>({gripperId:a.gripperId,state:a.state==='align'?'return':a.state,jogging:!!a.jogging,destination:copy(a.state==='align'?a.poses.pick:a.destination||a.target),cycles:a.cycles||0,scan:a.scan||0})),
   // Paired routes reload paused via trajectoryReceivers. Their compiled elbows
   // are transient, not a manual flight route to restore or validate as 48 points.
   flights:[...flightStates.values()].filter(f=>f.enabled).map(f=>({id:f.id,landing:!!f.landing,spool:f.spool,phase:f.phase,hold:xyz(f.hold),...(f.armReference?{armReference:{...f.armReference}}:{}),trip:f.trip&&!f.trip.trajectory?{...copy(f.trip),remaining:Math.max(0,f.trip.remaining||0),origin:xyz(f.trip.origin),depart:xyz(f.trip.depart)}:null,contact:copy(f.contact),contact_start:copy(f.contact_start),contact_stop:copy(f.contact_stop)})),
@@ -13452,6 +13702,7 @@ function restoreLabRuntime(saved){
   }
   if(!robotBeginMotion(arm,record.destination,record.jogging===true)){fail('Brazo detenido: '+arm.status);continue;}
   arm.state=record.state;arm.cycles=Number.isSafeInteger(record.cycles)&&record.cycles>=0?record.cycles:0;arm.scan=timer(record.scan,.1);arm.status=record.state==='wait'?'Esperando objeto compatible bajo la cara de agarre':'Programa reanudado';
+  if(!arm.jogging)robotRememberPickupArea(arm);
  }
  for(const record of array(saved.motion)){
   const g=group(record?.id),v=vec(record?.v),w=vec(record?.w);if(!g||g.virtualConveyor||!v||!w)continue;
@@ -19775,7 +20026,7 @@ function liveMechanismPanel(time){
   document.querySelector('#arm-energy').textContent=Math.round(energy)+' J';
   const grip=robotGrips.get(arm.gripperId),capacity=robotLiftCapacity(gripHit.part.mood.gripper,joints);
   document.querySelector('#arm-load').textContent=formatWeight(grip?.weight||0)+' / '+capacity+' u';
-  const phase={wait:'detect',carry:'move',return:'return',home:'return',grab:'grab',release:'release'}[arm.state];
+  const phase={wait:'detect',align:'grab',carry:'move',return:'return',home:'return',grab:'grab',release:'release'}[arm.state];
   for(const name of ['detect','grab','move','release','return']){
    const node=document.querySelector('#arm-phase-'+name),active=arm.running&&phase===name;node.dataset.active=String(active);node.setAttribute('aria-current',active?'step':'false');
   }

@@ -13,7 +13,7 @@
   gripper:'Pinza que sujeta piezas por la cara de agarre. Configura su carga antes de iniciar el recorrido.',
   propeller:'Dos T-bits giran sobre un enganche. Acopla la hélice al chasis y alimenta el conjunto para volar.',
   drone:'Chasis con hélice y batería. Activa la batería y asigna un recorrido desde los controles de vuelo.',
-  arm:'Brazo articulado con pinza. Guarda las posiciones A y B, ajusta la carga de la pinza y activa la secuencia.',
+  arm:'La muñeca busca una pieza compatible en la cuadrícula de A. Ajusta la carga de la pinza y marca B para la entrega.',
   'servo-pivot':'Articulación que gira sobre el eje del pivote. Define su ángulo y velocidad en Mecanismos.',
   'servo-hinge':'Articulación de flexión. Controla los límites y la velocidad para usarla como rodilla.',
   assembler:'Acopla dos cubos que llegan por entradas distintas y entrega el par por su salida.',

@@ -15,6 +15,20 @@ Implementado el 16 de noviembre de 2026. Controles de programación actualizados
 
 **P** muestra el movimiento en directo. Detén el brazo, elige un eje, ajusta sus rpm y pulsa **Aplicar**. Puedes probar la postura sin cerrar el panel. La dirección de la cara activa viaja con el cubo de agarre.
 
+## Muñeca inteligente en A
+
+Al marcar A aparece una cuadrícula de **3 × 3 celdas de 9 cm**, centrada en la mira. Selecciona el brazo y mantén **Alt** para verla después. La zona acompaña a la base si el brazo está instalado sobre un dron o un riel. La casilla **Muñeca inteligente en A** viene activa también en brazos guardados. Puedes desactivarla en los ajustes del brazo para tomar únicamente frente a la cara naranja.
+
+Prueba con un cubo desplazado una celda hacia un lado. Al iniciar la secuencia, la muñeca busca la pieza compatible más cercana a A que pueda alcanzar. Si necesita corregir la postura, mueve los ejes y comprueba el contacto físico antes de sujetar la carga. Una vez en B la suelta. Las posturas enseñadas se conservan para el siguiente ciclo.
+
+La pinza respeta el filtro, la carga máxima, los límites de los motores y los obstáculos. Si el objeto sale de la zona o lo recoge otro brazo durante el acercamiento, vuelve a buscar. Si los ejes no pueden llegar, acerca el objeto al centro de la cuadrícula o marca A en un lugar con más espacio. **Comprobar toma** permite consultar la zona con el brazo detenido.
+
+### Costo de la búsqueda
+
+Mientras espera, el brazo consulta los cuerpos cercanos hasta diez veces por segundo. Con el brazo apagado hay cero consultas de la muñeca. La alineación sigue un único objetivo y vuelve a comprobar su identidad antes de cerrar la pinza.
+
+Con 2.000 piezas y A vacía, en 120 comprobaciones aisladas del controlador el p95 pasó de **13,31 ms** en `504beb2` a **0,11 ms**. El ensayo mide el controlador en Node con Cannon. La física del resto de la sala, la planificación de un movimiento y el dibujo del fotograma tienen costes propios. Se puede repetir con `node tests/benchmark-robot-wrist.cjs` y pasar la ruta de otra copia del repositorio para medir esa revisión.
+
 ## Elegir lo que toma
 
 - **Cualquier sólido:** un objeto compatible frente al agarre, dentro del límite de carga.

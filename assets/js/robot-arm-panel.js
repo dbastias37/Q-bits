@@ -44,6 +44,8 @@
    get('release').disabled=!gripper;get('capture-shape').disabled=!gripper||!!arm?.running||s.canCaptureShape===false;get('capture-piece').disabled=!gripper||!!arm?.running||s.canCapturePiece===false;
    get('check').disabled=!gripper;
    const moving=!!arm?.running,holding=!!arm?.holding;
+   get('spatial-pickup').checked=gripper?.spatialPickup!==false;
+   get('spatial-pickup').disabled=!arm||moving;
    for(const pose of ['home','pick','place']){
     get('pose-'+pose).disabled=!arm||moving||holding||arm.posable===false;
     get(pose+'-height').disabled=get('pose-'+pose).disabled;
@@ -90,6 +92,7 @@
   get('goto-pick').addEventListener('click',()=>act('goto',{pose:'pick'}));get('goto-place').addEventListener('click',()=>act('goto',{pose:'place'}));
   get('teach-pick').addEventListener('click',()=>act('teach',{pose:'pick'}));get('teach-place').addEventListener('click',()=>act('teach',{pose:'place'}));
   get('repeat').addEventListener('change',()=>act('repeat',{value:get('repeat').checked}));
+  get('spatial-pickup').addEventListener('change',()=>act('spatialPickup',{value:get('spatial-pickup').checked}));
   get('jog-step').addEventListener('change',()=>{const requested=Number(get('jog-step').value);jogStep=[5,15,45,90].includes(requested)?requested:15;refresh();});
   get('capture-shape').addEventListener('click',()=>act('captureShape'));get('capture-piece').addEventListener('click',()=>act('capturePiece'));
   get('capacity').addEventListener('input',()=>{
