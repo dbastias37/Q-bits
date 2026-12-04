@@ -1,0 +1,141 @@
+// Real inventory, installation, Cannon and the rotor editor. GPU pixels are checked separately.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const game=require('./game-harness.cjs');
+const rules=require('../assets/js/tread-press.js');
+const scenes=require('../assets/js/scene-files.js');
+const copy=value=>JSON.parse(JSON.stringify(value));
+function lab(){
+ const {t,sandbox}=game({graphics:false});t.clearNarrativeScene();
+ Object.assign(t.story,{ready:true,started:true,scene:'lab',mode:'playing',phase:'idle'});
+ sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.missionInitUI();
+ return {t,sandbox};
+}
+function diamond(t){
+ const f={wall:'north',u:-2,v:1.15};
+ if(!t.getFarm()){
+  assert(t.farmDesignateWall(f));
+  for(let i=0;i<4;i++)assert(t.farmWallInsertWorker(t.getFarm(),i,t.addQubit([i*.2,.05,0])));
+ }
+ const bed=t.getFarm();bed.rolls.fill('diamond');t.farmTick(1/60,60);t.farmTick(1/60,2);
+ assert(t.farmWallCollect(bed,true));return t.getPocket().ores[0];
+}
+function install(t){
+ const f={wall:'north',u:1,v:1.15},before=copy(diamond(t));assert(t.pressInstall(f));
+ const p=t.presses.at(-1);assert.deepEqual(copy(p.diamond),before);return p;
+}
+function fill(t,p,n){
+ const ids=[];for(let i=0;i<n;i++){
+  const g=t.addQubit([i*.14,.05,-1]);g.parts[0].mood.energy=.35+i*.1;ids.push(g.parts[0].id);
+  assert(t.pressLoad(p,i,g));assert(!t.groups.includes(g));
+ }
+ return ids;
+}
+function collectAndStow(t,p){return t.takePressWinch(p)&&t.stowWinch();}
+function reload(t){
+ const saved=t.hydrateLabSnapshot(copy(t.saveLab()));
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=saved;t.enterLab(false);return t.presses[0];
+}
+test('the wall footprint and a single harvested diamond pay for the real shop fixture only at confirmation',()=>{
+ const {t}=lab(),f={wall:'east',u:1,v:1};
+ assert(!t.pressInstall(f));assert(!t.pressPreview({mount:'floor',point:t.V()}).valid);
+ let offer=t.storeSnapshot('Equipo').items.find(o=>o.key==='tread-press');assert.match(offer.reason,/diamante/);
+ const original=copy(diamond(t)),count=t.getPocket().ores.length;
+ t.openTabletStore('Equipo');offer=t.storeSnapshot('Equipo').items.find(o=>o.key==='tread-press');assert(!offer.reason);assert(t.buyStoreOffer(offer.id,'room').ok);
+ assert.equal(t.getPocket().ores.length,count);assert(!t.pressInstall({wall:'north',u:-2,v:1.15}));
+ assert(t.pressInstall(f));assert(!t.pressInstall(f));assert.equal(t.getPocket().ores.length,count-1);
+ assert.deepEqual(copy(reload(t).diamond),original);assert(!t.farmWallPreview({mount:'east',point:t.V(t.room.width/2,1,1)}).valid);
+});
+for(const n of [1,2,3,4])test('a joined strip of '+4*n+' faces survives every handoff and fits the running chassis',()=>{
+ const {t,sandbox}=lab();let p=install(t);const ids=fill(t,p,n);
+ assert(t.pressControl(p,'size',n-1));assert(t.pressControl(p,'run'));assert(!t.takePressWinch(p));
+ if(n!==1)assert(t.pressControl(p,'size',0)); // the setting affects the next job only
+ t.farmTick(.1,.85);const time=p.job.time,tally=t.world.bodies.length;
+ t.story.mode='pause';t.farmTick(1,4);t.story.mode='playing';sandbox.document.hidden=true;t.farmTick(1,4);sandbox.document.hidden=false;
+ assert.equal(p.job.time,time);assert.equal(t.world.bodies.length,tally);
+ p=reload(t);assert.equal(p.job.time,time);assert.deepEqual(copy(p.job.parts.map(q=>q.id)),ids);
+ t.farmTick(.1,rules.duration(n));assert(!p.job);assert(!t.pressControl(p,'run'));
+ p=reload(t);assert(t.takePressWinch(p));assert(!t.takePressWinch(p));assert(!p.output);
+ const inventory=scenes.inventory({snapshot:copy(t.saveLab())});
+ assert.equal(inventory.stored.winches,n);assert.equal(inventory.systems.looseWinches,1);assert.equal(inventory.systems.treadPresses,1);
+ assert(!t.getPocket().strips?.length);assert.equal(t.getHeldWinch().parts.length,n);assert(!t.crawlerTracks.length);
+ p=reload(t);assert(t.getHeldWinch());assert(t.stowWinch());assert(!t.getHeldWinch());
+ assert(t.getPocket().slots.includes('wincha-'+n));assert.deepEqual(copy(t.getPocket().strips[0].map(q=>q.id)),ids);
+ p=reload(t);assert(t.spawnSavedMechanism(t.crawlerChassisRecipe(),t.V(0,0,2)));
+ const base=t.rotorGroups(t.rotors[0])[0],plan=t.crawlerChoices(base)[0];
+ assert.equal(plan.count,4);let track=t.crawlerAdd(plan,true);assert(track);
+ assert.equal(track.back,n);assert.deepEqual(copy(track.stock.map(q=>q.id)),ids);assert.equal(t.getPocket().strips.length,0);
+ if(n<4){
+  fill(t,p,4-n);assert(t.pressControl(p,'size',3-n));assert(t.pressControl(p,'run'));t.farmTick(.1,20);assert(collectAndStow(t,p));
+  track=t.crawlerAdd(plan);
+ }
+ assert(t.crawlerClose(track));assert(track.coupling);assert(t.crawlerCommand(track,'start'));
+ assert.equal(t.hydrateLabSnapshot(copy(t.saveLab())).crawlerTracks[0].stock.length,4);
+});
+test('automatic fills the output magazine, delivers in order and rejects duplicate saved owners',()=>{
+ const {t}=lab();let p=install(t);const first=fill(t,p,2);
+ t.pressControl(p,'size',2);t.pressControl(p,'auto');t.farmTick(1,4);assert(!p.job);
+ const g=t.addQubit([2,.05,1]);assert(t.pressLoad(p,2,g));t.farmTick(.1);assert(p.job);
+ const pending=copy(t.saveLab());pending.treadPresses[0].slots[3]=copy(pending.treadPresses[0].job.parts[0]);assert.throws(()=>t.hydrateLabSnapshot(pending));
+ assert(!t.pressLoad(p,1,t.addQubit([3,.05,1])));t.farmTick(.1,20);assert(p.output);
+ const next=fill(t,p,3);t.farmTick(.1,20);assert(p.output);assert(!p.job);assert.deepEqual(copy(p.queue[0].map(q=>q.id)),next);
+ const pocket=t.getPocket(),slots=pocket.slots.slice(),reserve=pocket.reserve.slice();pocket.slots.fill('occupied');pocket.reserve.fill('occupied');
+ assert(t.takePressWinch(p));assert(!t.stowWinch());assert.equal(t.getHeldWinch().parts[0].id,first[0]);
+ pocket.slots=slots;pocket.reserve=reserve;assert(t.stowWinch());
+ assert(!t.takePressWinch(p),'the next joined strip has just started coming through the outlet');
+ t.farmTick(.1);p=reload(t);assert(p.automatic);assert.deepEqual(copy(p.output.map(q=>q.id)),next);
+ t.farmTick(.1,2);assert(collectAndStow(t,p));
+ const forged=copy(t.saveLab());forged.mineralFarm.pocket.ores.push(copy(forged.treadPresses[0].diamond));assert.throws(()=>t.hydrateLabSnapshot(forged));
+});
+test('the free end respects the floor and preserves each hinge pitch, including partial ejection',()=>{
+ for(const n of [.12,4,7.6,16]){
+  const h=.42,nodes=rules.hanging(n,h);
+  for(let i=1;i<nodes.length;i++){
+   const [ay,az]=nodes[i-1],[by,bz]=nodes[i];assert(by>=-h-1e-9);
+   assert(Math.abs(Math.hypot(by-ay,bz-az)-.09*Math.min(1,n-i+1))<1e-8);
+  }
+ }
+});
+
+test('four single strips run unattended and a full four-strip magazine holds the next load intact',()=>{
+ const {t}=lab();let p=install(t);const order=fill(t,p,4);t.pressControl(p,'auto');
+ t.farmTick(.1,20);assert.deepEqual(copy([p.output,...p.queue].flat().map(q=>q.id)),order);
+ const next=fill(t,p,4);t.farmTick(.1,40);assert(!p.job);assert.deepEqual(copy(p.slots.map(q=>q.id)),next);
+ p=reload(t);for(let i=0;i<4;i++){assert(collectAndStow(t,p));t.farmTick(.1,4);}
+ assert.deepEqual(copy(t.getPocket().strips.flat().map(q=>q.id)),order);
+ assert.deepEqual(copy([p.output,...p.queue].flat().map(q=>q.id)),next);
+});
+
+test('a player moves the held end, drops and re-grips the same ribbon on the floor, then explicitly pockets it',()=>{
+ const {t}=lab();const p=install(t),ids=fill(t,p,4);
+ t.pressControl(p,'size',3);t.pressControl(p,'run');t.farmTick(.02,20);
+ t.setLook({camera:[1.2,1.53,-12.7],yaw:.1,pitch:-.25});assert(t.takePressWinch(p));
+ const strip=t.getHeldWinch(),nodes=strip.nodes,start=nodes[strip.grip].slice(),bodies=t.world.bodies.length;
+ for(let i=0;i<120;i++){
+  t.setLook({camera:[1.2+i*.001,1.53,-12.7],yaw:.1+Math.sin(i/25)*.45,pitch:-.25});
+  t.tickLooseWinches(1/60);assert(nodes.every(p=>p.every(Number.isFinite)));
+ }
+ const head=nodes[strip.grip];assert(Math.hypot(...head.map((v,k)=>v-start[k]))>.25);
+ assert(t.dropWinch());for(let i=0;i<210;i++)t.tickLooseWinches(1/60);
+ assert.equal(t.world.bodies.length,bodies);assert(!t.getHeldWinch());assert(strip.asleep);
+ for(let i=1;i<nodes.length;i++)assert(Math.abs(Math.hypot(...nodes[i].map((v,k)=>v-nodes[i-1][k]))-.09)<.012);
+ assert(Math.max(...nodes.map(p=>p[1]))<.013);assert.equal(t.crawlerTracks.length,0);
+ const at=nodes[7];t.setLook({camera:[at[0],.50,at[2]],yaw:0,pitch:-Math.PI/2});
+ const hit=t.aimLooseWinch();assert.equal(hit.s,strip);assert(t.gripWinch(hit.s,hit.index));
+ reload(t);assert.deepEqual(copy(t.getHeldWinch().parts.map(p=>p.id)),ids);
+ assert(t.stowWinch());assert(!t.looseWinches.length);assert(t.takePocketWinch('wincha-4'));
+ assert(!t.getPocket().strips.length);assert.deepEqual(copy(t.getHeldWinch().parts.map(p=>p.id)),ids);assert(!t.crawlerTracks.length);
+ const bad=copy(t.saveLab());bad.looseWinches[0].nodes[3][1]+=10;assert.throws(()=>t.hydrateLabSnapshot(bad));
+});
+
+test('clicking an actual chassis wheel with the strip in hand releases it as a loose item',()=>{
+ const {t}=lab(),p=install(t);fill(t,p,1);t.pressControl(p,'run');t.farmTick(.1,8);
+ assert(t.spawnSavedMechanism(t.crawlerChassisRecipe(),t.V(0,0,2)));
+ const base=t.rotorGroups(t.rotors[0])[0],wheel=base.body.position;
+ t.setLook({camera:[wheel.x,wheel.y+.60,wheel.z],yaw:0,pitch:-Math.PI/2});
+ assert(t.aimQubit());assert(t.takePressWinch(p));
+ const strip=t.getHeldWinch(),click={button:0,preventDefault(){}};
+ t.onCanvasMouseDown(click);t.onCanvasMouseUp(click);
+ assert(!t.getHeldWinch());assert.equal(t.looseWinches[0],strip);
+ assert.equal(t.crawlerTracks.length,0);assert(!t.getPocket().strips?.length);
+});

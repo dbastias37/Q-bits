@@ -20,7 +20,7 @@
   'conveyor-straight':'Sus rodillos llevan la carga en línea recta. Alinea la salida con la entrada del siguiente tramo y conecta energía.',
   'conveyor-left':'Desvía la carga hacia la izquierda. Une sus puertos a otros tramos y alimenta los rodillos.',
   'conveyor-right':'Desvía la carga hacia la derecha. Une sus puertos a otros tramos y alimenta los rodillos.',
-  'crawler-chassis':'Cuatro rotores sobre un chasis de seis cubos. Recoge Q-bits con Ctrl. Con clic derecho en una rueda, elige Calcular cinta de oruga y tiende los tramos por debajo.',
+  'crawler-chassis':'Cuatro rotores sobre un chasis de seis cubos. Fabrica huinchas en la aplanadora. Con clic derecho en una rueda, elige Calcular cinta de oruga y tiende los tramos por debajo.',
   'linear-rail':'Guía recta de tres Q-bits. Instálala en vertical u horizontal y une más tramos en B.',
   'rail-carriage':'Cubo móvil que encaja en una guía. Su cara exterior admite una bandeja o la base de un brazo.',
   'charging-rack':'Instala la columna en el suelo. Tiende un cable desde el depósito encendido al puerto trasero. Apunta a una bahía y pulsa E para insertar o retirar una batería apagada de su nivel. El clic derecho permite ampliar cada bahía.',
@@ -29,6 +29,7 @@
   workshop:'Estación de fabricación. Colócala en el suelo y apoya los cubos sobre la mesa para trabajar con E.',
   shelf:'Sus compartimentos guardan mecanismos completos. Las piezas conservan su identidad, conexiones y energía.',
   'mineral-shelf':'Acopio mural de minerales con quince compartimentos. Puedes asignarlo como destino de los transportistas.',
+  'tread-press':'Instala un diamante como punta del pistón. Cada Q-bit produce cuatro caras. Une hasta cuatro cubos por tira y tómala con la mano desde la ranura.',
   condenser:'Módulo mural con cuatro encajes. Inserta cuatro Q-bits para producir minerales y recógelos de la bandeja.',
   'delivery-hub':'Bandeja de pared que recibe pedidos. Configura el producto y la cantidad de cada tanda.',
   'ceiling-feeder':'Emite piezas a un ritmo configurable. Instálala en una pared o sobre el recorrido de una cinta.',
@@ -42,7 +43,7 @@
  }
  function category(key){
   if(['cube','tetra','pyramid','coupler','gripper','cutter','sensor','cargo'].includes(key))return 'Cubos';
-  if(/^(charging-rack$|tube-kit$|battery-|cable-|power-|workshop$|shelf$|mineral-|condenser$|cooler$|ceiling-|delivery-)/.test(key))return 'Equipo';
+  if(/^(charging-rack$|tube-kit$|battery-|cable-|power-|workshop$|shelf$|mineral-|tread-press$|condenser$|cooler$|ceiling-|delivery-)/.test(key))return 'Equipo';
   return 'Mecanismos';
  }
  function supply(key){
@@ -61,7 +62,7 @@
  const ordering={
   Mecanismos:['arm','conveyor-straight','drone','rotor','assembler','servo-pivot','conveyor-left','propeller','conveyor-right','servo-hinge'],
   Cubos:['cube','sensor','cutter','coupler','tetra','pyramid','gripper','cargo'],
-  Equipo:['workshop','shelf','tube-kit','battery-1','condenser','charging-rack','power-reservoir','delivery-hub','ceiling-feeder','mineral-shelf']
+  Equipo:['workshop','shelf','tube-kit','battery-1','condenser','tread-press','charging-rack','power-reservoir','delivery-hub','ceiling-feeder','mineral-shelf']
  };
  function create(doc,hooks){
   const by=id=>doc.getElementById(id),filters=by('catalog-filters'),list=by('catalog-entries'),detail=by('store-detail'),message=by('store-feedback');

@@ -88,6 +88,21 @@
         }
       }
     }
+    const strips=(snap.mineralFarm?.pocket||snap.playerPocket)?.strips||[];
+    if(snap.treadPresses?.length||snap.looseWinches?.length||strips.length||snap.crawlerTracks?.length){
+      stored.winches=0;
+      if(snap.treadPresses?.length)systems.treadPresses=snap.treadPresses.length;
+      if(snap.looseWinches?.length)systems.looseWinches=snap.looseWinches.length;
+      for(const press of snap.treadPresses||[]){
+        const finished=(press.output?[press.output]:[]).concat(press.queue);
+        mechanisms.push({type:'tread-press',wall:press.wall,u:press.u,height:press.v,automatic:press.automatic,
+          batch:press.size,loaded:press.slots.filter(Boolean).length,processing:press.job?.parts.length||0,ready:finished.length});
+        for(const p of [...press.slots,...(press.job?.parts||[]),...finished.flat()])addStored(p,'winches');
+      }
+      for(const strip of strips)for(const p of strip)addStored(p,'winches');
+      for(const strip of snap.looseWinches||[])for(const p of strip.parts)addStored(p,'winches');
+      for(const track of snap.crawlerTracks||[])for(const p of track.stock)addStored(p,'winches');
+    }
     if(snap.deliveryHub){
       systems.deliveryTrays=snap.deliveryHub.trays.length;
       for(const t of snap.deliveryHub.trays)mechanisms.push({type:'delivery-hub',id:t.id,wall:t.wall,u:t.u,height:t.v,

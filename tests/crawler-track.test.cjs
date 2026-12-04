@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const createGame=require('./game-harness.cjs');
 const C=require('../assets/js/crawler-track.js');
+const minerals=require('../assets/js/mineral-farm.js');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const near=(a,b,tolerance=1e-8)=>assert.ok(Math.abs(a-b)<=tolerance,`${a} vs ${b} (±${tolerance})`);
 function rig(points=null,table=false){
@@ -30,7 +31,8 @@ function multiAxleRecipe(t,points){
 function feed(t,count){
  const ids=[];for(let i=0;i<count;i++){
   const id=t.allocateUnitId();ids.push(id);
-  assert(t.farmPocketReceiveQbit({id,shape:'cube',weight:1,fromRoom:true,mood:{name:'Tramo '+id,energy:.49+i*.012,blend:[1,0,0]}}));
+  const pocket=t.getPocket();assert(minerals.pocketSpace(pocket,'wincha-1'));
+  (pocket.strips||=[]).push([{id,shape:'cube',weight:1,fromRoom:true,mood:{name:'Tramo '+id,energy:.49+i*.012,blend:[1,0,0]}}]);
  }
  return ids;
 }
@@ -76,14 +78,14 @@ test('every chord clears the cube at both wheels for the full revolution, includ
 test('anchoring, feeding from either end and explicit closure conserve stock; dismantling restores the cube wheels',()=>{
  const {t,base,plans,doc}=rig(),p=plans[0];
  assert.equal(plans.length,2);assert.equal(p.count,4);assert(!t.crawlerLayout(plans[0].first,plans[1].first).ok);
- const stock=feed(t,4),before=plain(t.getPocket().qbits),bodies=t.world.bodies.length,constraints=t.world.constraints.length;
+ const stock=feed(t,4),before=plain(t.getPocket().strips.flat()),bodies=t.world.bodies.length,constraints=t.world.constraints.length;
  const originals=p.wheels.map(w=>({shapes:w.g.body.shapes,mass:w.g.body.mass}));
  assert(t.openCrawlerEditor(p));const click=id=>doc.getElementById('crawler-'+id).dispatchEvent({type:'click'});
- click('action');assert.equal(t.getPocket().qbits.length,4);click('action');
+ click('action');assert.equal(t.getPocket().strips.length,4);click('action');
  const track=t.getCrawlerEditor().track;assert(!t.crawlerClose(track));assert(!t.configureRotor(p.first,{enabled:true}));
  click('end');click('action');assert.equal(track.back,1);t.closeCrawlerEditor(false);
  assert.equal(t.crawlerChoices(base)[0],track.plan);
- assert(t.openCrawlerEditor(track.plan));click('action');click('action');assert.equal(t.getPocket().qbits.length,0);
+ assert(t.openCrawlerEditor(track.plan));click('action');click('action');assert.equal(t.getPocket().strips.length,0);
  assert.equal(track.stock.length,4);assert(!track.closed);click('action');assert(track.closed);
  assert.equal(t.crawlerAdd(p),null);assert.equal(t.world.bodies.length,bodies);assert.equal(t.world.constraints.length,constraints+1);
  for(const [i,w] of p.wheels.entries()){assert.notEqual(w.g.body.shapes,originals[i].shapes);assert.equal(w.g.body.shapes.length,1);near(w.g.body.mass-originals[i].mass,.5);}

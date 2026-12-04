@@ -2,9 +2,9 @@
  * completed harvest enters the physics world. */
 (function(root, factory) {
   'use strict';
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./furniture-models.js'));
-  else root.QBitsMineralFarm = factory(root.QBitsFurniture);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function(furniture) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./furniture-models.js'),require('./tread-press.js'));
+  else root.QBitsMineralFarm = factory(root.QBitsFurniture,root.QBitsTreadPress);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function(furniture,press) {
   'use strict';
   const ores = Object.freeze({
     copper:  {name:'Cobre', color:'#c17840', reward:1},
@@ -190,9 +190,10 @@
       s.crew.every(id=>s.wall&&id===null||Number.isSafeInteger(id)&&id>0)&&(!s.wall||legacy>=5&&validWallState(s));
   }
   const hotbarSize=5, reserveSize=10;
-  const pocketKinds=['qbit',...kinds,'cargo','tube'];
+  const pocketKinds=['qbit',...kinds,'cargo','tube',...press.keys];
   function pocketName(kind,count=1){
     if(kind==='qbit')return count===1?'Q-bit':'Q-bits';
+    if(press.lengthOf(kind))return (count===1?'Huincha':'Huinchas')+' · '+press.lengthOf(kind)*4+' caras';
     if(kind==='tube')return count===1?'Módulo neumático':'Módulos neumáticos';
     if(kind==='cargo')return count===1?'Carga de 1 u':'Cargas de 1 u';
     return ores[kind].name;
@@ -208,6 +209,7 @@
   function newPocket(){return {ores:[],qbits:[],cargos:[],selected:null,slots:Array(hotbarSize).fill(null),reserve:Array(reserveSize).fill(null)};}
   function pocketCounts(pocket){
     const counts={qbit:pocket.qbits.length,cargo:pocket.cargos?.length||0,...empty()};
+    for(const strip of pocket.strips||[]){const k=press.keys[strip.length-1];counts[k]=(counts[k]||0)+1;}
     if(pocket.tubes)counts.tube=pocket.tubes;
     for(const ore of pocket.ores)counts[ore.kind]++;
     for(const id of pocket.familyIds||[])counts[familyKey(id)]=1;
@@ -266,6 +268,7 @@
         ids.add(c.id);
       }
     }
+    if(pocket.strips!==undefined&&(!Array.isArray(pocket.strips)||pocket.strips.length>2000||pocket.strips.some(s=>!press.validStrip(s))||pocket.strips.reduce((n,s)=>n+s.length,0)>2000))return false;
     const issued=pocket.storeIssued;
     if(issued!==undefined&&(!issued||typeof issued!=='object'||Array.isArray(issued)||Object.keys(issued).length>200||
        Object.entries(issued).some(([key,count])=>!/^[a-z][a-z0-9-]{0,63}$/.test(key)||!Number.isSafeInteger(count)||count<0||count>64)))return false;
@@ -283,7 +286,7 @@
       stacks.length===new Set(stacks).size&&(reserve===undefined||validKinds.every(k=>!counts[k]||stacks.includes(k)));
   }
   function validStoredQbits(pocket,mounts,snapshot) {
-    const rewards=mounts.flatMap(bed=>bed.rewardQueue),held=pocket?.qbits||[],parts=[...held,...rewards];
+    const rewards=mounts.flatMap(bed=>bed.rewardQueue),held=[...(pocket?.qbits||[]),...press.material(snapshot?.treadPresses,pocket?.strips,snapshot?.looseWinches)],parts=[...held,...rewards];
     if(!parts.length)return true;
     const earned=mounts.reduce((n,b)=>n+kinds.reduce((sum,k)=>sum+b.sold[k]*ores[k].reward,0),0);
     if(rewards.length+held.filter(p=>p?.fromRoom!==true).length>earned)return false;
@@ -309,7 +312,8 @@
     const pocket=s?s.pocket:snapshot?.playerPocket;
     if(pocket!==undefined&&!validPocket(pocket))return false;
     const parked=new Set(pocket?.familyIds||[]);
-    const stored=[];
+    if(snapshot?.treadPresses!==undefined&&(!Array.isArray(snapshot.treadPresses)||!snapshot.treadPresses.every(press.valid))||snapshot?.looseWinches!==undefined&&(!Array.isArray(snapshot.looseWinches)||!snapshot.looseWinches.every(s=>press.validLoose(s,room))))return false;
+    const stored=(snapshot?.treadPresses||[]).map(p=>p.diamond);
     const cargoIds=new Set(cargo.map(c=>c.id));
     for(const c of pocket?.cargos||[]){if(cargoIds.has(c.id))return false;cargoIds.add(c.id);}
     for(const shelf of shelves)for(const cell of shelf.cells||[]){
