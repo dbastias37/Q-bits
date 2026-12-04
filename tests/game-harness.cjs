@@ -99,9 +99,10 @@ module.exports = function createGame(options = {}) {
   } else {
     scripts = [...fs.readFileSync(path.join(root, 'index.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   }
-  if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['campaign-supply','factory-passage','mentor-tutorial','automation-missions','mission-workshop','mission-workshop-panel','tablet-store','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','mineral-farm','pneumatic-tubes','tube-planner','inventory-view','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
+  if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['crawler-track','campaign-supply','factory-passage','mentor-tutorial','automation-missions','mission-workshop','mission-workshop-panel','tablet-store','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','mineral-farm','pneumatic-tubes','tube-planner','inventory-view','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
   const hook = `window.__testGame={
     getFactoryPlant:()=>factoryPlant,batteryFlights,startBatteryService,openFactoryPlant,playFactoryPlant,pauseFactoryPlant,leaveFactoryPlant,
+    crawlerTracks,crawlerOwners,crawlerLayout,crawlerAdd,crawlerClose,crawlerRelease,crawlerChoices,crawlerChassisRecipe,crawlerFrame,crawlerMenuItem,openCrawlerEditor,closeCrawlerEditor,crawlerStep,drawCrawlerTracks,getCrawlerEditor:()=>crawlerEditor, getPocket:()=>playerPocket,farmPocketReceiveQbit,
     railGuides,railCars,railCarFor,railGuideFor,railFrame,railSet,railCommand,railLoad,railDock,railUndock,railStand,railExtend,railSplit,railMountCandidates,railMountSnap,railUnmount,railWorkshopMake,railMenu,railSettingsMenu,railTick,restoreLabCargo,deleteCargo,
     chargingRacks,rackGroups,createChargingRack,rackInsert,rackStartEject,rackEject,rackUpgrade,rackInteraction,aimChargingRack,drawChargingRacks,rackPowerStatus,
     tubeInstall,tubeBuyLot,tubeTick,tubeAim,tubeDraw,tubeOpenPlanner,tubeLines,tubeSnapshot,tubeRestore,tubeClear,tubeCandidate,tubeRidePose,

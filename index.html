@@ -338,6 +338,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
 <link rel="stylesheet" href="assets/css/automation-missions.css?v=20261203-inventario-3">
 <link rel="stylesheet" href="assets/css/inventory.css?v=20261203-contenedores">
 <link rel="stylesheet" href="assets/css/tablet-store.css?v=20261203-tienda">
+<link rel="stylesheet" href="assets/css/crawler-track.css?v=1">
 <link rel="stylesheet" href="assets/css/tube-planner.css?v=2">
   <link rel="stylesheet" href="assets/css/factory-plant.css?v=20261204-planta-1">
 <link rel="stylesheet" href="assets/css/context-menu.css?v=20261204-carpetas">
@@ -1117,6 +1118,16 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261203-tubos-3" defer></script>
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
+  <div id="crawler-viewport" aria-hidden="true"></div>
+  <section id="crawler-editor" role="dialog" aria-labelledby="crawler-title" hidden>
+    <header><h2 id="crawler-title">Oruga cúbica</h2><button type="button" id="crawler-exit">Volver a la sala</button></header>
+    <p id="crawler-budget"></p><p id="crawler-status" role="status"></p>
+    <div id="crawler-feed-row" hidden><button type="button" id="crawler-end" title="Cambiar de punta">Punta derecha</button>
+      <label for="crawler-feed">Tender</label><input id="crawler-feed" type="range" min="0" max="1" step=".005" value="0"></div>
+    <p id="crawler-stock"></p>
+    <footer><button type="button" id="crawler-action">Fijar primera punta</button><button type="button" id="crawler-run" hidden>Iniciar marcha</button>
+      <button type="button" id="crawler-reverse" hidden>Invertir marcha</button><button type="button" id="crawler-remove" hidden>Desmontar a la mochila</button><button type="button" id="crawler-drop" hidden>Desmontar al suelo</button></footer>
+  </section>
   <dialog id="tube-planner" aria-labelledby="tube-title" hidden>
     <div id="tube-viewport" tabindex="0" aria-label="Vista de construcción en la sala. Haz clic para colocar la pieza."></div>
     <header class="tube-header"><h2 id="tube-title">Construcción neumática</h2><span id="tube-cost"></span><button type="button" id="tube-cancel">Cancelar</button></header>
@@ -1133,6 +1144,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <button type="button" id="tube-place">Colocar entrada</button></div>
     </section>
   </dialog>
-  <script src="assets/js/boot.js?v=20261204-recogida-3d" defer></script>
+  <script src="assets/js/boot.js?v=20261204-oruga-1" defer></script>
 </body>
 </html>

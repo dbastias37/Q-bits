@@ -20,6 +20,7 @@
   'conveyor-straight':'Sus rodillos llevan la carga en línea recta. Alinea la salida con la entrada del siguiente tramo y conecta energía.',
   'conveyor-left':'Desvía la carga hacia la izquierda. Une sus puertos a otros tramos y alimenta los rodillos.',
   'conveyor-right':'Desvía la carga hacia la derecha. Une sus puertos a otros tramos y alimenta los rodillos.',
+  'crawler-chassis':'Cuatro rotores sobre un chasis de seis cubos. Recoge Q-bits con Ctrl. Con clic derecho en una rueda, elige Calcular cinta de oruga y tiende los tramos por debajo.',
   'linear-rail':'Guía recta de tres Q-bits. Instálala en vertical u horizontal y une más tramos en B.',
   'rail-carriage':'Cubo móvil que encaja en una guía. Su cara exterior admite una bandeja o la base de un brazo.',
   'charging-rack':'Instala la columna en el suelo. Tiende un cable desde el depósito encendido al puerto trasero. Apunta a una bahía y pulsa E para insertar o retirar una batería apagada de su nivel. El clic derecho permite ampliar cada bahía.',
