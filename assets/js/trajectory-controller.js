@@ -32,6 +32,25 @@
     return {corners,span,firstLeg};
   }
 
+  // Insert tangent points only at pass-through bends. Stops, reversals and
+  // short precision legs retain their authored positions and actions.
+  function trackedBends(points){
+    const result=[];
+    for(let i=0;i<points.length;i++){
+      const p=points[i],a=points[i-1],b=points[i+1];
+      if(!a||!b||(p.action||'pass')!=='pass'){result.push(p);continue;}
+      const previous=distance(a,p),next=distance(p,b),r=Math.min(.13,previous*.24,next*.24);
+      const cosine=((p.x-a.x)*(b.x-p.x)+(p.z-a.z)*(b.z-p.z))/(previous*next);
+      if(r<.025||!(cosine>-.35&&cosine<.90)){result.push(p);continue;}
+      const x1=p.x+r*(a.x-p.x)/previous,z1=p.z+r*(a.z-p.z)/previous,x2=p.x+r*(b.x-p.x)/next,z2=p.z+r*(b.z-p.z)/next;
+      result.push({...p,x:x1,z:z1,bend:true},{...p,x:(x1+2*p.x+x2)/4,z:(z1+2*p.z+z2)/4,bend:true},{...p,x:x2,z:z2,bend:true});
+    }
+    return result;
+  }
+  function travelFacing(drive){
+    const v=Drive.forward(drive.description);if(!v||drive.travelSign!==-1)return v;
+    return {x:-v.x,y:0,z:-v.z};
+  }
   /**
    * Adapter callbacks own all activation, physics, collision and cargo actions.
    * Only an explicit start enables motors. Following writes transient requests
@@ -87,7 +106,7 @@
       const facing=adapter.forward?.(node);if(facing)describeOptions.forward=facing;
       try {
         let march=adapter.march?.(component)||null;
-        if (!march && rotors.some(r=>r.servo)) {
+        if (!march && !rotors.some(r=>describeOptions.trackOf?.(r)) && rotors.some(r=>r.servo)) {
           drive.started=rotors.filter(r=>r.servo);
           if (!adapter.startMarch?.(node.g)) {stop(drive);return fail('No se pudo iniciar la marcha: revisa energía, fuerza y apoyos.');}
           march=adapter.march?.(component)||null;
@@ -111,7 +130,13 @@
         drive.tolerance=description.kind==='walk'?.08:.065;
         drive.passTolerance=description.kind==='walk'?.12:.09;
         drive.cornerTolerance=description.kind==='walk'?.04:.025;
-        const layout=turns(points);drive.corners=layout.corners;drive.spans=layout.span;drive.firstLeg=layout.firstLeg;
+        drive.travelSign=1;
+        if(description.tracked){
+          drive.points=trackedBends(points);
+          const facing=Drive.forward(description),p=description.chassis.body.position,d=distance(p,points[0]);
+          if(d>.065&&(facing.x*(points[0].x-p.x)+facing.z*(points[0].z-p.z))/d<-.72)drive.travelSign=-1;
+        }
+        const layout=turns(drive.points);drive.corners=layout.corners.map((turn,i)=>turn&&!drive.points[i].bend);drive.spans=layout.span;drive.firstLeg=layout.firstLeg;
         drive.stamps=component.map(g=>({g,body:g.body,parts:g.parts,count:g.parts.length}));
         drive.joints=drive.started.map(r=>({r,a:r.aId,b:r.bId,constraint:r.constraint}));
         drive.graph=new Set(rotors);drive.groupSet=new Set(component);
@@ -128,11 +153,18 @@
       const previousIndex=drive.index,align=drive.alignAfterCorner||terminal||drive.corners[previousIndex]||drive.firstLeg[previousIndex];
       if (terminal) drive.direction*=-1;
       drive.index+=drive.direction;drive.phase='follow';drive.bestDistance=Infinity;drive.bestHeading=Infinity;drive.stuck=0;drive.settled=0;drive.actionTime=0;
-      if(align&&drive.description.kind==='wheels') {
+      if((align||drive.description.tracked)&&drive.description.kind==='wheels') {
         const from=drive.points[previousIndex],to=drive.points[drive.index],x=to.x-from.x,z=to.z-from.z,length=Math.hypot(x,z);
         if(length>PHYSICAL_TOLERANCE){
-          drive.alignAfterCorner=false;const aim={x:x/length,z:z/length},facing=Drive.forward(drive.description);
-          if(!facing||facing.x*aim.x+facing.z*aim.z<Math.cos(.075)||Math.abs(drive.description.chassis.body.angularVelocity.y)>.2){drive.phase='turn';drive.turnVector=aim;drive.turnSettled=0;command(drive,{brake:true});}
+          drive.alignAfterCorner=false;const aim={x:x/length,z:z/length},nose=Drive.forward(drive.description);
+          if(drive.description.tracked&&nose){
+            const before=drive.previousLeg;
+            if(before&&before.x*aim.x+before.z*aim.z<-.85)drive.travelSign*=-1;
+            else if(!before){drive.travelSign=nose.x*aim.x+nose.z*aim.z<-.72?-1:1;}
+            drive.previousLeg=aim;
+          }
+          const facing=travelFacing(drive);
+          if(align&&(!facing||facing.x*aim.x+facing.z*aim.z<Math.cos(.075)||Math.abs(drive.description.chassis.body.angularVelocity.y)>.2)){drive.phase='turn';drive.turnVector=aim;drive.turnSettled=0;command(drive,{brake:true});}
         }else drive.alignAfterCorner=true;
       }
       return {message:drive.direction>0?'En recorrido':'Regresando por el recorrido'};
@@ -185,7 +217,7 @@
       if(drive.phase==='turn') {
         const blocked=adapter.blocked?.(drive,target);
         if(blocked)return finish(drive,typeof blocked==='string'?blocked:'Recorrido bloqueado: despeja el camino.');
-        const facing=Drive.forward(drive.description),aim=drive.turnVector;
+        const facing=travelFacing(drive),aim=drive.turnVector;
         if(!facing||!aim)return finish(drive,'No se reconoce la orientación del mecanismo.');
         const error=Math.atan2(facing.z*aim.x-facing.x*aim.z,clamp(facing.x*aim.x+facing.z*aim.z,-1,1));
         const heading=Math.abs(error),angular=finite(body.angularVelocity?.y,0);
@@ -206,7 +238,7 @@
       }
       const terminal=drive.direction>0?drive.index===drive.points.length-1:drive.index===0;
       const corner=drive.corners[drive.index],stopAtPoint=terminal||corner||(target.action||'pass')!=='pass';
-      const baseTolerance=corner?drive.cornerTolerance:stopAtPoint?drive.tolerance:drive.passTolerance;
+      const baseTolerance=target.bend ? .045 : corner?drive.cornerTolerance:stopAtPoint?drive.tolerance:drive.passTolerance;
       // A fixed 9/12cm pass radius can swallow an entire short axis segment.
       // Above the 5mm physical floor, quarter-segment radii keep meaningful
       // short legs distinct in either direction next to a much longer one.
@@ -229,11 +261,12 @@
       if (reached) return reach(drive);
       const blocked=adapter.blocked?.(drive,target);
       if (blocked) return finish(drive,typeof blocked==='string'?blocked:'Recorrido bloqueado: despeja el camino.');
-      const guidance=Drive.steer({position,forward:Drive.forward(drive.description),target,speed,maxSpeed:speed,stopRadius:arrival,final:stopAtPoint,slowRadius:.14},drive.guidance||(drive.guidance={}));
+      const guidance=Drive.steer({position,forward:travelFacing(drive),target,speed,maxSpeed:speed,stopRadius:arrival,final:stopAtPoint,slowRadius:.14},drive.guidance||(drive.guidance={}));
       if (dist<drive.bestDistance-.008 || Math.abs(guidance.headingError)<drive.bestHeading-.035) {drive.bestDistance=Math.min(drive.bestDistance,dist);drive.bestHeading=Math.abs(guidance.headingError);drive.stuck=0;}
       else drive.stuck+=elapsed;
       if (drive.stuck>stuckLimit) return finish(drive,'El mecanismo no avanza: revisa fuerza, apoyos y espacio.');
-      command(drive,guidance);return {message:drive.direction>0?'En recorrido':'Regresando por el recorrido'};
+      if(drive.description.tracked)Drive.steerTracks(drive.description,guidance,body.angularVelocity.y,speed);
+      guidance.throttle*=drive.travelSign;command(drive,guidance);return {message:drive.direction>0?'En recorrido':'Regresando por el recorrido'};
     }
     return Object.freeze({start,step,stop});
   }

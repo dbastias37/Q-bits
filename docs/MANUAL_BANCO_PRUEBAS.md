@@ -18,24 +18,30 @@ La cinta final empieza con una batería al 10 %. Un segundo dron retira esa bate
 
 ## Oruga cúbica
 
-En el banco, coloca **Tienda → Mecanismos → Chasis para orugas** o arma un chasis rígido con dos rotores paralelos y ruedas del mismo tamaño en cada costado. Recoge Q-bits sueltos con **Ctrl**. Cada Q-bit de la mochila aporta una tira indivisible de cuatro caras laterales.
+Coloca **Tienda → Mecanismos → Chasis para orugas** en el banco o monta tus propios rotores sobre un chasis rígido. Cada costado necesita al menos dos ruedas del mismo tamaño, con los ejes paralelos y los cubos en el mismo plano lateral. Puedes añadir ruedas entre los extremos o a otra altura. Recoge Q-bits sueltos con **Ctrl**. Cada uno aporta una tira de cuatro caras.
 
-1. Detén los ejes. Haz clic secundario en una rueda y elige **Construir → Calcular cinta de oruga**. En pantalla táctil se abre con **Acciones**. El presupuesto muestra los centros, los Q-bits y las caras de ese costado.
-2. Elige **Fijar primera punta**. Arrastra la punta inferior hacia la segunda rueda, rodea su extremo y vuelve por arriba. Cada cuatro caras completas se acopla un Q-bit. **Punta izquierda / derecha** cambia el extremo activo. También puedes previsualizar el avance con **Tender** y confirmar con **Unir tramo**.
-3. Cuando los dos extremos se encuentren, elige **Cerrar oruga**. Repite el montaje en el otro costado y usa **Iniciar marcha** en ambos para avanzar recto. **Invertir marcha** cambia ese costado. **Alt** ilumina las flechas naranjas en la sala.
-4. Puedes salir del montaje o guardar la partida a mitad de una tira. **Desmontar a la mochila** y **Desmontar al suelo** devuelven los Q-bits originales. Para trasladar el vehículo armado, usa una repisa o **Guardar mecanismo completo**. Un plano de construcción reproduce el chasis y permite tender las orugas de la copia a mano.
+1. Detén el mecanismo. Haz clic secundario en cualquier rueda del costado, incluso una intermedia, y elige **Construir → Calcular cinta de oruga**. En pantalla táctil, abre **Acciones**. El presupuesto indica cuántos rotores abarca, cuánto separa los ejes extremos y cuántos Q-bits necesitas.
+2. Elige **Fijar primera punta**. Arrastra la punta por el contorno o mueve **Tender** y pulsa **Unir tramo**. **Punta izquierda / derecha** cambia el extremo que estás tendiendo. Cada cuatro caras se acopla un Q-bit completo.
+3. Pulsa **Cerrar oruga** cuando las puntas se encuentren. Monta el otro costado y pulsa **Iniciar marcha** una vez. **Invertir marcha** invierte todas las orugas del vehículo y **Detener marcha** las detiene. También puedes dar estas órdenes desde una rueda, el chasis o los controles de rotores de la tableta. **Alt** ilumina las flechas.
+4. Si agregas rotores a un costado ya equipado, vuelve a **Calcular cinta de oruga**, elige **Ampliar a … rotores** y pulsa **Ampliar oruga**. Los tramos instalados pasan al contorno nuevo. Completa los que indique el presupuesto y vuelve a cerrar.
+5. Para recorrer una ruta, detén el chasis con ambos costados cerrados. Vincula su receptor al trayecto terrestre como en un mecanismo de ruedas. El controlador regula por separado la velocidad de cada costado, redondea las curvas de paso, respeta las paradas y usa la reversa cuando el trayecto vuelve sobre el tramo anterior.
 
-| Distancia entre centros de ruedas de un Q-bit | Q-bits por costado | Caras |
-| --- | ---: | ---: |
-| 18 cm | Ajustar la distancia | — |
-| 27 cm | 3 | 12 |
-| 36 cm | 4 | 16 |
-| 45 cm | 4 | 16 |
-| 54 cm | 5 | 20 |
+Puedes guardar una oruga abierta y continuar después. **Desmontar a la mochila** y **Desmontar al suelo** devuelven los cubos originales. Las repisas y **Guardar mecanismo completo** conservan el vehículo armado. Los planos de construcción reproducen el chasis y permiten tender la cinta en la copia.
 
-El cálculo rodea la esquina más saliente de cada rueda y reserva 2 mm para que el centro de cada cara también la libre durante el giro. Permite hasta 9 mm de ajuste radial para un Q-bit de 9 cm. La separación entre bisagras admite hasta un 10 % de variación. Cuando la distancia queda fuera de ese margen, el menú propone otra distancia antes de usar material.
+| Rotores por costado | Disposición | Distancia entre extremos | Q-bits por costado | Caras |
+| ---: | --- | ---: | ---: | ---: |
+| 2 | En línea | 18 cm | Ajustar la distancia | — |
+| 2 | En línea | 27 cm | 3 | 12 |
+| 2 | En línea | 36 cm | 4 | 16 |
+| 2 | Chasis de la tienda | 45 cm | 4 | 16 |
+| 3 | Centro elevado 18 cm | 54 cm | 5 | 20 |
+| 9 | En línea, uno cada 9 cm | 72 cm | 6 | 24 |
 
-![Oruga de cuatro Q-bits cerrada en el banco de pruebas](mediciones/oruga-cubica/montaje.webp)
+La longitud sigue el contorno exterior. Una rueda interior en línea añade un apoyo. Una rueda que sobresale cambia el recorrido y puede cambiar el presupuesto. El ajuste reserva 2 mm sobre la esquina de cada rueda, admite hasta 9 mm de ajuste radial y limita la variación del paso entre bisagras al 10 %. El cálculo avisa si hace falta cambiar la geometría antes de tomar material.
+
+En la prueba de contacto de tres ruedas por costado, a 120 Hz, el borde inferior quedó a 0,21 mm del piso y entre 0,19 y 0,43 mm de la mesa en reposo. Durante el arranque y la inversión, la separación mínima medida fue 0,12 mm. Las caras comparten el movimiento de las ruedas y cada costado se dibuja en una llamada de WebGL.
+
+![Montaje real de una oruga de tres rotores con el eje central elevado y el otro costado cerrado](mediciones/oruga-cubica/multirrotor.webp)
 
 ## Riel lineal
 

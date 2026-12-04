@@ -43,6 +43,24 @@
     });
     for (const r of joints) for (const g of pairs.get(r)) links.get(g).push(r);
 
+    const tracks=access.trackOf?[...new Set(joints.map(access.trackOf).filter(Boolean))]:[];
+    if(tracks.length){
+      if(tracks.some(t=>!t.closed))return unsupported('Cierra todas las orugas antes de iniciar el trayecto');
+      const chassis=tracks[0].plan.base;
+      if(tracks.some(t=>t.plan.base!==chassis))return unsupported('Para seguir un trayecto, monta los costados sobre el mismo chasis');
+      const bands=tracks.map(t=>{
+        const p=t.plan,w=p.wheels[0],axis=chassis.body.vectorToWorldFrame(p.localAxis);
+        return {rotor:w.rotor,rolling:rollingDirection({x:axis.x*p.side,z:axis.z*p.side}),point:w.g.body.pointToWorldFrame(w.local),radius:p.contactRadius};
+      });
+      const natural=bands[0].rolling;if(!natural)return unsupported('Apoya las orugas sobre el suelo');
+      const receiver=flat(access.forward),sign=receiver&&dot(receiver,natural)<-.2?-1:1;
+      const facing={x:natural.x*sign,y:0,z:natural.z*sign},right={x:-facing.z,z:facing.x};
+      const offsets=bands.map(b=>dot(subtract(b.point,chassis.body.position),right)),min=Math.min(...offsets),max=Math.max(...offsets);
+      if(max-min<.02||bands.some(b=>!b.rolling||Math.abs(dot(b.rolling,facing))<.94))return unsupported('Monta dos orugas paralelas, una a cada lado');
+      const motors=bands.map((b,i)=>({rotor:b.rotor,radius:b.radius,side:offsets[i]<(min+max)/2?-1:1,forwardDirection:dot(b.rolling,facing)<0?-1:1}));
+      return {kind:'wheels',tracked:true,gauge:max-min,chassis,localForward:rotate(chassis.body.quaternion,facing,true),motors};
+    }
+
     if (march?.walk && Array.isArray(march.members)) {
       const chassis=component.find(g=>links.get(g).filter(r=>r.servo).length>=4);
       if (!chassis) return unsupported('La marcha necesita cuatro apoyos sobre un chasis');
@@ -120,14 +138,30 @@
     Object.assign(out,{throttle,turn,brake:speed===0,arrived:false,headingError:error});return out;
   }
 
+  function steerTracks(description,command,angularVelocity,cruise){
+    const error=command.headingError,distance=command.distance;
+    if(command.brake||!Number.isFinite(error))return command;
+    // Pure-pursuit curvature, limited by the real spacing and linear speed of
+    // the treads. Near short bends the vehicle slows enough to keep turning.
+    const half=description.gauge/2,speed=Math.max(.01,Math.min(...description.motors.map(m=>m.radius*m.rotor.rpm*Math.PI/30)));
+    const curvature=2*Math.sin(error)/Math.max(.035,distance);
+    const heading=Math.abs(error),alignment=Math.max(0,1-(heading/.88)**2);
+    const linear=Math.min(1,cruise/speed,distance*1.65/speed,1/(1+Math.abs(curvature)*half))*alignment;
+    command.throttle=linear;
+    const yaw=clamp(3*error+linear*speed*curvature,-2.5,2.5);
+    command.turn=clamp(half/speed*(yaw-.32*angularVelocity),-1,1);
+    return command;
+  }
+
   /** Commands are transient: preserve each player's configured RPM as a cap. */
   function wheelCommands(description, command) {
     if (description?.kind!=='wheels') return [];
-    const throttle=command?.brake?0:clamp(finite(command?.throttle,0),0,1),turn=command?.brake?0:clamp(finite(command?.turn,0),-1,1);
+    const throttle=command?.brake?0:clamp(finite(command?.throttle,0),description.tracked?-1:0,1),turn=command?.brake?0:clamp(finite(command?.turn,0),-1,1);
+    const speedLimit=description.tracked?Math.min(...description.motors.map(m=>m.radius*m.rotor.rpm)):0;
     const denominator=Math.max(1,Math.abs(throttle-turn),Math.abs(throttle+turn));
     return description.motors.map(m=>{
       const demand=(throttle+m.side*turn)/denominator;
-      return {rotor:m.rotor,rpm:clamp(finite(m.rotor.rpm,0),0,360)*Math.abs(demand),direction:m.forwardDirection*(demand<0?-1:1)};
+      return {rotor:m.rotor,rpm:(description.tracked?speedLimit/m.radius:clamp(finite(m.rotor.rpm,0),0,360))*Math.abs(demand),direction:m.forwardDirection*(demand<0?-1:1)};
     });
   }
 
@@ -145,5 +179,5 @@
     return new Map(description.motors.map(m=>[m.rotor,outer*(1-Math.max(0,-m.side*bend)*.85)]));
   }
 
-  return Object.freeze({describe,forward,steer,wheelCommands,gaitScales});
+  return Object.freeze({describe,forward,steer,steerTracks,wheelCommands,gaitScales});
 });
