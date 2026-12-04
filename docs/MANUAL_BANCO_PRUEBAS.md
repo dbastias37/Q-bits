@@ -137,7 +137,7 @@ El brazo repite dos posturas que tú guardas: A para tomar y B para soltar. Unir
 2. Déjalo en el suelo, con espacio alrededor. Para aprender, usa el brazo recién creado y separado de otras máquinas. Su base se fija durante el movimiento; no necesitas unirla a una cinta. Su energía interna permite la primera prueba.
 3. Prepara un cubo normal. Elígelo desde Q → Piezas, confirma con clic. Acércalo debajo de la cara naranja del extremo del brazo. Apóyalo en el suelo y suéltalo sin Shift, para que quede separado. C permite agacharte.
 4. Abre el brazo. Clic derecho sobre una pieza del brazo → Configurar agarre y secuencia. En «Qué puede tomar», elige Cualquier sólido y pulsa Aplicar filtro y alcance.
-5. Comprueba el contacto. Pulsa Comprobar toma. Centra la cara naranja sobre el cubo. Puedes ajustar el alcance de toma entre 1,8 y 5 cm. Si indica distancia, alineación o filtro, corrige eso y vuelve a comprobar.
+5. Comprueba la zona de A. Selecciona el brazo y mantén Alt para ver la cuadrícula de 3 × 3 cubos. Deja una pieza suelta una celda al lado de A y pulsa Comprobar toma. El filtro elige qué puede recoger la muñeca. El alcance de la cara naranja se ajusta entre 1,8 y 5 cm.
 6. Haz una entrega. Desmarca Repetir la secuencia y pulsa Iniciar secuencia. El brazo toma el cubo, gira a B y lo suelta. Con un brazo nuevo no hace falta enseñar A y B otra vez.
 7. Comprueba el resultado. Abre P → Mecanismos. Debe mostrar «Ciclo completado» y una entrega. Sin Repetir queda en B. Usa Ir a A · sin tomar para volver; para varias entregas, activa Repetir antes de iniciar.
 
@@ -221,7 +221,7 @@ Apunta a una repisa y pulsa **E** para abrir sus compartimentos junto a la mochi
 ## 7 · Si algo no funciona
 
 - No se mueve: lee el estado del mecanismo y comprueba la energía, el límite de carga y el espacio para moverse.
-- Espera sin tomar: usa Comprobar toma; revisa que el cubo esté suelto, centrado bajo la cara naranja y dentro del alcance configurado. Detén sus rutas y suéltalo de tu mano.
+- **Espera sin tomar.** Usa Comprobar toma y revisa la cuadrícula con Alt. Suelta una pieza del filtro dentro de la zona. Si el brazo encuentra la pieza y le falta recorrido, acércala al centro de A o despeja el paso.
 - Toma otro objeto: selecciona una pieza específica o un filtro de tipo/color y pulsa Aplicar filtro y alcance.
 - Choca durante el giro: Detener, despejar el recorrido, ajustar A/B y probar el movimiento vacío.
 - No vuelve a A: una sola entrega termina en B. Usa Ir a A o activa Repetir para el siguiente ciclo.
