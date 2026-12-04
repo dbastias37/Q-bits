@@ -4,7 +4,7 @@
  const round=n=>Math.round(n*10000)/10000;
  const rotate=(q,p)=>{const [x,y,z,w]=q,[a,b,c]=p,tx=2*(y*c-z*b),ty=2*(z*a-x*c),tz=2*(x*b-y*a);return [a+w*tx+y*tz-z*ty,b+w*ty+z*tx-x*tz,c+w*tz+x*ty-y*tx];};
  const multiply=(a,b)=>[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
- const kind=p=>p.shape+(p.mood?.externalBattery?':battery':'')+(p.mood?.workshop?.sensor?':sensor':'')+(p.mood?.gripper?':gripper':'');
+ const kind=p=>p.shape+(p.mood?.rail?':rail-'+p.mood.rail.kind:'')+(p.mood?.externalBattery?':battery':'')+(p.mood?.workshop?.sensor?':sensor':'')+(p.mood?.gripper?':gripper':'');
  const count=item=>Array.isArray(item?.groups)?item.groups.reduce((sum,g)=>sum+(g.parts?.length||0),0):0;
  function category(item){
   const parts=item.groups.flatMap(g=>g.parts),labels=[],ports=new Map();
@@ -22,7 +22,7 @@
   const edges=labels.map(()=>[]);for(const joint of item.joints||[]){const a=ports.get(joint.aId),b=ports.get(joint.bId);if(a&&b){edges[a.index].push({to:b.index,from:a.value,target:b.value,joint:joint.servo?.kind||'rotor'});edges[b.index].push({to:a.index,from:b.value,target:a.value,joint:joint.servo?.kind||'rotor'});}}
   const branch=(index,parent)=>[labels[index],edges[index].filter(e=>e.to!==parent).map(e=>[e.from,e.target,e.joint,branch(e.to,index)]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))];
   const key=labels.map((_,i)=>JSON.stringify(branch(i,-1))).sort()[0]+(item.robotArms?.length?':robot-arm':'')+(item.conveyors?.length?':conveyor:'+item.conveyors.map(c=>c.kind).sort().join(','):'');
-  const label=item.conveyors?.length?'Línea de '+item.conveyors.length+' cinta'+(item.conveyors.length===1?'':'s')+' · '+parts.length+' piezas':item.robotArms?.length?'Brazo de '+parts.length+' piezas':parts.length===1?(parts[0].mood?.gripper?'Cubo de agarre':parts[0].mood?.externalBattery?'Batería':{cube:'Q-bit',tetra:'T-bit triangular',pyramid:'T-bit de base cuadrada',coupler:'Enganche'}[parts[0].shape]):parts.every(p=>p.mood?.externalBattery)?'Batería de '+parts.length+' celdas':item.joints?.length===1&&item.joints[0].servo?(item.joints[0].servo.kind==='pivot'?'Servo pivote':'Servo bisagra'):parts.length===2&&item.joints?.length===1?'Rotor':'Mecanismo de '+parts.length+' piezas';
+  const label=parts.every(p=>p.mood?.rail?.kind==='guide')?'Riel de '+parts.length+' cubos':parts.length===1&&parts[0].mood?.rail?.kind==='car'?'Adaptador de riel':item.conveyors?.length?'Línea de '+item.conveyors.length+' cinta'+(item.conveyors.length===1?'':'s')+' · '+parts.length+' piezas':item.robotArms?.length?'Brazo de '+parts.length+' piezas':parts.length===1?(parts[0].mood?.gripper?'Cubo de agarre':parts[0].mood?.externalBattery?'Batería':{cube:'Q-bit',tetra:'T-bit triangular',pyramid:'T-bit de base cuadrada',coupler:'Enganche'}[parts[0].shape]):parts.every(p=>p.mood?.externalBattery)?'Batería de '+parts.length+' celdas':item.joints?.length===1&&item.joints[0].servo?(item.joints[0].servo.kind==='pivot'?'Servo pivote':'Servo bisagra'):parts.length===2&&item.joints?.length===1?'Rotor':'Mecanismo de '+parts.length+' piezas';
   return {key,label};
  }
  function jointShapesValid(j,a,b){
