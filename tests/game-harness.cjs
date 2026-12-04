@@ -110,6 +110,7 @@ module.exports = function createGame(options = {}) {
     ...(typeof farmWallPreview==='function'?{farmWallPreview,farmDesignateWall,farmWallPoint}:{}),
     ...(typeof farmWallInsertWorker==='function'?{farmWallInsertWorker,farmWallDock,farmWallCollect,farmWallSetAutomatic}:{}),
     ...(typeof farmPocketSelect==='function'?{farmPocketSelect,farmPocketPrepareMechanism,farmPocketReceiveOre}:{}),
+    ...(typeof farmPickupPose==='function'?{farmPickupPose,farmPickupFlights}:{}),
     ...(typeof transferStorage==='function'?{transferStorage,openStorage,farmPocketRender,storeWorldFamily}:{}),
     cancelUnitCreation,
     farmCameraView,farmBeginZone,farmBeginStation,farmUpgrade,farmSelectOre,farmHandMove,farmReserved,farmBeds,getFarmZone:()=>mineralZone,

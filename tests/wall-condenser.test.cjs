@@ -389,6 +389,35 @@ function wheel(t,deltaY,options={}) {
   t.canvas.dispatchEvent({type:'wheel',deltaY,deltaMode:0,...options});
 }
 
+test('a rotated floor Q-bit keeps its visible pose and shrinks as a rigid cube all the way into the pocket',()=>{
+  const game=bank(),{t}=game;
+  const center=t.V(0,.045,0),bodyRotation=t.Q(),partTurn=t.Q(),destination=t.V(0,.4,.7);
+  bodyRotation.setFromAxisAngle(t.V(0,1,0),Math.PI*2/3);
+  partTurn.setFromAxisAngle(t.V(0,1,0),.31);
+  const visibleRotation=bodyRotation.mult(partTurn),id=t.allocateUnitId();
+  t.makeGroup([{id,shape:'cube',weight:1,p:center,q:visibleRotation}],bodyRotation);
+  t.setLook({camera:[0,.045,1],yaw:0,pitch:0});
+  press(game,'ControlLeft');
+  assert.deepEqual(ids(t.saveLab().playerPocket.qbits),[id]);
+  assert.equal(t.farmPickupFlights.length,1);
+  const flight=t.farmPickupFlights[0],start=t.farmPickupPose(flight,destination);
+  assert.ok(start.p.distanceTo(center)<1e-9);
+  const axis=t.V(1,0,0);
+  assert.ok(start.q.vmult(axis).distanceTo(visibleRotation.vmult(axis))<1e-9);
+  assert.equal(start.side,.09);
+  let previous=start.side;
+  for(const progress of [.25,.5,.75,.99,1]){
+    const {q,side}=t.farmPickupPose({...flight,age:.86*progress},destination);
+    assert.ok(Math.abs(Math.hypot(...q.toArray())-1)<1e-9,'rotation must preserve all three edge lengths');
+    assert.ok(side>=0&&side<previous);
+    previous=side;
+  }
+  assert.equal(previous,0);
+  t.farmTick(.86);
+  assert.equal(t.farmPickupFlights.length,0);
+  assert.deepEqual(ids(t.saveLab().playerPocket.qbits),[id]);
+});
+
 test('Ctrl sweeps visible loose floor cubes between aim samples and keeps their identities after reloading',()=>{
   const game=bank(),{t,sandbox}=game,doc=sandbox.document;
   const xs=[-.16,0,.16],cubes=xs.map(x=>t.addQubit([x,.045,0]));
