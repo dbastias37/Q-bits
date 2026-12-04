@@ -21,7 +21,8 @@
   }
   const edges=labels.map(()=>[]);for(const joint of item.joints||[]){const a=ports.get(joint.aId),b=ports.get(joint.bId);if(a&&b){edges[a.index].push({to:b.index,from:a.value,target:b.value,joint:joint.servo?.kind||'rotor'});edges[b.index].push({to:a.index,from:b.value,target:a.value,joint:joint.servo?.kind||'rotor'});}}
   const branch=(index,parent)=>[labels[index],edges[index].filter(e=>e.to!==parent).map(e=>[e.from,e.target,e.joint,branch(e.to,index)]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))];
-  const key=labels.map((_,i)=>JSON.stringify(branch(i,-1))).sort()[0]+(item.robotArms?.length?':robot-arm':'')+(item.conveyors?.length?':conveyor:'+item.conveyors.map(c=>c.kind).sort().join(','):'');
+  const treadKey=item.crawlerTracks?.length?':oruga:'+item.crawlerTracks.map(t=>t.stock.length).sort().join(','):'';
+  const key=treadKey+labels.map((_,i)=>JSON.stringify(branch(i,-1))).sort()[0]+(item.robotArms?.length?':robot-arm':'')+(item.conveyors?.length?':conveyor:'+item.conveyors.map(c=>c.kind).sort().join(','):'');
   const label=parts.every(p=>p.mood?.rail?.kind==='guide')?'Riel de '+parts.length+' cubos':parts.length===1&&parts[0].mood?.rail?.kind==='car'?'Adaptador de riel':item.conveyors?.length?'Línea de '+item.conveyors.length+' cinta'+(item.conveyors.length===1?'':'s')+' · '+parts.length+' piezas':item.robotArms?.length?'Brazo de '+parts.length+' piezas':parts.length===1?(parts[0].mood?.gripper?'Cubo de agarre':parts[0].mood?.externalBattery?'Batería':{cube:'Q-bit',tetra:'T-bit triangular',pyramid:'T-bit de base cuadrada',coupler:'Enganche'}[parts[0].shape]):parts.every(p=>p.mood?.externalBattery)?'Batería de '+parts.length+' celdas':item.joints?.length===1&&item.joints[0].servo?(item.joints[0].servo.kind==='pivot'?'Servo pivote':'Servo bisagra'):parts.length===2&&item.joints?.length===1?'Rotor':'Mecanismo de '+parts.length+' piezas';
   return {key,label};
  }
@@ -50,6 +51,13 @@
   }
   const used=new Set(),links=item.groups.map(()=>[]);
   for(const j of item.joints){if(!ids.has(j.aId)||!ids.has(j.bId)||j.aId===j.bId||used.has(j.aId)||used.has(j.bId)||!jointShapesValid(j,ids.get(j.aId),ids.get(j.bId))||owners.get(j.aId)===owners.get(j.bId))return false;used.add(j.aId);used.add(j.bId);links[owners.get(j.aId)].push(owners.get(j.bId));links[owners.get(j.bId)].push(owners.get(j.aId));}
+  if(item.crawlerTracks!==undefined){
+   const stock=new Set();
+   if(!Array.isArray(item.crawlerTracks)||item.crawlerTracks.length>item.joints.length/2||item.crawlerTracks.some(t=>!Array.isArray(t?.stock)))return false;
+   const records=item.crawlerTracks.map(t=>({...t,stock:t.stock.map(id=>ids.get(id))}));
+   const crawler=root.QBitsCrawler||(typeof require==='function'&&require('./crawler-track.js'));
+   if(!crawler||!crawler.valid(records,item.joints,p=>{if(used.has(p.id)||stock.has(p.id))return false;stock.add(p.id);return true;}))return false;
+  }
   if(item.robotArms!==undefined){
    if(!Array.isArray(item.robotArms)||item.robotArms.length>item.groups.length)return false;
    const grippers=new Set(),jointKeys=new Set(item.joints.map(j=>j.aId+':'+j.bId)),claimed=new Set();

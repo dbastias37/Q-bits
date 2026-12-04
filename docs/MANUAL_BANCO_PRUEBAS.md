@@ -16,6 +16,27 @@ Sigue una pieza desde la toma hasta la boca neumática. El brazo del riel la rec
 
 La cinta final empieza con una batería al 10 %. Un segundo dron retira esa batería, la devuelve al rack conectado al depósito y lleva una cargada a la cara superior de la base de la cinta. Para montar este mismo servicio en el banco, deja libre el espacio de vuelo entre el rack y la cinta, instala una pinza inferior y una batería en el dron y elige **Asignar dron de baterías a una cinta** desde el menú del rack. El servicio usa baterías de nivel I, busca un repuesto con al menos 85 % y reserva una bahía libre para devolver la usada cuando su carga baja al 14 %. En el editor de rutas aéreas, **Tomar carga** espera a que la pinza agarre físicamente un objeto y **Soltar carga** lo libera en el destino.
 
+## Oruga cúbica
+
+En el banco, coloca **Tienda → Mecanismos → Chasis para orugas** o arma un chasis rígido con dos rotores paralelos y ruedas del mismo tamaño en cada costado. Recoge Q-bits sueltos con **Ctrl**. Cada Q-bit de la mochila aporta una tira indivisible de cuatro caras laterales.
+
+1. Detén los ejes. Haz clic secundario en una rueda y elige **Construir → Calcular cinta de oruga**. En pantalla táctil se abre con **Acciones**. El presupuesto muestra los centros, los Q-bits y las caras de ese costado.
+2. Elige **Fijar primera punta**. Arrastra la punta inferior hacia la segunda rueda, rodea su extremo y vuelve por arriba. Cada cuatro caras completas se acopla un Q-bit. **Punta izquierda / derecha** cambia el extremo activo. También puedes previsualizar el avance con **Tender** y confirmar con **Unir tramo**.
+3. Cuando los dos extremos se encuentren, elige **Cerrar oruga**. Repite el montaje en el otro costado y usa **Iniciar marcha** en ambos para avanzar recto. **Invertir marcha** cambia ese costado. **Alt** ilumina las flechas naranjas en la sala.
+4. Puedes salir del montaje o guardar la partida a mitad de una tira. **Desmontar a la mochila** y **Desmontar al suelo** devuelven los Q-bits originales. Para trasladar el vehículo armado, usa una repisa o **Guardar mecanismo completo**. Un plano de construcción reproduce el chasis y permite tender las orugas de la copia a mano.
+
+| Distancia entre centros de ruedas de un Q-bit | Q-bits por costado | Caras |
+| --- | ---: | ---: |
+| 18 cm | Ajustar la distancia | — |
+| 27 cm | 3 | 12 |
+| 36 cm | 4 | 16 |
+| 45 cm | 4 | 16 |
+| 54 cm | 5 | 20 |
+
+El cálculo rodea la esquina más saliente de cada rueda y reserva 2 mm para que el centro de cada cara también la libre durante el giro. Permite hasta 9 mm de ajuste radial para un Q-bit de 9 cm. La separación entre bisagras admite hasta un 10 % de variación. Cuando la distancia queda fuera de ese margen, el menú propone otra distancia antes de usar material.
+
+![Oruga de cuatro Q-bits cerrada en el banco de pruebas](mediciones/oruga-cubica/montaje.webp)
+
 ## Riel lineal
 
 1. En **Tienda → Mecanismos** elige **Riel recto** y **Adaptador de riel**. Ambos son gratis en el banco. También puedes apoyar Q-bits unidos sobre la mesa, pulsar **E → Rieles** y elegir **Fabricar**. Cada tramo usa tres cubos y el adaptador usa uno. **Fabricar juntos** convierte cuatro cubos en un riel de tres con su adaptador. Con siete cubos obtienes una guía de seis con su adaptador.

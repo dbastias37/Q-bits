@@ -2,6 +2,8 @@
 let automationMission=null,missionMentor=null,missionShop=null;
 let missionPending=null,missionRestoring=false,missionInternal=false,missionUiStamp='',missionDialogueId=null;
 const minerals=QBitsMineralFarm,tubes=QBitsTubes,rails=QBitsLinearRail;
+const crawlerTracks=[],crawlerOwners=new Map();
+let crawlerEditor=null,crawlerStream=null,crawlerTopology=null;
 const railGuides=new Set(),railCars=new Map(),mountedRailBodies=new Set();
 const tubeLines=[],tubeOccupied=new Set(),tubeGroups=new Set(),tubeCargos=new Set();
 let tubePlanner=null,tubeClearing=false,tubeScanTime=0,tubeSurfaceMotion=false,tubePortMesh=null;
@@ -209,6 +211,18 @@ const vertexSource = `
   varying vec3 vLocalNormal;
   varying vec3 vPosition;
   varying vec3 vNormal;
+  uniform vec4 uCrawlerPath; // span, hinge radius, face pitch, phase in metres
+  uniform vec4 uCrawlerDisplay; // width, first face, visible faces, arrow sign
+  vec4 crawlerPoint(float s) {
+    float span=uCrawlerPath.x, r=uCrawlerPath.y, arc=3.141592654*r;
+    s=mod(s,2.*(span+arc));
+    if(s<span)return vec4(s,-r,0.,-1.);
+    s-=span;
+    if(s<arc){vec2 n=vec2(sin(s/r),-cos(s/r));return vec4(vec2(span,0.)+r*n,n);}
+    s-=arc;
+    if(s<span)return vec4(span-s,r,0.,1.);
+    s-=span;vec2 n=vec2(-sin(s/r),cos(s/r));return vec4(r*n,n);
+  }
   vec3 rotate(vec3 v, vec4 q) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
   void main() {
     float sy = sin(uLook.x), cy = cos(uLook.x);
@@ -221,7 +235,18 @@ const vertexSource = `
     vec3 dimensions = uUseInstances ? aInstanceDimensions : uDimensions;
     vec3 world, surfaceNormal = aNormal;
     bool strokeVisible = true;
-    if (uKind > 26.5 && uKind < 27.5) {
+    if(uKind>29.5){
+      float face=aPosition.x, pitch=uCrawlerPath.z;
+      float stepSign=sign(uCrawlerDisplay.z);
+      float start=(uCrawlerDisplay.y+stepSign*face)*pitch+uCrawlerPath.w;
+      // Clip the last face at the hand-controlled tip while laying the strip.
+      vec4 a=crawlerPoint(start), b=crawlerPoint(start+stepSign*pitch);
+      float end=aPosition.y*clamp(abs(uCrawlerDisplay.z)-face,0.,1.);
+      vec2 xy=mix(a.xy+a.zw*.001*aNormal.x,b.xy+b.zw*.001*aNormal.x,end);
+      vec2 tangent=normalize(b.xy-a.xy),outward=stepSign*vec2(tangent.y,-tangent.x);
+      surfaceNormal=aNormal.y<1.5?vec3(outward*(aNormal.y<.5?1.:-1.),0.):vec3(0.,0.,aNormal.y<2.5?-1.:1.);
+      world=center+rotate(vec3(xy,aPosition.z*uCrawlerDisplay.x*.5),rotation);
+    } else if (uKind > 26.5 && uKind < 27.5) {
       // Turn each material vertex around its own tube section. Phase zero
       // is the inner equator, then top, outer equator, bottom and back in.
       float c = aNormal.x*uTorusPhase.x - aNormal.y*uTorusPhase.y;
@@ -293,6 +318,7 @@ const fragmentSource = `
   uniform vec4 uFarmBed;
   uniform vec4 uFarmDisc;
   uniform vec2 uTrayEffect;
+  uniform vec4 uCrawlerDisplay;
   uniform vec2 uFarmCrystal;
   uniform vec3 uLightPos[4];
   uniform vec3 uLightColor[4];
@@ -334,6 +360,23 @@ const fragmentSource = `
   }
   void main() {
     if (uFocusMask > 0.5) { gl_FragColor = vec4(1.0); return; }
+    if(uKind>29.5){
+      float t=vLocal.y,w=vLocal.z,side=vLocalNormal.y;
+      float seam=1.-smoothstep(.012,.045,min(t,1.-t));
+      float edge=smoothstep(.78,.98,abs(w));
+      float head=mix(t,1.-t,step(uCrawlerDisplay.w,-.5))-.68+.44*abs(w);
+      float chevron=(1.-smoothstep(.045,.085,abs(head)))*(1.-smoothstep(.72,.85,abs(w)));
+      float coupling=1.-step(.5,mod(vLocal.x+uCrawlerDisplay.y,4.));
+      vec3 col=mix(vec3(.14,.16,.17),vec3(.28,.31,.31),edge);
+      col=mix(col,vec3(.07,.09,.095),max(seam,.78*chevron));
+      float mark=chevron*float(side<.5)*(1.-smoothstep(.42,.61,abs(w)));
+      col=mix(col,vec3(1.,.48,.09),mark*mix(.16,.95,clamp(abs(uCrawlerDisplay.w)-1.,0.,1.)));
+      col=mix(col,vec3(.68,.31,.13),seam*coupling*(.35+.65*edge));
+      if(side>1.5)col=mix(vec3(.19,.21,.22),vec3(.50,.47,.42),coupling*seam);
+      if(uTint.a<.9)col=mix(col,uTint.rgb,.62);
+      float light=.64+.36*max(0.,dot(normalize(vNormal),normalize(vec3(-.42,.85,.37))));
+      gl_FragColor=vec4(col*light,1.);return;
+    }
     if (uKind > 28.5) {
       if(vLocalNormal.z<.9)discard;
       vec3 eye=normalize(uCamera-vPosition);
@@ -687,7 +730,7 @@ for (const [name, offset] of [['aPosition', 0], ['aNormal', 12], ['aPiecePositio
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 24, offset);
 }
-const uniforms = Object.fromEntries(['uUseInstances','uTorusPhase','uFarmBed','uFarmDisc','uFarmCrystal','uTrayEffect','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane','uDrawerPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
+const uniforms = Object.fromEntries(['uCrawlerPath','uCrawlerDisplay','uUseInstances','uTorusPhase','uFarmBed','uFarmDisc','uFarmCrystal','uTrayEffect','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane','uDrawerPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
 // The postprocessing framebuffer uses texture unit 0. Keep the route sampler
 // on its own unit even before the first marker allocates the glyph atlas.
 gl.uniform1i(uniforms.uTrajectoryAtlas,3);
@@ -712,7 +755,7 @@ const keys = new Set();
 let gamepadActive=false,gamepadMove=[0,0],gamepadRotationCodes=new Set(),hudInputActive=false,hudReturnCapture=false;
 const controlHolds=new Map(),controller=window.QBitsControls?.gamepad();
 const keyboardInput=window.QBitsControls?.keyboard(()=>savedPreferences.controls?.keyboard||window.QBitsControls.defaults().keyboard,(id,down,event)=>dispatchControlAction(id,down,'keyboard',event));
-function gameInputActive(){return !tubePlanner&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!hudInputActive&&!familyGroupingJob&&!familyUi?.isOpen()&&!trajectoryPanel?.isOpen&&Boolean(document.pointerLockElement===canvas||gamepadActive||touchNavigation?.touch||playBenchmark?.active||factoryPlant?.phase==='running');}
+function gameInputActive(){return !tubePlanner&&!crawlerEditor&&panel.hidden&&menu.hidden&&commandMenu.hidden&&!hudInputActive&&!familyGroupingJob&&!familyUi?.isOpen()&&!trajectoryPanel?.isOpen&&Boolean(document.pointerLockElement===canvas||gamepadActive||touchNavigation?.touch||playBenchmark?.active||factoryPlant?.phase==='running');}
 function inputLabel(action){return window.QBitsControls?.labelFor(action,savedPreferences,gamepadActive?'gamepad':'keyboard')||action;}
 function walkingInputLabel(){return gamepadActive?'stick izquierdo':touchNavigation?.touch?'la palanca':['forward','left','backward','right'].map(inputLabel).join(' / ');}
 function lookingInputLabel(){return gamepadActive?'stick derecho':touchNavigation?.touch?'el dedo sobre la escena':'mouse';}
@@ -729,7 +772,7 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
   if(id==='primary'&&story.mode==='playing')canvas.focus({preventScroll:true});
   return;
  }
- if(down&&(tubePlanner||familyUi?.isOpen()))return;
+ if(down&&(tubePlanner||crawlerEditor||familyUi?.isOpen()))return;
  if(down&&familyGroupingJob){if(id==='pause'){cancelFamilyGrouping();announce('Agrupación cancelada · piezas conservadas');}return;}
  if(down&&familyPlacement&&!['forward','backward','left','right','crouch','shift','primary','secondary','interact','pause','near','far','fullscreen'].includes(id)&&!['ShiftLeft','ShiftRight','KeyE','Enter','Escape'].includes(window.QBitsControls?.actions.find(a=>a.id===id)?.code))return;
  if(cullingLab.observer&&down&&!['forward','backward','left','right','crouch','pause','tools','fullscreen'].includes(id)){announce('Modo observador · 7 numérico para volver y manipular');return;}
@@ -771,6 +814,7 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
 function releaseInputSource(source){for(const [id,holders]of [...controlHolds])if(holders.has(source+':'+id))dispatchControlAction(id,false,source,{cancelled:true});}
 function resetGameInputs(){pocketSweep=null;touchNavigation?.reset();keyboardInput?.clear();releaseInputSource('gamepad');gamepadActive=false;gamepadMove=[0,0];controller?.reset();if(hudInputActive){hudReturnCapture=false;setHudInput(false);}keys.clear();}
 function onPhysicalKeyDown(event){
+ if(crawlerEditor){if(event.code==='Escape'){event.preventDefault();closeCrawlerEditor();}return;}
  if(tubePlanner)return;
  if(!menu.hidden||!commandMenu.hidden){
   if(contextMenus.navigate(event)){event.preventDefault();return;}
@@ -964,7 +1008,7 @@ function resize() {
 }
 
 async function captureMouse() {
- if(tubePlanner)return;
+ if(tubePlanner||crawlerEditor)return;
  if(playBenchmark?.active)return;
  if(workshopPanel?.isOpen)closeWorkshopPanel(false);
   if(gamepadActive||touchNavigation?.touch){panel.hidden=true;closeDetachMenu(false);closeCommandMenu(false);hint.hidden=true;if(pendingPickup)completePendingPickup();return;}
@@ -1023,7 +1067,7 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   // A browser may finish a pending request after Escape, blur or a scene menu.
   // Do not recapture the player behind that pause.
-  if(locked&&(tubePlanner||document.hidden||story.ready&&story.mode!=='playing'&&!transitionCapture)){
+  if(locked&&(tubePlanner||crawlerEditor||document.hidden||story.ready&&story.mode!=='playing'&&!transitionCapture)){
     story.intentionalUnlock=true;
     document.exitPointerLock();
     return;
@@ -1032,7 +1076,7 @@ document.addEventListener('pointerlockchange', () => {
   if(!locked){pocketSweep=null;closeUnitRadial(false);}
   if(locked||panel.hidden||!tabletVisible())keys.clear();
   if (locked) { story.intentionalUnlock=false;story.preserveGrip=false;hint.hidden=true;completePendingPickup(); }
-  else { const expected=story.intentionalUnlock||!!tubePlanner;story.intentionalUnlock=false;
+  else { const expected=story.intentionalUnlock||!!tubePlanner||!!crawlerEditor;story.intentionalUnlock=false;
     if(!expected&&robotPoseDraft){returnRobotPosePanel();return;}
     if(story.ready&&!expected&&story.mode==='playing'&&panel.hidden&&commandMenu.hidden&&menu.hidden){openPauseMenu();}
     if(!story.preserveGrip)releaseQubit();
@@ -2314,7 +2358,7 @@ function direction(){return V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Ma
 function shiftDown(){return keys.has('ShiftLeft')||keys.has('ShiftRight');}
 function ctrlDown(){return keys.has('ControlLeft')||keys.has('ControlRight');}
 function altDown(){return keys.has('AltLeft')||keys.has('AltRight');}
-function totalWeight(g){return g.parts.reduce((n,p)=>n+p.weight,0);}
+function totalWeight(g){return g.parts.reduce((n,p)=>n+p.weight,g.crawlerLoad||0);}
 function partPose(g,p,pos=g.body.position,quat=g.body.quaternion){if(g.virtualConveyor&&pos===g.body.position&&quat===g.body.quaternion)syncVirtualConveyorGroup(g);return {p:add(pos,quat.vmult(p.offset)),q:quat.mult(p.q),part:p,g};}
 function poses(g,pos,quat){return g.family?[familyPose(g.family,pos,quat)]:g.parts.map(p=>partPose(g,p,pos,quat));}
 function worldParts(g){return poses(g).map(o=>({id:o.part.id,weight:o.part.weight,shape:unitShape(o),p:o.p,q:o.q,mood:copyMood(o.part.mood)}));}
@@ -2649,6 +2693,7 @@ function quickCatalogue(){
  {id:'quick-workshop',title:'Mesa de trabajo',action:'workshop',subtitle:'Colocar o reubicar en el suelo'},
  ...savedMechanisms.map((record,i)=>({id:'quick-saved-mechanism-'+i,title:record.name,record:copySavedMechanism(record),subtitle:'Mecanismo guardado'})),
  ...savedShapes.map((shape,i)=>({id:'quick-saved-shape-'+i,title:shape.name,shape:JSON.parse(JSON.stringify(shape)),subtitle:'Forma guardada'}))];
+ if(dodecaSandbox())list.push({id:'quick-crawler-chassis',title:'Chasis para orugas',record:crawlerChassisRecipe(),subtitle:'Cuatro rotores · dos costados de 45 cm'});
  return list;
 }
 function tubeKitPreview(){
@@ -4036,7 +4081,7 @@ function releaseAssemblyFragments(members,picked=null,lift=0){
 // runs once per animation frame, never once per physics substep.
 function stagedDisassemblyEnabled(){return savedPreferences.disassemblyMode==='staged'&&story.scene==='lab'&&!puzzle.active;}
 function pendingDisassemblyCount(){return disassemblyJobs.reduce((n,j)=>n+j.parts.length-j.cursor,0);}
-function scenePartCount(){let parked=0;for(const g of rackGroups)parked+=g.parts.length;return parked+tubeGroups.size+groups.reduce((n,g)=>n+g.parts.length,0)+pendingDisassemblyCount()+familyInventoryCount();}
+function scenePartCount(){let parked=crawlerTracks.reduce((n,t)=>n+t.stock.length,0);for(const g of rackGroups)parked+=g.parts.length;return parked+tubeGroups.size+groups.reduce((n,g)=>n+g.parts.length,0)+pendingDisassemblyCount()+familyInventoryCount();}
 function disposePreviewMesh(mesh){for(const batch of mesh?.batches||[]){deleteRenderBuffer(batch.buffer);if(boundGeometry===batch.buffer)boundGeometry=null;}}
 function clearDisassembly(){for(const job of disassemblyJobs)disposePreviewMesh(job.mesh);disassemblyJobs.length=0;}
 function allFamilies(){return storedFamilies.size?families.concat([...storedFamilies.values()]):families;}
@@ -4098,7 +4143,7 @@ function* familySnapshotSteps(component,shared){
  const item={version:1,groups:component.map((g,i)=>({q:[g.body.quaternion.x,g.body.quaternion.y,g.body.quaternion.z,g.body.quaternion.w],parts:parts[i].map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:[p.p.x-origin.x,p.p.y-origin.y,p.p.z-origin.z],q:[p.q.x,p.q.y,p.q.z,p.q.w],mood:p.mood}))})),joints,sets:shared.sets.map(s=>({name:s.name,familySignature:s.familySignature||familySetSignature(s.members),members:s.members.filter(m=>ids.has(m.aId)&&ids.has(m.bId))})).filter(s=>s.members.length),contacts:{sensors:shared.contacts.sensors.filter(s=>ids.has(s.id)),rotors:shared.contacts.rotors.filter(r=>keys.has(r.key.split(':').slice(0,2).join(':')))}};
  const arms=shared.arms.filter(a=>ids.has(a.gripperId));if(arms.length)item.robotArms=arms;
  const belts=shared.belts.filter(c=>ids.has(c.baseId));if(belts.length)item.conveyors=belts;
- return item;
+ if(!shared.dissect)crawlerPack(item);return item;
 }
 // A loose inventory item is centered in X/Z and rests on its lowest vertex.
 // Translation cancels, so only the vertical row of its rotation is needed.
@@ -4129,8 +4174,11 @@ function* dissectFamilyComponent(component,shared){
   if(members.length)special.push({...g,parts:members});
  }
  if(special.length){
-  const item=yield* familySnapshotSteps(special,shared);
+  const item=yield* familySnapshotSteps(special,{...shared,dissect:true});
   items.push(...yield* familyDecomposeSteps(item));
+ }
+ for(const t of crawlerTracks)if(component.includes(t.plan.base))for(const material of t.stock){
+  items.push(pocketUnitItem(material));
  }
  return items;
 }
@@ -4157,7 +4205,7 @@ function* familyDecomposeSteps(item){
 }
 function familyDecompose(item){const steps=familyDecomposeSteps(item);let step;do{step=steps.next();}while(!step.done);return step.value;}
 function familyExistingIds(exclude=[]){
- const ids=new Set(),excluded=new Set(exclude);for(const g of groups)if(!excluded.has(g))for(const p of g.parts)ids.add(p.id);
+ const ids=new Set(),excluded=new Set(exclude);for(const t of crawlerTracks)if(!excluded.has(t.plan.base))for(const p of t.stock)ids.add(p.id);for(const g of groups)if(!excluded.has(g))for(const p of g.parts)ids.add(p.id);
  for(const id of familyStoredParts.keys())ids.add(id);
  for(const p of playerPocket.qbits)ids.add(p.id);
  for(const job of disassemblyJobs)for(let i=job.cursor;i<job.parts.length;i++)ids.add(job.parts[i].id);
@@ -4220,12 +4268,14 @@ function familySpots(count,origin,excludedGroups=[],excludedFamilies=[]){
 }
 // Cleanup still runs through the game hooks. Batch only Cannon's array resize
 // and reindex, retaining the array itself, stable body order and removal events.
-function retireAssemblyGroups(members){
+function retireAssemblyGroups(members,transferTracks=false){
  const selectedSet=new Set(members),removed=new Set(),nativeRemove=world.removeBody;
  world.removeBody=body=>{removed.add(body);};
  try{
   if(held&&(held.items||[held]).some(i=>selectedSet.has(i.g)))releaseQubit(false);
   robotStopForGroups(members);
+  if(transferTracks)crawlerTransferOut(selectedSet);
+  else for(const t of [...crawlerTracks])if(selectedSet.has(t.plan.base))crawlerRelease(t,'floor');
   for(const c of conveyors)if(c.virtual){
    if(selectedSet.has(c.virtual.baseGroup)&&c.virtual.records.every(r=>selectedSet.has(r.g))){
     for(const r of c.virtual.records){delete r.g.virtualConveyor;delete r.rotor.virtualConveyor;}c.virtual=null;
@@ -4267,12 +4317,12 @@ function* prepareFamilyGrouping(input,options={}){
  if(busy||runningConveyorForGroups(members)||[...robotGrips.values()].some(grip=>members.includes(grip.g)||members.includes(robotGripperHit(grip.id)?.g))||[...flightStates.values()].some(f=>f.enabled&&f.component?.some(g=>members.includes(g))))return familyNotice('Detén los trabajos, suelta las cargas y selecciona piezas disponibles para agrupar.');
  const container=options.container,intact=container==='mechanism',dissect=!intact&&(options.disassemble||container==='pieces');
  if(dissect&&members.some(g=>g.railTracks))return familyNotice('Separa el riel en módulos de tres desde su menú.');
- const shared={joints:serializeRotorState(),sets:serializeRotorSets(),contacts:serializeContactState(),arms:dissect?[]:serializeRobotArms(),belts:dissect?[]:serializeConveyors()},items=[],origin=members[0].body.position.clone(),visuals=[];
+ const shared={dissect,joints:serializeRotorState(),sets:serializeRotorSets(),contacts:serializeContactState(),arms:dissect?[]:serializeRobotArms(),belts:dissect?[]:serializeConveyors()},items=[],origin=members[0].body.position.clone(),visuals=[];
  shared.endpoints=new Set(shared.joints.flatMap(j=>[j.aId,j.bId]));
  shared.sensorRecords=new Map(shared.contacts.sensors.map(s=>[s.id,s]));
  yield;
  for(const component of components){
-  const count=component.reduce((n,g)=>n+g.parts.length,0);
+  const count=component.reduce((n,g)=>n+g.parts.length,0)+crawlerTracks.reduce((n,t)=>n+(component.includes(t.plan.base)?t.stock.length:0),0);
   if(dissect||(!intact&&count>QBitsFamilies.CAPACITY))items.push(...yield* dissectFamilyComponent(component,shared));
   else items.push(yield* familySnapshotSteps(component,shared));
   yield;
@@ -4315,11 +4365,11 @@ function* prepareFamilyGrouping(input,options={}){
  }
  for(const g of members){if(visuals.length>=FAMILY_EFFECT_LIMIT)break;for(const part of g.parts){const pose=partPose(g,part);visuals.push({id:part.id,p:pose.p,shape:unitShape(pose)});if(visuals.length>=FAMILY_EFFECT_LIMIT)break;}}
  yield;
- if(used.size-foreignCount!==members.reduce((n,g)=>n+g.parts.length,0))return familyNotice('La reserva de piezas está incompleta.');
+ if(used.size-foreignCount!==members.reduce((n,g)=>n+g.parts.length,0)+crawlerTracks.reduce((n,t)=>n+(seen.has(t.plan.base)?t.stock.length:0),0))return familyNotice('La reserva de piezas está incompleta.');
  if(topology!==mechanicalTopologyIndex())return familyNotice('El montaje cambió. Selecciona de nuevo las piezas.');
  const made=[];try{for(let i=0;i<batches.length;i++){const b=batches[i],f=createFamily(b.items,poses[i],{name:b.name,color:b.color,container,restoring:true,trusted:true});if(!f)throw Error('No se pudo crear la familia.');made.push(f);}}catch(e){made.forEach(removeFamily);return familyNotice(e.message);}
  for(const set of rotorSets){const setMembers=rotorSetMembers(set);if(setMembers.some(r=>rotorGroups(r).some(g=>seen.has(g))))set.familySignature=set.familySignature||familySetSignature(setMembers);}
- automationIntervention();retireAssemblyGroups(members);clearSelection();familyActive=made[0];
+ automationIntervention();retireAssemblyGroups(members,true);clearSelection();familyActive=made[0];
  for(const p of visuals){const f=familyStoredParts.get(p.id);if(f)familyEffect(p.p,f.body.position,p.shape,f.color);}
  if(story.ready&&storyGuide()&&!story.dialogue&&!story.familyLesson){
   story.familyLesson=true;
@@ -4429,7 +4479,7 @@ function confirmFamilyPlacement(hit){
   withBodyCapacity(draft.items.reduce((n,item)=>n+item.groups.length,0),()=>{
    for(const item of draft.items){
     const offset=draft.offsets.get(item);
-    for(const record of item.groups){
+    for(const record of crawlerUnpack(item).groups){
      const parts=record.parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:add(draft.point,draft.q.vmult(add(V(...p.p),offset))),q:draft.q.mult(shelfQuaternion(p.q)),mood:shelfClone(p.mood)}));
      made.push(makeGroup(parts,draft.q.mult(shelfQuaternion(record.q))));
     }
@@ -4438,13 +4488,14 @@ function confirmFamilyPlacement(hit){
   for(const item of draft.items)for(const saved of item.joints){
    const r=shelfRestoreJoint(saved);if(!r)throw Error('No se pudo recuperar la articulación.');joints.push(r);
   }
+  if(!crawlerRestore(draft.items.flatMap(i=>crawlerUnpack(i).records)))throw Error('La oruga guardada no encaja.');
   const arms=draft.items.flatMap(i=>i.robotArms||[]),belts=draft.items.flatMap(i=>i.conveyors||[]);restoreRobotArms(arms);restoreConveyors(belts);
   if(arms.some(a=>!robotArms.some(r=>r.gripperId===a.gripperId))||belts.some(b=>!conveyors.some(c=>c.baseId===b.baseId)))throw Error('No se pudo recuperar el controlador del mecanismo.');
   if((joints.length||belts.length)&&made.some(g=>!validPose(g,g.body.position,g.body.quaternion,made)))throw Error('No hay espacio para recuperar este contenido.');
   const sets=new Map();for(const item of draft.items)for(const saved of item.sets||[]){const signature=saved.familySignature||familySetSignature(saved.members),record=sets.get(signature)||{name:saved.name,members:[]};record.members.push(...saved.members.map(m=>joints.find(r=>r.aId===m.aId&&r.bId===m.bId)).filter(Boolean));sets.set(signature,record);}
   for(const [signature,record]of sets){const existing=rotorSets.filter(s=>s.familySignature===signature),members=[...record.members,...existing.flatMap(rotorSetMembers)];if(members.length){const set=createRotorSet(existing[0]?.name||record.name,members);if(familySetSignature(members)!==signature)set.familySignature=signature;}}
   restoreContactState({sensors:[...oldContacts.sensors,...draft.items.flatMap(i=>i.contacts?.sensors||[])],rotors:[...oldContacts.rotors,...draft.items.flatMap(i=>i.contacts?.rotors||[])]});
- }catch(e){retireAssemblyGroups(made);restoreContactState(oldContacts);announce(e.message);return null;}
+ }catch(e){retireAssemblyGroups(made,true);restoreContactState(oldContacts);announce(e.message);return null;}
  markHubManual(made);f.items=f.items.filter(item=>!withdrawn.has(item));cancelFamilyPlacement();for(const g of made)familyEffect(f.body.position,g.body.position,g.parts[0].shape,f.color);
  if(f.items.length)familyRefresh(f);else removeFamily(f);multiSelection=made;selected=made.length?{g:made[0],part:made[0].parts[0]}:null;announce('Contenido retirado · '+made.reduce((n,g)=>n+g.parts.length,0)+' piezas conservadas');if(draft.nextFamilies)placeNextFloorFamily(draft.nextFamilies);return made;
 }
@@ -7161,6 +7212,7 @@ function invalidateRotorBody(g){
 }
 function disconnectRotor(rotor,batch=false){
  if(!rotors.includes(rotor))return false;
+ if(crawlerOwners.has(rotor))crawlerRelease(crawlerOwners.get(rotor));
  if(rotor.virtualConveyor)materializeConveyor(rotor.virtualConveyor);
  stopServoMarch(servoMarchFor(rotor),'Conjunto detenido · articulación separada');
  invalidateMechanicalIndex();
@@ -7210,6 +7262,7 @@ function refreshRotors(rebound=null){
    world.addConstraint(rotor.constraint);
   }
  }
+ if(crawlerTracks.length)crawlerRebind();
  // Welding two previously independent networks must not leave competing motors.
  const powered=new Map();for(const rotor of rotors)if(rotor.enabled){const component=rotorConnectedGroups(rotorGroups(rotor));if(component.some(g=>powered.has(g)&&(rotor.mount==='fixed'||powered.get(g)==='fixed'))){rotor.enabled=false;rotor.constraint?.disableMotor();unpinRotor(rotor);}else for(const g of component)powered.set(g,rotor.mount);}
 }
@@ -7224,6 +7277,10 @@ function configureRotor(rotor,patch={},automatic=false){
  if(!automatic){const arm=robotArmForRotor(rotor);if(arm){if(patch.enabled===true){announce('Usa Ajustar ejes o Iniciar secuencia del brazo.');return false;}if(arm.running||arm.jogging)stopRobotArm(arm,'Detenido para ajustar');}}
  patch={...patch};if(story.scene==='campaign'||finiteTorqueContext()&&!automatic&&patch.maxTorque!==undefined)patch.maxTorque=Math.min(patch.maxTorque??rotor.maxTorque,campaignTorqueCap());
  if(!rotors.includes(rotor)||patch.rpm!==undefined&&!Number.isFinite(patch.rpm)||patch.direction!==undefined&&![1,-1].includes(patch.direction)||patch.moving!==undefined&&!['a','b'].includes(patch.moving)||patch.mount!==undefined&&!['wheel','fixed'].includes(patch.mount)||patch.maxTorque!==undefined&&!Number.isFinite(patch.maxTorque)||patch.capacity!==undefined&&!Number.isFinite(patch.capacity))return false;
+ const tread=crawlerOwners.get(rotor);
+ if(tread&&(patch.enabled&&!tread.closed||patch.moving&&patch.moving!==rotor.moving||patch.mount&&patch.mount!=='wheel')){
+  announce(tread.closed?'Abre la oruga antes de cambiar el montaje del eje.':'Cierra la oruga o retira los tramos antes de encender el rotor.');return false;
+ }
  if(rotor.virtualConveyor&&patch.moving&&patch.moving!==rotor.moving)materializeConveyor(rotor.virtualConveyor);
  refreshRotors();if(!rotors.includes(rotor))return false;
  if(!automatic){trajectoryStopForGroups(rotorGroups(rotor));automationIntervention('Motor ajustado: ensayo reiniciado.');}
@@ -7238,6 +7295,10 @@ function configureRotor(rotor,patch={},automatic=false){
  if(patch.capacity!==undefined)rotor.capacity=clamp(patch.capacity,2,QBitsRotorPower.LIMITS.capacity[1]);
  if(patch.enabled&&typeof checkRotorPower==='function'&&!checkRotorPower(rotor))return false;
  if(patch.enabled!==undefined){rotor.enabled=!!patch.enabled;rotor.stopReason=null;}
+ if(tread?.closed&&rotor.enabled){
+  const drive=tread.plan.wheels.find(w=>w.rotor===rotor),other=tread.plan.wheels.find(w=>w!==drive);
+  if(other.rotor.enabled){other.rotor.rpm=rotor.rpm;other.rotor.direction=rotor.direction*Math.sign(drive.normal.dot(other.normal));}
+ }
  if(rotor.enabled)for(const other of rotors)if(other!==rotor&&(rotor.mount==='fixed'||other.mount==='fixed')&&rotorGroups(other).some(g=>connected.includes(g))){other.enabled=false;other.constraint?.disableMotor();unpinRotor(other);}
  if(!rotor.enabled){if(patch.enabled===false)rotor.actualRpm=0;rotor.constraint?.disableMotor();unpinRotor(rotor);for(const g of rotorGroups(rotor))if(g){g.body.angularVelocity.set(0,0,0);g.body.wakeUp();}}
  updateRotorMotors();if(!automatic&&patch.enabled===true)rememberMechanismRun(connected[0],'rotor',rotor);return true;
@@ -7735,7 +7796,8 @@ function updateRotorMotors(dt=0){
   const routeDrive=rotor.trajectoryDrive,requestedRpm=routeDrive?clamp(routeDrive.rpm,0,rotor.rpm):rotor.rpm,requestedDirection=routeDrive?.direction??rotor.direction;
   rotor.effectiveRpm=Math.min(requestedRpm,5/frame.radius*60/(2*Math.PI));rotor.speedLimited=rotor.effectiveRpm<requestedRpm-.01;
   if(dt>0)rotor.beforeStep=pair.map(g=>({p:g.body.position.clone(),q:g.body.quaternion.clone()}));
-  setRotorBrake(rotor,!rotor.enabled);
+  const tread=crawlerOwners.get(rotor);
+  setRotorBrake(rotor,!rotor.enabled&&!(tread?.closed&&tread.plan.wheels.some(w=>w.rotor.enabled)));
   if(!rotor.enabled){constraint.collideConnected=false;constraint.disableMotor();unpinRotor(rotor);rotor.driveVelocity=0;rotor.stalled=false;rotor.obstructed=false;rotor.stallTime=0;rotor.actualTorque=0;continue;}
   // Coincident apex contact has no stable surface normal. While driven, the
   // exact sweep/stall guard below handles mutual solid contact; ordinary
@@ -9512,7 +9574,7 @@ function stepPhysics(dt){
  updateCampaignPressure(dt);updateButtonPhysics();prepareRotorPower();updateRotorMotors(dt);driveRobotArms(dt);driveConveyors(dt);driveServos(dt);productionForces(dt);updateFlights(dt);wakeMechanicalRest();
  if(railCars.size)railTick(dt);
  if(traceCall)traceCall('world.step');
- world.step(dt);if(feederDrops.size)settleFeederFloorPenetration();invalidateConveyorContacts();settleLoosePiles();stabilizeRotors();finishMechanicalRest(dt);updateRotorPower(dt);validateServoMarches();tickContactSensors(dt);tickFlightSensors(dt);tickCutters(dt);if(conveyors.length)tickAssemblers(dt);
+ world.step(dt);if(feederDrops.size)settleFeederFloorPenetration();invalidateConveyorContacts();settleLoosePiles();stabilizeRotors();if(crawlerTracks.length)crawlerStep(dt);finishMechanicalRest(dt);updateRotorPower(dt);validateServoMarches();tickContactSensors(dt);tickFlightSensors(dt);tickCutters(dt);if(conveyors.length)tickAssemblers(dt);
  // The floor correction must translate a hinged assembly as a whole. Moving
  // a single link stretches its constraints and stores an impulse on release.
  if(held){
@@ -9541,7 +9603,7 @@ function resetSimulationClock(time=null,resetLogic=false){
  if(resetLogic)logicAccumulator=0;
 }
 function simulationSuspended(){
- return !!tubePlanner||document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
+ return !!tubePlanner||!!crawlerEditor||document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
   !!settingsScreen?.isOpen||radialOpen()||!!robotPoseDraft||!!cullingLab.benchmark;
 }
 function stepLogic(dt){
@@ -10143,6 +10205,432 @@ function drawAssembler(station){
  }
 }
 
+// A crawler borrows its two existing wheel bodies. The links live exclusively
+// in the render mesh; one angular equation transmits motion to the other axle.
+function crawlerChassisRecipe(){
+ const groups=Array.from({length:5},()=>({parts:[]})),joints=[];let key=0;
+ const cell=(group,shape,x,z,side=0)=>{
+  const q=Q();if(side)q.setFromVectors(V(0,1,0),V(0,0,side));q.normalize();
+  const p=[x*CUBE_SIZE,HALF,z*CUBE_SIZE+side*CUBE_SIZE*5/56];
+  const part={key:key++,shape,weight:1,p,q:q.toArray()};groups[group].parts.push(part);return part.key;
+ };
+ for(let x=-2.5;x<=2.5;x++)cell(0,'cube',x,0);
+ for(const side of [1,-1])for(const x of [-2.5,2.5]){
+  const a=cell(0,'coupler',x,side,side),b=cell(joints.length+1,'coupler',x,3*side,-side);
+  joints.push({a,b,rpm:30,direction:side,moving:'b',mount:'wheel',maxTorque:3.2,capacity:128,enabled:false});
+ }
+ return {version:1,type:'rotor',name:'Chasis para orugas',groups,joints};
+}
+function crawlerChoices(group,preferred=selectedRotors()){
+ if(story.scene!=='lab'||puzzle.active||!group||!rotorForGroup(group))return [];
+ const members=mechanicalComponentGroups(group),pairs=[];
+ const wheels=rotors.filter(r=>!r.servo&&!r.virtualConveyor&&!robotArmForRotor(r)&&members.includes(rotorGroups(r)[0]));
+ const focus=preferred.filter(r=>wheels.includes(r));
+ for(let i=0;i<wheels.length;i++)for(let j=i+1;j<wheels.length;j++){
+  let a=wheels[i],b=wheels[j];
+  if(focus.length&&(focus.length>1?!focus.includes(a)||!focus.includes(b):!focus.includes(a)&&!focus.includes(b)))continue;
+  const existing=crawlerOwners.get(a)||crawlerOwners.get(b);
+  if(existing){if(![a,b].every(r=>crawlerOwners.get(r)===existing))continue;pairs.push(existing.plan);continue;}
+  if(focus.length===1&&focus[0]===b)[a,b]=[b,a];
+  const p=crawlerLayout(a,b);if(p.base)pairs.push(p);
+ }
+ return pairs;
+}
+function crawlerMenuItem(group){
+ if(!group||story.scene!=='lab'||puzzle.active||!rotorForGroup(group))return null;
+ const selectedPair=selectedRotors(),direct=selected?.g===group&&rotorForPart(selected.part?.id);
+ return {path:'build',label:'Calcular cinta de oruga',run:()=>{
+  const options=crawlerChoices(group,selectedPair.length?selectedPair:direct?[direct]:[]);
+  if(!options.length){const pair=selectedPair.length===2?crawlerLayout(...selectedPair):null;announce(pair?.error||'Monta dos rotores paralelos del mismo tamaño en un costado del chasis.');captureMouse();return;}
+  const valid=options.filter(p=>p.ok),list=valid.length?valid:options;
+  if(list.length===1){openCrawlerEditor(list[0]);return;}
+  openCommandMenu(group.body.position,'Elige las ruedas de la oruga',list.map(p=>({label:'Rotores '+p.first.id+' y '+p.second.id+' · '+(p.distance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm',run:()=>openCrawlerEditor(p)})));
+ }};
+}
+function crawlerView(p){
+ const frame=crawlerFrame(p),along=frame.q.vmult(V(1,0,0)),up=frame.q.vmult(V(0,1,0));
+ // The exposed side of the first moving coupler faces away from its tip.
+ const outside=mul(p.wheels[0].g.body.vectorToWorldFrame(p.wheels[0].axis),-1);
+ const target=add(frame.p,mul(along,p.distance/2)),aspect=(canvas.clientWidth||1)/(canvas.clientHeight||1);
+ const range=Math.max(.45,(p.distance+2*p.radius)*heldFocus.focal/(1.25*Math.min(aspect,1.9)),p.radius*heldFocus.focal*3.2);
+ const eye=add(target,mul(add(outside,add(mul(along,-.38),mul(up,.58))).unit(),range));
+ // Leave the lower portion of the screen available for the controls.
+ const dir=sub(sub(target,mul(up,range*.11/heldFocus.focal)),eye).unit(),y=Math.atan2(-dir.x,-dir.z),pitch=Math.asin(dir.y);
+ return {eye:eye.toArray(),yaw:y,pitch,basis:{forward:dir,right:V(Math.cos(y),0,-Math.sin(y)),up:V(Math.sin(y)*Math.sin(pitch),Math.cos(pitch),Math.cos(y)*Math.sin(pitch))}};
+}
+function openCrawlerEditor(plan){
+ if(!liveGroups.has(plan.base)||missionBlocked('montar una oruga'))return false;
+ closeCommandMenu(false);pause();resetGameInputs();
+ const track=crawlerOwners.get(plan.first);
+ crawlerEditor={plan,track,view:crawlerView(plan),anchored:!!track,back:false,feed:0,message:''};
+ document.body.dataset.crawlerEditing='true';document.getElementById('crawler-editor').hidden=false;
+ crawlerEditorUI();document.getElementById('crawler-action').focus();redraw=true;return true;
+}
+function closeCrawlerEditor(capture=true){
+ if(!crawlerEditor)return;
+ crawlerEditor=null;document.getElementById('crawler-editor').hidden=true;delete document.body.dataset.crawlerEditing;
+ resetGameInputs();resetSimulationClock();redraw=true;if(capture)captureMouse();
+}
+function crawlerEditorUI(){
+ const e=crawlerEditor;if(!e)return;
+ e.view=crawlerView(e.plan);
+ const p=e.plan,t=e.track,n=t?.stock.length||0,stock=crawlerMaterials().length;
+ const node=id=>document.getElementById('crawler-'+id),full=n===p.count,closed=!!t?.closed;
+ node('budget').textContent=(p.distance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm entre ejes · '+p.count+' Q-bits · '+p.faces+' caras';
+ node('status').textContent=e.message||p.error||(closed?'Circuito cerrado · Alt en la sala muestra el avance.':
+  !e.anchored?'«Cada Q-bit aporta cuatro caras. Fija la primera punta bajo esta rueda». — Primordial':full?'Las dos puntas coinciden. Cierra la unión para transmitir el giro.':
+  'Arrastra la punta por el contorno o usa Tender. Cada tramo une las cuatro caras de un Q-bit.');
+ node('stock').textContent=n+' / '+p.count+' tramos acoplados · '+stock+' Q-bits en la mochila';
+ node('feed-row').hidden=!p.ok||!e.anchored||full;
+ node('feed').value=String(e.feed);node('end').textContent=e.back?'Punta izquierda':'Punta derecha';
+ node('action').hidden=closed||!p.ok;node('action').disabled=p.wheels.some(w=>w.rotor.enabled)||e.anchored&&!full&&(!stock||scenePartCount()>=room.partLimit);
+ if(!closed&&p.ok&&p.wheels.some(w=>w.rotor.enabled))node('status').textContent='Detén los rotores antes de tender la cinta.';
+ if(p.ok&&e.anchored&&!full&&!stock)node('status').textContent='Recoge Q-bits sueltos con Ctrl y vuelve para continuar desde esta punta.';
+ node('action').textContent=!e.anchored?'Fijar primera punta':full?'Cerrar oruga':'Unir tramo · 1 Q-bit';
+ node('remove').hidden=!t;node('drop').hidden=!t;node('run').hidden=!closed;node('reverse').hidden=!closed;
+ node('run').textContent=p.wheels.some(w=>w.rotor.enabled)?'Detener oruga':'Iniciar marcha';
+ redraw=true;
+}
+// Match the hand to the same arc-length path the shader uses. A section is
+// debited only at its fourth face, even if pointermove repeats or is cancelled.
+function crawlerDrag(event,begin=false){
+ const e=crawlerEditor;if(!e?.plan.ok||e.track?.closed||e.plan.wheels.some(w=>w.rotor.enabled))return;
+ if(!begin&&e.pointer!==event.pointerId||begin&&event.button!==0)return;
+ const view=e.view,p=e.plan,t=e.track,n=t?.stock.length||0,back=t?.back||0;
+ if(n>=p.count)return;
+ const frame=crawlerFrame(p),rect=canvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
+ const gap=f=>{
+  const s=((e.back?-back:n-back)*4+(e.back?-1:1)*4*f)*p.pitch;
+  const [px,py]=QBitsCrawler.sample(p,s),worldPoint=add(frame.p,frame.q.vmult(V(px,py,0)));
+  const screen=projectWithBasis(worldPoint,view.basis,view.eye);return screen?Math.hypot(screen.x-x,screen.y-y):Infinity;
+ };
+ if(begin){
+  if(gap(e.feed)>Math.max(36,canvas.clientHeight*.07))return;
+  e.pointer=event.pointerId;event.currentTarget.setPointerCapture?.(event.pointerId);
+  e.anchored=true;crawlerEditorUI();return;
+ }
+ let best=Infinity,fraction=e.feed;
+ for(let i=0;i<=40;i++){const f=i/40,d=gap(f);if(d<best){best=d;fraction=f;}}
+ if(best>Math.max(40,canvas.clientHeight*.09)||Math.abs(fraction-e.feed)>.5)return;
+ e.feed=fraction;if(fraction===1)crawlerAction();else crawlerEditorUI();
+}
+const crawlerViewport=document.getElementById('crawler-viewport');
+crawlerViewport.addEventListener('pointerdown',event=>crawlerDrag(event,true));
+crawlerViewport.addEventListener('pointermove',event=>crawlerDrag(event));
+for(const type of ['pointerup','pointercancel','lostpointercapture'])crawlerViewport.addEventListener(type,event=>{
+ const e=crawlerEditor;if(e?.pointer===event.pointerId){e.pointer=null;e.feed=0;crawlerEditorUI();}
+});
+document.getElementById('crawler-action').addEventListener('click',crawlerAction);
+document.getElementById('crawler-exit').addEventListener('click',()=>closeCrawlerEditor());
+document.getElementById('crawler-end').addEventListener('click',()=>{if(crawlerEditor){crawlerEditor.back=!crawlerEditor.back;crawlerEditor.feed=0;crawlerEditorUI();}});
+document.getElementById('crawler-feed').addEventListener('input',event=>{if(crawlerEditor){crawlerEditor.feed=clamp(Number(event.target.value)||0,0,1);redraw=true;}});
+document.getElementById('crawler-remove').addEventListener('click',()=>{if(crawlerEditor?.track){crawlerRelease(crawlerEditor.track);closeCrawlerEditor();announce('Oruga desmontada · Q-bits recuperados.');}});
+document.getElementById('crawler-drop').addEventListener('click',()=>{if(crawlerEditor?.track){crawlerRelease(crawlerEditor.track,'floor');closeCrawlerEditor();announce('Oruga desmontada · los Q-bits vuelven al suelo.');}});
+document.getElementById('crawler-run').addEventListener('click',()=>crawlerRun());
+document.getElementById('crawler-reverse').addEventListener('click',()=>crawlerRun(true));
+function crawlerAction(){
+ const e=crawlerEditor;if(!e)return;
+ if(!e.anchored){e.anchored=true;e.message='';}
+ else if(e.track?.stock.length===e.plan.count){
+  if(!crawlerClose(e.track))e.message='Comprueba el montaje y detén los ejes para cerrar.';
+ }else{
+  const t=crawlerAdd(e.plan,e.back);if(t){e.track=t;e.feed=0;e.message='';}
+  else e.message='Comprueba los Q-bits disponibles y la capacidad de la sala.';
+ }
+ crawlerEditorUI();
+}
+function crawlerRun(reverse=false){
+ const e=crawlerEditor;if(!e?.track?.closed)return;
+ const [drive,idler]=e.plan.wheels.map(w=>w.rotor),running=drive.enabled||idler.enabled;
+ if(idler.enabled)configureRotor(idler,{enabled:false});
+ const direction=reverse?-drive.direction:drive.direction;
+ const enable=reverse?true:!running;
+ if(configureRotor(drive,{direction,enabled:enable})){
+  if(enable)e.track.driveSign=e.plan.side*direction;
+  closeCrawlerEditor();
+ }else{e.message=rotorPowerDescription(drive,true);crawlerEditorUI();}
+}
+function crawlerEditorDraw(){
+ const e=crawlerEditor,p=e.plan,t=e.track;
+ for(const g of rotorConnectedGroups([p.base]))drawGroupSolid(g);
+ // A second track already mounted on the far side stays visible in this view.
+ drawCrawlerTracks(new Set([p.base]));
+ if(!p.ok||t?.closed)return;
+ const n=t?.stock.length||0,back=t?.back||0,forward=n-back;
+ if(!e.anchored||n<p.count){
+  const amount=e.anchored?4*e.feed:.26;
+  if(amount>0){
+   const start=e.back?-4*back:4*forward;
+   crawlerDraw(p,start,amount,0,e.back?-2:2,true,e.back);
+  }
+ }
+ const {p:origin,q}=crawlerFrame(p);
+ const tip=(s,color)=>{const [x,y]=QBitsCrawler.sample(p,s);drawBox(add(origin,q.vmult(V(x,y,0))),q,V(.009,.009,p.width*1.06),color,4);};
+ tip(-4*back*p.pitch,[.27,.78,.77,1]);tip(4*forward*p.pitch,[1,.48,.09,1]);
+}
+
+function crawlerWheel(rotor,base){
+ const pair=rotorGroups(rotor),index=pair[0]===base?1:0,g=pair[index];
+ if(!g||g===base||rotor.servo||rotor.virtualConveyor||robotArmForRotor(rotor)||
+    (mechanicalTopologyIndex().edges.get(g)||[]).length!==1||g.parts.some(p=>!['cube','coupler'].includes(p.shape)))return null;
+ const end=rotorPart(index===0?rotor.aId:rotor.bId),axis=end.part.q.vmult(V(0,1,0)),pivot=end.part.offset;
+ const {center:local,radius}=crawlerWheelProfile(poses(g,V(),Q()),pivot,axis);
+ return {rotor,g,side:index===0?'a':'b',axis,local,radius,center:g.body.pointToWorldFrame(local),normal:g.body.vectorToWorldFrame(axis)};
+}
+function crawlerWheelProfile(parts,pivot,axis){
+ let radius=0,outer=Infinity;
+ for(const pose of parts){
+  for(const corner of corners(pose)){
+   const delta=sub(corner,pivot),axial=delta.dot(axis);
+   radius=Math.max(radius,Math.sqrt(Math.max(0,delta.norm2()-axial*axial)));
+  }
+  // The exposed cube at the outer end defines the lane; the hinge tip
+  // belongs inside the axle and cannot move the tread sideways.
+  const axial=sub(pose.p,pivot).dot(axis)-(pose.part.shape==='coupler'?CUBE_SIZE*5/56:0);
+  outer=Math.min(outer,axial);
+ }
+ return {center:add(pivot,mul(axis,outer)),normal:axis,radius};
+}
+function crawlerWheelFit(a,b){
+ if(Math.abs(a.normal.dot(b.normal))<.999||Math.abs(a.radius-b.radius)>.002)return {error:'Alinea dos ruedas paralelas del mismo tamaño.'};
+ const delta=sub(b.center,a.center),offset=delta.dot(a.normal);
+ if(Math.abs(offset)>.003)return {error:'Desplaza la rueda hasta alinear ambas en el mismo costado.'};
+ const along=sub(delta,mul(a.normal,offset)),distance=along.normalize();
+ const fit=QBitsCrawler.fit(distance,Math.max(a.radius,b.radius),CUBE_SIZE);
+ if(!fit)return {error:'Separa los centros de las dos ruedas.'};
+ return {...fit,along};
+}
+function crawlerTurn(along,across){
+ const first=Q();first.setFromVectors(V(1,0,0),along);first.normalize();
+ const old=first.vmult(V(0,0,1)),twist=Q();
+ twist.setFromAxisAngle(along,Math.atan2(along.dot(old.cross(across)),old.dot(across)));
+ const q=twist.mult(first);q.normalize();return q;
+}
+function crawlerLayout(first,second,side=null){
+ const fail=error=>({ok:false,error});
+ if(!first||!second||first===second)return fail('Elige dos rotores distintos.');
+ const endpoints=rotorGroups(second),base=rotorGroups(first).find(g=>g&&endpoints.includes(g));
+ if(!base)return fail('Monta los dos rotores sobre el mismo chasis rígido.');
+ const a=crawlerWheel(first,base),b=crawlerWheel(second,base);
+ if(!a||!b)return fail('Cada rueda necesita un eje libre y un lado móvil independiente.');
+ const fit=crawlerWheelFit(a,b);
+ if(fit.error)return fail(fit.error);
+ const {along,distance}=fit;
+ side??=a.normal.cross(along).y<0?-1:1;
+ const across=mul(a.normal,side),rotation=crawlerTurn(along,across),inv=base.body.quaternion.inverse();
+ const plan={...fit,first,second,base,wheels:[a,b],side,width:CUBE_SIZE*.98,
+  origin:base.body.pointToLocalFrame(a.center),rotation:inv.mult(rotation),localAxis:base.body.vectorToLocalFrame(across)};
+ if(!fit.ok)return {...plan,error:'Ajusta la distancia entre centros a '+(fit.idealDistance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm para cerrar con '+fit.idealCount+' Q-bits.'};
+ // Check the occupied lane only. Parts inside the loop or on the other side
+ // of the chassis may stay. Test at build time, never once per link per step.
+ const turn=rotation.inverse(),margin=.001;
+ for(const g of rotorConnectedGroups([base])){
+  if(g===a.g||g===b.g)continue;
+  for(const pose of poses(g)){
+   const pts=corners(pose).map(p=>turn.vmult(sub(p,a.center)));
+   const low=k=>Math.min(...pts.map(v=>v[k])),high=k=>Math.max(...pts.map(v=>v[k]));
+   if(low('z')>=plan.width/2-margin||high('z')<=-plan.width/2+margin)continue;
+   const x0=low('x'),x1=high('x'),y0=low('y'),y1=high('y');
+   const near=Math.hypot(Math.max(0,-x1,x0-distance),Math.max(0,-y1,y0));
+   const far=Math.hypot(Math.max(0,-x0,x1-distance),Math.max(Math.abs(y0),Math.abs(y1)));
+   if(near<=fit.radius+margin&&far>=fit.envelope+margin)return {...plan,ok:false,error:'Una pieza del chasis ocupa el paso de la cinta. Despeja el costado.'};
+  }
+ }
+ return plan;
+}
+function crawlerFrame(plan){
+ const body=plan.base.body,q=body.quaternion.mult(plan.rotation);
+ return {p:body.pointToWorldFrame(plan.origin),q};
+}
+function crawlerClaim(plan){
+ const t={plan,stock:[],back:0,phase:0,closed:false,driveSign:plan.side*plan.first.direction,axis:V()};
+ crawlerTracks.push(t);for(const w of plan.wheels)crawlerOwners.set(w.rotor,t);
+ return t;
+}
+function crawlerDetachPhysics(t){
+ if(!t.coupling)return;
+ world.removeConstraint(t.coupling);t.coupling=null;
+ for(const w of t.plan.wheels){
+  const b=w.g.body,original=w.original;
+  b.shapes=original.shapes;b.shapeOffsets=original.offsets;b.shapeOrientations=original.orientations;b.mass=original.mass;
+  delete w.g.crawlerLoad;delete b.crawlerWheel;delete w.original;
+  conveyorUpdateBodyProperties(b);b.wakeUp();w.rotor.restPose=null;
+ }
+ world.broadphase.dirty=true;
+}
+function crawlerAttachPhysics(t,lift){
+ const p=t.plan;
+ if(t.coupling)return;
+ for(const w of p.wheels){
+  const b=w.g.body;
+  w.original={shapes:b.shapes,offsets:b.shapeOffsets,orientations:b.shapeOrientations,mass:b.mass};
+  const wheel=new CANNON.Cylinder(p.radius+QBitsCrawler.skin/2,p.radius+QBitsCrawler.skin/2,p.width,24);
+  const q=Q();q.setFromVectors(V(0,0,1),w.axis);q.normalize();
+  b.shapes=[wheel];b.shapeOffsets=[w.local.clone()];b.shapeOrientations=[q];b.crawlerWheel=t;
+  w.g.crawlerLoad=t.stock.length/2;b.mass+=w.g.crawlerLoad*.25;
+  conveyorUpdateBodyProperties(b);b.wakeUp();w.rotor.restPose=null;
+ }
+ const [a,b]=p.wheels.map(w=>w.g.body),link=new CANNON.Constraint(a,b,{collideConnected:false});
+ const gear=new CANNON.RotationalMotorEquation(a,b,1000);
+ link.equations.push(gear);
+ link.update=()=>{p.base.body.vectorToWorldFrame(p.localAxis,gear.axisA);gear.axisB.copy(gear.axisA);};
+ t.coupling=link;world.addConstraint(link);world.broadphase.dirty=true;
+ if(lift&&floor.world===world){
+  const needed=Math.max(0,...p.wheels.map(w=>p.radius+.002+floor.position.y-w.g.body.pointToWorldFrame(w.local).y));
+  if(needed>0)for(const g of rotorConnectedGroups([p.base])){g.body.position.y+=needed;g.body.aabbNeedsUpdate=true;g.body.wakeUp();}
+ }
+}
+function crawlerChanged(){quietCanvas=null;redraw=true;noteSaveActivity();}
+function crawlerMaterials(){
+ return playerPocket.qbits.filter(p=>p.id!==story.guideId&&QBitsCrawler.material(p));
+}
+function crawlerAdd(plan,back=false){
+ if(!plan.ok||!liveGroups.has(plan.base)||missionBlocked('tender la oruga'))return null;
+ let t=crawlerOwners.get(plan.first);
+ if(t&&(t.plan.second!==plan.second||t.closed||t.stock.length>=t.plan.count)||crawlerOwners.get(plan.second)!==t)return null;
+ if(plan.wheels.some(w=>w.rotor.enabled)||scenePartCount()>=room.partLimit)return null;
+ const material=crawlerMaterials()[0];if(!material)return null;
+ t||=crawlerClaim(plan);t.stock.push(material);if(back)t.back++;
+ farmPocketSpendQbits(new Set([material.id]));crawlerChanged();return t;
+}
+function crawlerClose(t){
+ if(!t||t.closed||t.stock.length!==t.plan.count||t.plan.wheels.some(w=>w.rotor.enabled)||missionBlocked('cerrar la oruga'))return false;
+ for(const w of t.plan.wheels){w.rotor.moving=w.side;w.rotor.mount='wheel';w.rotor.frameCache=null;unpinRotor(w.rotor);}
+ t.closed=true;crawlerAttachPhysics(t,true);crawlerChanged();return true;
+}
+function crawlerLooseParts(t){
+ const frame=crawlerFrame(t.plan);
+ return t.stock.map((m,i)=>{
+  const [x,y]=QBitsCrawler.sample(t.plan,(i-t.back+.5)*4*t.plan.pitch+t.phase);
+  return {...m,p:add(frame.p,frame.q.vmult(V(x,y,0))),q:frame.q.clone()};
+ });
+}
+function crawlerRelease(t,recover=true){
+ if(!t||!crawlerTracks.includes(t))return;
+ const plan=t.plan,pos=plan.base.body.pointToWorldFrame(plan.origin);
+ crawlerDetachPhysics(t);crawlerTracks.splice(crawlerTracks.indexOf(t),1);
+ for(const w of plan.wheels)if(crawlerOwners.get(w.rotor)===t)crawlerOwners.delete(w.rotor);
+ if(!recover)return;
+ for(const w of plan.wheels){w.rotor.enabled=false;w.rotor.driveVelocity=0;w.rotor.actualRpm=0;w.rotor.constraint?.disableMotor();w.g.body.wakeUp();}
+ const dropped=crawlerLooseParts(t).filter((p,i)=>recover==='floor'||!farmPocketReceiveQbit(t.stock[i]));
+ if(dropped.length)disassemblyJobs.push({parts:dropped,cursor:0,origin:pos.clone(),active:[],search:0});
+ crawlerChanged();
+}
+function crawlerRebind(){
+ const topology=mechanicalTopologyIndex();if(crawlerTopology===topology)return;
+ crawlerTopology=topology;for(const t of [...crawlerTracks]){
+  const p=t.plan;
+  if(liveGroups.has(p.base)&&p.wheels.every(w=>liveGroups.has(w.g)&&topology.edges.get(w.g)?.length===1))continue;
+  crawlerDetachPhysics(t);
+  const replacement=crawlerLayout(p.first,p.second,p.side);
+  if(!replacement.ok||replacement.count!==p.count){crawlerRelease(t);continue;}
+  t.plan=replacement;if(t.closed)crawlerAttachPhysics(t,false);
+ }
+}
+function crawlerStep(dt){
+ for(const t of crawlerTracks){
+  if(!t.coupling)continue;
+  const {base,localAxis,wheels,radius,length}=t.plan;
+  if(base.body.sleepState===CANNON.Body.SLEEPING&&wheels[0].g.body.sleepState===CANNON.Body.SLEEPING&&wheels[1].g.body.sleepState===CANNON.Body.SLEEPING)continue;
+  const axis=t.axis;base.body.vectorToWorldFrame(localAxis,axis);
+  const omega=(wheels[0].g.body.angularVelocity.dot(axis)+wheels[1].g.body.angularVelocity.dot(axis))/2-base.body.angularVelocity.dot(axis);
+  t.phase=QBitsCrawler.wrap(t.phase+omega*(radius+QBitsCrawler.skin/2)*dt,length);
+  if(Math.abs(omega)>.05)t.driveSign=Math.sign(omega);
+ }
+}
+function crawlerDraw(plan,start,faces,phase,sign,preview=false,backward=false){
+ if(faces<=0)return;
+ const {p,q}=crawlerFrame(plan);
+ if(!renderSphereVisible(add(p,q.vmult(V(plan.distance/2,0,0))),plan.distance/2+plan.radius+plan.width))return;
+ const n=Math.ceil(faces);
+ if(!crawlerStream||crawlerStream.faces<n){
+  if(crawlerStream)deleteRenderBuffer(crawlerStream.buffer);
+  const size=2**Math.ceil(Math.log2(n));crawlerStream={faces:size,buffer:buffer(QBitsCrawler.mesh(size))};boundGeometry=null;
+ }
+ bindGeometry(crawlerStream.buffer);gl.uniform1f(uniforms.uKind,30);setPose(p,q,V(1,1,1));
+ gl.uniform4f(uniforms.uCrawlerPath,plan.distance,plan.radius,plan.pitch,phase);
+ gl.uniform4f(uniforms.uCrawlerDisplay,plan.width,start,backward?-faces:faces,sign);
+ if(preview)tint(.08,.62,.73,.6);else tint(1,1,1,1);
+ submitDraw(gl.TRIANGLES,0,n*24);
+}
+function drawCrawlerTracks(filter=null){
+ for(const t of crawlerTracks){
+  if(filter&&!filter.has(t.plan.base))continue;
+  const count=t.stock.length*4;
+  crawlerDraw(t.plan,-4*t.back,count,t.phase,t.driveSign*(altDown()||crawlerEditor?2:1));
+ }
+}
+// Packed material occupies ordinary inventory entries. Its original identity,
+// mass and energy therefore participate in the existing shelf/family ledger.
+// A small list of IDs distinguishes these entries from the rigid chassis.
+function crawlerPack(item){
+ if(!crawlerTracks.length)return;
+ for(const t of crawlerTracks){
+  const {first,second}=t.plan;
+  if(![first,second].every(r=>item.joints.some(j=>j.aId===r.aId&&j.bId===r.bId)))continue;
+  const anchorId=t.plan.wheels[0].side==='b'?first.aId:first.bId;
+  const group=item.groups.find(g=>g.parts.some(p=>p.id===anchorId)),anchor=group.parts.find(p=>p.id===anchorId);
+  const record=crawlerRecord(t);
+  for(const p of record.stock)group.parts.push({...p,p:[...anchor.p],q:[...anchor.q]});
+  (item.crawlerTracks||=[]).push({...record,stock:record.stock.map(p=>p.id)});
+ }
+}
+function crawlerUnpack(item){
+ if(!item.crawlerTracks?.length)return {groups:item.groups,records:[]};
+ const ids=new Set(item.crawlerTracks.flatMap(r=>r.stock)),stock=new Map();
+ const groups=item.groups.map(g=>({...g,parts:g.parts.filter(p=>{
+  if(!ids.has(p.id))return true;
+  const {p:position,q:rotation,...material}=p;stock.set(p.id,material);return false;
+ })}));
+ return {groups,records:item.crawlerTracks.map(r=>({...r,stock:r.stock.map(id=>stock.get(id))}))};
+}
+function crawlerTransferOut(members){
+ for(const t of [...crawlerTracks])if(members.has(t.plan.base)&&t.plan.wheels.every(w=>members.has(w.g)))crawlerRelease(t,false);
+}
+function crawlerRecord(t){
+ return {first:t.plan.first.aId,second:t.plan.second.aId,side:t.plan.side,phase:t.phase,closed:t.closed,back:t.back,driveSign:t.driveSign,stock:shelfClone(t.stock)};
+}
+// Validate the geometry before replacing a room or spending an inventory entry.
+// Saved groups use world poses in a room and item-relative poses on a shelf.
+function crawlerSavedFit(records,groups,joints){
+ if(!records?.length)return true;
+ const byPart=new Map(),byJoint=new Map(),degree=new Map();
+ for(const group of groups)for(const p of group.parts)byPart.set(p.id,group);
+ for(const joint of joints){
+  byJoint.set(joint.aId,joint);
+  for(const id of [joint.aId,joint.bId]){const g=byPart.get(id);degree.set(g,(degree.get(g)||0)+1);}
+ }
+ const wheel=(joint,base)=>{
+  const moving=byPart.get(joint.aId)===base?'b':'a',id=moving==='a'?joint.aId:joint.bId,group=byPart.get(id);
+  if(!group||group===base||degree.get(group)!==1||group.parts.some(p=>p.shape!=='cube'&&p.shape!=='coupler'))return null;
+  const parts=group.parts.map(part=>({part,p:Array.isArray(part.p)?V(...part.p):part.p,q:Array.isArray(part.q)?shelfQuaternion(part.q):part.q}));
+  const pivot=parts.find(p=>p.part.id===id);
+  return {...crawlerWheelProfile(parts,pivot.p,pivot.q.vmult(V(0,1,0))),moving};
+ };
+ return records.every(record=>{
+  const a=byJoint.get(record.first),b=byJoint.get(record.second);if(!a||!b)return false;
+  const base=[byPart.get(a.aId),byPart.get(a.bId)].find(g=>g&&(g===byPart.get(b.aId)||g===byPart.get(b.bId)));
+  if(!base)return false;
+  const wa=wheel(a,base),wb=wheel(b,base);if(!wa||!wb)return false;
+  const fit=crawlerWheelFit(wa,wb);
+  if(!fit.ok||record.stock.length>fit.count)return false;
+  return record.closed?record.stock.length===fit.count&&a.moving===wa.moving&&b.moving===wb.moving&&a.mount==='wheel'&&b.mount==='wheel':!a.enabled&&!b.enabled;
+ });
+}
+function crawlerRestore(records){
+ const plans=[],taken=new Set();
+ for(const record of records||[]){
+  const a=rotorForPart(record.first),b=rotorForPart(record.second),plan=crawlerLayout(a,b,record.side);
+  if(!plan.ok||[a,b].some(r=>taken.has(r)||crawlerOwners.has(r))||record.stock.length>plan.count||record.closed&&record.stock.length!==plan.count)return false;
+  taken.add(a);taken.add(b);plans.push({plan,record});
+ }
+ for(const {plan,record} of plans){
+  const t=crawlerClaim(plan);Object.assign(t,{stock:shelfClone(record.stock),back:record.back,closed:record.closed,phase:QBitsCrawler.wrap(record.phase,plan.length),driveSign:record.driveSign??t.driveSign});
+  reserveStoredUnitIds(t.stock);if(t.closed)crawlerAttachPhysics(t,false);
+ }
+ return true;
+}
+
 function drawConveyorSurfaces(surfaces,phase,running){
  let travelled=0;
   for(const pose of surfaces){
@@ -10609,7 +11097,7 @@ function drawQubits(quietState=null){
   flushBlockInstances(false);
   if(g.parts.some(p=>p.mood.production)){for(const p of poses(g))drawBox(p.p,p.q,V(CUBE_SIZE-.002,CUBE_SIZE-.002,CUBE_SIZE-.002),partSelection?.members.get(g)?.has(p.part.id)?[.12,.28,.43,1]:p.part.mood.production?.kind==='A'?[.27,.56,.67,1]:p.part.mood.production?[.72,.53,.26,1]:[.12,.14,.13,1]);if(g.parts.length===2)drawOutline(g.body.position,g.body.quaternion,sub(bounds(g,V(),Q()).max,bounds(g,V(),Q()).min),.8,false);}else drawGroupSolid(g);}
  flushBlockInstances(false);
- if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();if(mineralZone||mineralFarm||farmDraft)farmDraw();farmDrawPickups();missionDrawGuide();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();if(chargingRacks.length)drawChargingRacks();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);if(tubeLines.length)tubeDrawSurface();if(tubePlanner)tubeDrawBlueprintPorts();farmDrawCrystals();drawServoGuides();drawGuides();drawTaskGuides();if(tubeLines.length)tubeDraw();
+ if(hubTrays.length)drawDeliveryHub();drawCeilingFeeders();drawConveyors();if(crawlerTracks.length)drawCrawlerTracks();if(mineralZone||mineralFarm||farmDraft)farmDraw();farmDrawPickups();missionDrawGuide();drawCargos();drawPuzzle();drawAlpha();drawWorkshop();drawShelves();drawFamilies();drawDisassembly();drawCreationPlacement();drawSceneAuthoringMarkers();drawFamilyPlacement();drawRobotArmLights();drawRobotPoseDraft();drawPowerReservoirs();if(chargingRacks.length)drawChargingRacks();drawPowerCables();drawTrajectories();drawBatteriesTransparent();drawFamilyGlass();drawStructureOutlines(cacheRest?restFrame:0);if(tubeLines.length)tubeDrawSurface();if(tubePlanner)tubeDrawBlueprintPorts();farmDrawCrystals();drawServoGuides();drawGuides();drawTaskGuides();if(tubeLines.length)tubeDraw();
 }
 addQubit([position[0]-Math.sin(yaw)*1.25,HALF+.003,position[2]-Math.cos(yaw)*1.25]);
 
@@ -11426,6 +11914,7 @@ function connectMenu(element,point){
  menuConnector={element,point:point.clone(),started:simTime};updateMenuConnector();
 }
 function openCommandMenu(point,title,items,restartGroup=null,subjectGroup=restartGroup){
+ const crawlerItem=crawlerMenuItem(subjectGroup);if(crawlerItem)items.unshift(crawlerItem);
  const mount=subjectGroup&&directoryFolderFor(subjectGroup);
  if(mount){
   const at=items.findIndex(i=>i.label==='Cerrar');
@@ -11469,7 +11958,7 @@ function clearSelection(){
  speech.nextHud=0;document.querySelector('#selection').textContent='';
 }
 function onCanvasMouseDown(event){
- if(tubePlanner||mechanismDirectory.observing)return;
+ if(tubePlanner||crawlerEditor||mechanismDirectory.observing)return;
  if(pocketSweep&&[0,2].includes(event.button))pocketSweep.pending=null;
  if(event.button===2&&gameInputActive()&&pocketInPlay()&&plainPocketClick(event)&&!faceBuildActive(creationPreview)){
   if(creationPreview?.pocketKind){cancelUnitCreation();farmPocketSelect(null);event.preventDefault();return;}
@@ -12748,7 +13237,7 @@ function storeSnapshot(category){
    if(type!==category||custom&&m)continue;
    const item=spec(entry,key),missionId=storeMissionId(id),offer=missionOffers.get(missionId),record=entry.record;
    let reason=blocked,stock=storeFixtureStock(key),cost=QBitsWorkshop.UNLOCKS.find(u=>u.plan===key)?.unitCost??rules.price(key,item.count),action='Comprar';
-   if(['charging-rack','linear-rail','rail-carriage'].includes(key)&&sandbox)cost=0;
+   if(['charging-rack','linear-rail','rail-carriage','crawler-chassis'].includes(key)&&sandbox)cost=0;
    if(key==='tube-kit'){
     const stock=Math.max(0,rules.supply(key)-(playerPocket.tubeOrder||0)),price=m?missionPrice(key):QBitsWorkshop.TUBE_LOT_COST;
     reason||=tubePurchaseIssue()||(price>profile.credits?'Faltan '+(price-profile.credits)+' dodecaedros.':'');
@@ -13291,6 +13780,7 @@ function paintDirectoryModel(item,target){
    }
   }
   const members=new Set(item.groups),parts=mechanicalPartIndex();
+  if(crawlerTracks.length)drawCrawlerTracks(members);
   for(const belt of conveyors)if(members.has(parts.get(belt.baseId)?.g))drawConveyorSurfaces(conveyorSurfacePoses(belt),belt.phase||0,belt.running);
   for(const station of assemblerStations())if(members.has(parts.get(station.C.baseId)?.g))drawAssembler(station);
   for(const arm of robotArms)if(members.has(parts.get(arm.baseId)?.g))drawRobotArmLight(arm);
@@ -13705,7 +14195,7 @@ function drawTrajectories(){
 // when leaving the challenge; rewards and deliveries use a single transaction.
 const puzzleConfig={frameSeconds:12,energySeconds:8};
 function puzzleBlockedEdit(kind='edit'){if(automationMission&&!missionInternal){missionMessage('Abre la Tienda en la tableta. Cada montaje utiliza piezas reales del suministro.');return true;}if(openingProtected()){announce('Piezas conservadas · las herramientas de creación están en el banco.');return true;}if(certifiedAutomation()){announce('Ensayo certificado: usa las piezas del banco. Reinicia el nivel para restaurarlas.');return true;}if(kind==='mechanism'&&mechanismsAvailable())return false;if(story.ready&&story.scene==='campaign'&&panel.hidden){announce('La materia genera nuevos Q-bits. P abre el banco de herramientas de prueba.');return true;}if(!puzzle.active||kind==='qubit'&&alphaSettings.allowPuzzleSpawn)return false;announce('Puzle activo · los recursos se obtienen en los portales. P → Puzle para volver al banco.');return true;}
-function saveLab(options={}){if(mountedRailBodies.size&&railCars.size)railSyncMounted();syncVirtualConveyors(0);if(!options.passive)cancelPowerCable();return {...(mineralZone?{mineralZone:{...mineralZone}}:{}),...(mineralFarm?{mineralFarm:JSON.parse(JSON.stringify(mineralFarm))}:playerPocket.qbits.length||playerPocket.cargos.length||playerPocket.familyIds?.length||playerPocket.storeIssued||playerPocket.tubes||playerPocket.tubeOrder?{playerPocket:JSON.parse(JSON.stringify(playerPocket))}:{}),...(story.scene==='lab'&&!puzzle.active?{room:{...room}}:{}),workshop:workshopPlacement&&{...workshopPlacement},families:serializeFamilies(),disassembly:serializeDisassembly(),powerNetwork:serializePowerNetwork(),trajectories:trajectorySystem?.snapshot()||{version:1,serial:0,routes:[]},mechanismDefaults:typeof mechanismDefaults==='undefined'?null:{...mechanismDefaults},rotors:serializeRotorState(),rotorSets:serializeRotorSets(),robotArms:serializeRobotArms(),conveyors:typeof serializeConveyors==='function'?serializeConveyors():[],contacts:serializeContactState(),shelves:serializeShelves(),...(hubTrays.length?{deliveryHub:serializeDeliveryHub()}:{}),...(ceilingFeeders.length||feederDrops.size||tubeLines.some(l=>l.rides.some(r=>r.feeder))?{ceilingSupply:serializeCeilingFeeders()}:{}),alphaScene:alphaSceneSnapshot(),settings:{...settings},moodSettings:{...moodSettings},position:[...position],yaw,pitch,groups:(tubeGroups.size||rackGroups.size?groups.concat([...tubeGroups], [...rackGroups]):groups).map(g=>({parts:worldParts(g),q:g.body.quaternion.clone(),v:g.body.velocity.clone(),w:g.body.angularVelocity.clone()})),cargos:(tubeCargos.size?cargos.concat([...tubeCargos]):cargos).map(tubeCargoRecord),...(tubeLines.length?{pneumaticLines:tubeSnapshot()}:{}),runtime:captureLabRuntime()};}
+function saveLab(options={}){if(mountedRailBodies.size&&railCars.size)railSyncMounted();syncVirtualConveyors(0);if(!options.passive)cancelPowerCable();return {...(mineralZone?{mineralZone:{...mineralZone}}:{}),...(mineralFarm?{mineralFarm:JSON.parse(JSON.stringify(mineralFarm))}:playerPocket.qbits.length||playerPocket.cargos.length||playerPocket.familyIds?.length||playerPocket.storeIssued||playerPocket.tubes||playerPocket.tubeOrder?{playerPocket:JSON.parse(JSON.stringify(playerPocket))}:{}),...(story.scene==='lab'&&!puzzle.active?{room:{...room}}:{}),workshop:workshopPlacement&&{...workshopPlacement},families:serializeFamilies(),...(crawlerTracks.length?{crawlerTracks:crawlerTracks.map(crawlerRecord)}:{}),disassembly:serializeDisassembly(),powerNetwork:serializePowerNetwork(),trajectories:trajectorySystem?.snapshot()||{version:1,serial:0,routes:[]},mechanismDefaults:typeof mechanismDefaults==='undefined'?null:{...mechanismDefaults},rotors:serializeRotorState(),rotorSets:serializeRotorSets(),robotArms:serializeRobotArms(),conveyors:typeof serializeConveyors==='function'?serializeConveyors():[],contacts:serializeContactState(),shelves:serializeShelves(),...(hubTrays.length?{deliveryHub:serializeDeliveryHub()}:{}),...(ceilingFeeders.length||feederDrops.size||tubeLines.some(l=>l.rides.some(r=>r.feeder))?{ceilingSupply:serializeCeilingFeeders()}:{}),alphaScene:alphaSceneSnapshot(),settings:{...settings},moodSettings:{...moodSettings},position:[...position],yaw,pitch,groups:(tubeGroups.size||rackGroups.size?groups.concat([...tubeGroups], [...rackGroups]):groups).map(g=>({parts:worldParts(g),q:g.body.quaternion.clone(),v:g.body.velocity.clone(),w:g.body.angularVelocity.clone()})),cargos:(tubeCargos.size?cargos.concat([...tubeCargos]):cargos).map(tubeCargoRecord),...(tubeLines.length?{pneumaticLines:tubeSnapshot()}:{}),runtime:captureLabRuntime()};}
 // JSON removes Cannon prototypes. Rebuild only the explicitly stored pose and
 // velocity fields, before enterLab clears the current scene. Inventory IDs are
 // unique across bodies, wire, shelves and pending disassembly, not just bodies.
@@ -13764,12 +14254,13 @@ function hydrateLabSnapshot(saved,owned=false){
  if(railGroups.length&&!railSavedLinksValid(railGroups))return invalid();
  for(const pending of data.disassembly||[]){if(!Array.isArray(pending?.parts))return invalid();live+=pending.parts.length;for(const p of pending.parts)part(p);}
  if(data.families!==undefined&&!Array.isArray(data.families))return invalid();
- const familyIds=new Set();for(const f of data.families||[]){if(!QBitsFamilies.validFamily(f)||familyIds.has(f.id))return invalid();familyIds.add(f.id);live+=QBitsFamilies.count(f.items);for(const p of familyParts(f.items))part(p);}
+ const familyIds=new Set();for(const f of data.families||[]){if(!QBitsFamilies.validFamily(f)||f.items.some(i=>i.crawlerTracks?.length&&!storedShelfConveyorsValid(i))||familyIds.has(f.id))return invalid();familyIds.add(f.id);live+=QBitsFamilies.count(f.items);for(const p of familyParts(f.items))part(p);}
  if(data.powerNetwork?.racks&&!rackRecordsValid(data.powerNetwork.racks,new Map(data.groups.map(g=>[g.parts[0].id,g]))))return invalid();
+ if(!QBitsCrawler.valid(data.crawlerTracks,data.rotors,p=>{part({...p,p:[0,0,0],q:[0,0,0,1]});live++;return true;})||!crawlerSavedFit(data.crawlerTracks,data.groups,data.rotors))return invalid();
  if(live>MAX_QUBITS)return invalid();
  for(const cable of data.powerNetwork?.cables||[])for(const p of cable.materials||[])part(p);
  for(const shelf of data.shelves||[])for(const cell of shelf.cells||[]){
-  for(const item of cell.items||[])for(const group of item.groups||[])for(const p of group.parts||[])part(p);
+  for(const item of cell.items||[]){if(item.crawlerTracks?.length&&(!QBitsOrganizers.validItem(item)||!storedShelfConveyorsValid(item)))return invalid();for(const group of item.groups||[])for(const p of group.parts||[])part(p);}
   for(const records of [cell.cargos,cell.minerals])if(records!==undefined&&(!Array.isArray(records)||records.some(r=>r?.assemblyPasses!==undefined&&!validAssemblerPasses(r.assemblyPasses))))return invalid();
  }
  const pocket=data.mineralFarm?.pocket||data.playerPocket;
@@ -13915,6 +14406,9 @@ function restoreLabRuntime(saved){
  return {ok:!warnings.length,warnings};
 }
 function clearPuzzleScene(){
+ if(crawlerEditor)closeCrawlerEditor(false);
+ for(const t of [...crawlerTracks])crawlerRelease(t,false);
+ if(crawlerStream){deleteRenderBuffer(crawlerStream.buffer);crawlerStream=null;boundGeometry=null;}
  clearEquipmentFinishes();
  farmClear();
  cancelTrajectoryDraft();trajectoryPanel?.close();trajectorySystem?.clear();
@@ -14513,7 +15007,8 @@ function restoreLabMechanisms(saved){
    if(storedRotorOptionsValid(candidate))mechanismDefaults[key]=storedRotorDrive(candidate)[key]??candidate[key];
   }
  }
- restorePowerNetwork(saved?.powerNetwork);const restored=restoreRotorState(saved?.rotors);restoreRotorSets(saved?.rotorSets);restoreContactState(saved?.contacts);restoreShelves(saved?.shelves);restoreCeilingFeeders(saved?.ceilingSupply);restoreDeliveryHub(saved?.deliveryHub);restoreFamilies(saved?.families,(saved?.mineralFarm?.pocket||saved?.playerPocket)?.familyIds);if(typeof restoreRobotArms==='function')restoreRobotArms(saved?.robotArms);if(typeof restoreConveyors==='function')restoreConveyors(saved?.conveyors);getTrajectorySystem().restore(saved?.trajectories);return restored;
+ restorePowerNetwork(saved?.powerNetwork);const restored=restoreRotorState(saved?.rotors);restoreRotorSets(saved?.rotorSets);restoreContactState(saved?.contacts);restoreShelves(saved?.shelves);restoreCeilingFeeders(saved?.ceilingSupply);restoreDeliveryHub(saved?.deliveryHub);restoreFamilies(saved?.families,(saved?.mineralFarm?.pocket||saved?.playerPocket)?.familyIds);if(typeof restoreRobotArms==='function')restoreRobotArms(saved?.robotArms);if(typeof restoreConveyors==='function')restoreConveyors(saved?.conveyors);if(!crawlerRestore(saved?.crawlerTracks))throw Error('La oruga guardada no encaja en sus ruedas.');
+ getTrajectorySystem().restore(saved?.trajectories);return restored;
 }
 function mechanismGroups(subject){
  if(typeof rotors==='undefined')return [];
@@ -14610,6 +15105,7 @@ function storedConveyorGeometryValid(modules,groupsData,readId,readPose){
  return modules.every(module=>{const base=byId.get(module.baseId),owner=owners.get(module.baseId),moving=new Set(module.joints.map(j=>owners.get(j.aId)===owner?owners.get(j.bId):owners.get(j.aId)));return !!base&&conveyorPortGeometryValid(module.kind,module.ports,base,poses.flat(),[...moving].flatMap(i=>poses[i]||[]));});
 }
 function storedShelfConveyorsValid(item){
+ if(item.crawlerTracks?.length){const {groups,records}=crawlerUnpack(item);if(!crawlerSavedFit(records,groups,item.joints))return false;}
  return storedConveyorGeometryValid(item.conveyors,item.groups,p=>p.id,p=>{const q=Q();q.set(...p.q);return {shape:p.shape,p:V(...p.p),q};});
 }
 function storedConveyorsValid(record,keys,owners){
@@ -14753,7 +15249,7 @@ function saveMechanism(subject,name=null){
  if(savedMechanisms.length>=64){announce('Hay 64 mecanismos guardados. Exporta o elimina uno antes de añadir otro.');return null;}
  const record=mechanismSnapshot(subject,name);if(!record){announce('No se puede guardar: revisa el encaje de las puntas del rotor.');return null;}
  const component=new Set(mechanismGroups(subject));rememberSensorMachine(record.name,rotors.filter(r=>rotorGroups(r).every(g=>component.has(g))));
- savedMechanisms.push(record);const durable=persistMechanisms();if(automationMission)missionRememberPlan(record);updateAlphaPanel();announce(record.name+' guardado · '+mechanismPartCount(record)+' piezas'+(durable?'':' · solo en esta sesión'));return record;
+ savedMechanisms.push(record);const durable=persistMechanisms();if(automationMission)missionRememberPlan(record);updateAlphaPanel();const hasTrack=crawlerTracks.some(t=>component.has(t.plan.base));announce(record.name+' guardado · '+mechanismPartCount(record)+' piezas'+(hasTrack?' · el plano reproduce el chasis. Tiende la oruga en el montaje nuevo.':'')+(durable?'':' · solo en esta sesión'));return record;
 }
 function spawnSavedMechanism(record,point,rotation=Q()){
  if(automationMission&&!missionInternal){missionMessage('Usa la tienda: el blueprint necesita piezas del suministro.');return null;}
@@ -16131,7 +16627,7 @@ function openPauseMenu(){
  if(factoryPlant){pauseFactoryPlant();return;}
  // The construction dialog owns focus. A native selector or a late pointer-lock
  // event can blur the window while the player is still drawing the same route.
- if(tubePlanner){pause(false);if(document.hidden)saveCurrentGame();return;}
+ if(tubePlanner||crawlerEditor){pause(false);if(document.hidden)saveCurrentGame();return;}
  if(playBenchmark?.active){resetGameInputs();playBenchmark.interrupt();return;}cancelFamilyGrouping();cancelFamilyPlacement();familyUi?.clear();if(!story.ready||story.mode!=='playing'||story.transition)return;closeWorkshopPanel(false);cancelUnitCreation();cancelShelfPlacement();document.querySelector('#wake-screen').hidden=true;gameMode('pause');pause(false);panel.hidden=true;saveCurrentGame({manual:true});document.querySelector('#pause-opening-help').hidden=!story.firstCycle;document.querySelector('#pause-opening-recover').hidden=!story.firstCycle||!openingPartGroup();document.querySelector('#pause-chapter').textContent=story.firstCycle?'Ciclo 1 · Un lugar para dos':story.passage?'Camino del ciclo 1 al 2':story.scene==='intro'?'Prólogo · El primer encuentro':story.scene==='campaign'?'Nivel '+story.level+' · '+chapters[story.level][1]:'Banco de pruebas';document.querySelector('#pause-resume').focus({preventScroll:true});}
 function resumeGame(){if(story.phase==='complete'){gameMode('complete');return;}gameMode('playing');if(story.scene==='intro'&&['asleep','invocation'].includes(story.phase)){ui.veil.style.opacity='1';ui.top.style.height='52%';ui.bottom.style.height='52%';ui.dialogue.hidden=!story.dialogue;if(story.phase==='asleep')showWakeButton();else{document.querySelector('#wake-screen').hidden=true;canvas.focus({preventScroll:true});}return;}if(story.phase==='choice'||story.phase==='repeat')return;captureMouse();}
 function restartCurrent(){
@@ -17022,11 +17518,12 @@ function dispatchHubLoad(t,load){
   if(item.cargo){const c=item.cargo;cargo.push(c);draw.push({...cargoPose(c),dimensions:mul(cargoPose(c).half,2),color:[1,3,5].map(k=>parseInt(c.color.slice(k,k+2),16)/255).concat(1)});}
   else for(const g of item.members){members.push(g);for(const o of poses(g))draw.push({p:o.p,q:o.q,shape:o.part.shape});}
  }
- const matter=members.reduce((sum,g)=>sum+g.parts.reduce((n,p)=>n+p.weight+QBitsWorkshop.partState(p).ballast,0),0)+cargo.reduce((sum,c)=>sum+dodecaCargoMatter(c),0);
+ const trackMatter=crawlerTracks.reduce((n,t)=>n+(members.includes(t.plan.base)?t.stock.length:0),0);
+ const matter=trackMatter+members.reduce((sum,g)=>sum+g.parts.reduce((n,p)=>n+p.weight+QBitsWorkshop.partState(p).ballast,0),0)+cargo.reduce((sum,c)=>sum+dodecaCargoMatter(c),0);
  const origin=hub.at(t,room,0,.16,.7),finishing=hubTrays.every(f=>f.done+(f===t?1:0)===hub.total(f.rows));
  const reward=automationMission?missionReward(t,load,matter,origin):awardDodecaDelivery('hub:'+hubOrderId+':tray:'+t.id,t.done+1,matter,origin,finishing?'hub:'+hubOrderId:null);
  if(!reward.ok){rejectHubTray(t,reward.error,load.key);return false;}
- if(members.length)retireAssemblyGroups(members);
+ if(members.length)retireAssemblyGroups(members,true);
  for(const c of cargo)deleteCargo(c,true);
  t.done++;t.drawLoad=draw;t.receipt=null;t.message='Tanda enviada';t.observed=null;t.failedLoad=null;hubPhase(t,'sending');
  if(hubTrays.every(f=>f.done===hub.total(f.rows))){hubMode='complete';hubVictoryPending=true;}
@@ -17517,7 +18014,7 @@ function shelfSnapshot(component){
  const item={version:1,groups:component.map(g=>({q:[g.body.quaternion.x,g.body.quaternion.y,g.body.quaternion.z,g.body.quaternion.w],parts:worldParts(g).map(p=>({id:p.id,shape:unitShape(p),weight:p.weight,p:[p.p.x,p.p.y,p.p.z],q:[p.q.x,p.q.y,p.q.z,p.q.w],mood:shelfClone(p.mood)}))})),joints:shelfClone(joints),sets:serializeRotorSets().map(set=>({name:set.name,members:set.members.filter(r=>ids.has(r.aId)&&ids.has(r.bId))})).filter(set=>set.members.length),contacts:{sensors:contacts.sensors.filter(s=>ids.has(s.id)),rotors:contacts.rotors.filter(r=>keys.has(r.key.split(':').slice(0,2).join(':')))}};
  const arms=serializeRobotArms().filter(arm=>ids.has(arm.gripperId));if(arms.length)item.robotArms=shelfClone(arms);
  const modules=typeof serializeConveyors==='function'?serializeConveyors().filter(c=>ids.has(c.baseId)):[];if(modules.length)item.conveyors=shelfClone(modules);
- if(!QBitsOrganizers.validItem(item))return null;
+ crawlerPack(item);if(!QBitsOrganizers.validItem(item))return null;
  const points=component.flatMap(g=>poses(g).flatMap(corners)),origin=V((Math.min(...points.map(p=>p.x))+Math.max(...points.map(p=>p.x)))/2,Math.min(...points.map(p=>p.y)),(Math.min(...points.map(p=>p.z))+Math.max(...points.map(p=>p.z)))/2);for(const group of item.groups)for(const part of group.parts)part.p=part.p.map((v,i)=>v-[origin.x,origin.y,origin.z][i]);item.category=QBitsOrganizers.category(item);return item;
 }
 function shelfSelectionPlan(shelf,cellIndex=0){
@@ -17556,7 +18053,7 @@ function storeShelfSelection(shelf,cellIndex=0){
   clearSelection();quietCanvas=null;noteSaveActivity();announce(plan.ores.length+' minerales guardados.');return true;
  }
  const stored=new Set(plan.components.flat());if((held?.items||(held?[held]:[])).some(item=>stored.has(item.g)))releaseQubit(false);
- for(const rotor of [...rotors])if(rotorGroups(rotor).some(g=>stored.has(g)))disconnectRotor(rotor);
+ crawlerTransferOut(stored);for(const rotor of [...rotors])if(rotorGroups(rotor).some(g=>stored.has(g)))disconnectRotor(rotor);
  for(const g of stored)removeGroup(g);if(typeof pruneConveyors==='function')pruneConveyors();const cell=shelf.cells[cellIndex];cell.category=shelfClone(plan.category);cell.items.push(...plan.items);clearSelection();redraw=true;announce(plan.items.length+' elemento'+(plan.items.length===1?'':'s')+' guardado'+(plan.items.length===1?'':'s')+' · '+cell.items.length+' / 50');return true;
 }
 function shelfItemBounds(item){const points=item.groups.flatMap(g=>g.parts.flatMap(p=>corners({shape:p.shape,p:V(...p.p),q:shelfQuaternion(p.q)})));return {min:V(...['x','y','z'].map(k=>Math.min(...points.map(p=>p[k])))),max:V(...['x','y','z'].map(k=>Math.max(...points.map(p=>p[k]))))};}
@@ -17611,13 +18108,13 @@ function withdrawShelf(shelf,cellIndex=0,count=1){
  const items=cell.items.slice(0,count),liveIds=new Set(groups.flatMap(g=>g.parts.map(p=>p.id)));if(items.some(item=>!QBitsOrganizers.validItem(item)||!storedShelfConveyorsValid(item)||item.joints.some(j=>!storedRotorOptionsValid(j))||item.groups.some(g=>g.parts.some(p=>{if(liveIds.has(p.id))return true;liveIds.add(p.id);return false;})))){announce('No se puede recuperar este contenido: hay identidades o datos incompatibles.');return false;}
  if(scenePartCount()+items.reduce((n,item)=>n+QBitsOrganizers.count(item),0)>room.partLimit){announce('No hay capacidad libre en el banco. Guarda otras piezas antes de retirar.');return false;}
  const made=[],madeRotors=[],oldContacts=serializeContactState(),origin=shelfCellPoint(shelf,cellIndex),normal=shelf.q.vmult(V(0,0,1)),tangent=shelf.q.vmult(V(1,0,0)),sizes=items.map(shelfItemBounds),spacing=Math.max(...sizes.map(b=>Math.hypot(b.max.x-b.min.x,b.max.z-b.min.z)))+.15,columns=Math.min(5,count);
- const rollback=()=>{madeRotors.forEach(disconnectRotor);made.forEach(removeGroup);restoreContactState(oldContacts);announce('No hay espacio libre delante de la repisa. Aparta los objetos o retira una tanda menor.');return false;};
+ const rollback=()=>{crawlerTransferOut(new Set(made));madeRotors.forEach(disconnectRotor);made.forEach(removeGroup);restoreContactState(oldContacts);announce('No hay espacio libre delante de la repisa. Aparta los objetos o retira una tanda menor.');return false;};
  for(const [index,item]of items.entries()){
   const offset=add(add(origin,mul(normal,.35+spacing/2+Math.floor(index/columns)*spacing)),mul(tangent,(index%columns-(columns-1)/2)*spacing));offset.y=.006-sizes[index].min.y;
-  for(const record of item.groups){const parts=record.parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:add(V(...p.p),offset),q:shelfQuaternion(p.q),mood:shelfClone(p.mood)})),g=makeGroup(parts,shelfQuaternion(record.q));made.push(g);}
+  for(const record of crawlerUnpack(item).groups){const parts=record.parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:add(V(...p.p),offset),q:shelfQuaternion(p.q),mood:shelfClone(p.mood)})),g=makeGroup(parts,shelfQuaternion(record.q));made.push(g);}
   for(const joint of item.joints){const r=shelfRestoreJoint(joint);if(!r)return rollback();madeRotors.push(r);}
  }
- if(made.some(g=>!validPose(g,g.body.position,g.body.quaternion)))return rollback();
+ if(made.some(g=>!validPose(g,g.body.position,g.body.quaternion))||!crawlerRestore(items.flatMap(i=>crawlerUnpack(i).records)))return rollback();
  for(const item of items)for(const saved of item.sets||[]){const members=(saved.members||[]).map(m=>madeRotors.find(r=>r.aId===m.aId&&r.bId===m.bId)).filter(Boolean);if(members.length)createRotorSet(saved.name,members);}
  restoreContactState({sensors:[...oldContacts.sensors,...items.flatMap(item=>item.contacts?.sensors||[])],rotors:[...oldContacts.rotors,...items.flatMap(item=>item.contacts?.rotors||[])]});
  restoreRobotArms(items.flatMap(item=>item.robotArms||[]));
@@ -20135,7 +20632,7 @@ function renderScene(time=performance.now(),quietState=null){
  if(traceCall)traceCall('renderScene');
   const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
   paintDirectory(time);
-  const buildView=tubePlanner?.view,machineView=directoryRoomView(),farmView=farmCinema?farmCameraView():null;
+  const buildView=tubePlanner?.view,machineView=crawlerEditor?.view||directoryRoomView(),farmView=farmCinema?farmCameraView():null;
   beginVisibilityFrame(buildView||machineView||farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
   if(measured&&!cullingLab.benchmark){cullingLab.gpu??=window.QBitsCulling.createGpuTimer(gl);cullingLab.gpu.poll();cullingLab.gpu.begin();}
   cullingLab.renderView=buildView||machineView||(cullingLab.observer&&story.mode==='playing'&&story.scene==='lab'?cullingObserverView():farmView);
@@ -20147,11 +20644,13 @@ function renderScene(time=performance.now(),quietState=null){
   gl.viewport(0,0,focused?focusPass.width:canvas.width,focused?focusPass.height:canvas.height);
   gl.uniform1f(uniforms.uFocal,heldFocus.focal);
   updateAccentLights();
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if(crawlerEditor)gl.clearColor(.84,.88,.87,1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);if(crawlerEditor)gl.clearColor(1,1,1,1);
   gl.uniform3fv(uniforms.uCamera,cullingLab.renderView?.eye||camera);
   gl.uniform2f(uniforms.uLook,cullingLab.renderView?.yaw??yaw,cullingLab.renderView?.pitch??pitch);
-  if(buildView)tubeDrawConstructionRoom();else drawFarmRoom();
-  drawStoryWorld();drawQubits(quietState);drawStoryGlass();drawDodecahedra();
+  if(crawlerEditor)crawlerEditorDraw();
+  else{if(buildView)tubeDrawConstructionRoom();else drawFarmRoom();
+   drawStoryWorld();drawQubits(quietState);drawStoryGlass();drawDodecahedra();}
   if(cullingLab.renderView&&!buildView&&!farmView&&!machineView)drawCullingObserver();
   if(focused)compositeHeldFocus(destination);
   if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();if(measured){const passes=visuals.bloom&&visuals.bloomStrength>0?3:1;renderCounts.calls+=passes;renderCounts.triangles+=passes*2;}}
@@ -20265,7 +20764,7 @@ function frame(time=performance.now()) {
   const dt=Number.isFinite(rawDt)?Math.min(rawDt,MAX_FRAME_DT):0;
   let distance = 0;
   previousTime = time;
-  if(tubePlanner){
+  if(tubePlanner||crawlerEditor){
     accumulator=0;
     if(redraw&&!document.hidden&&visualFrameDue(time,visuals.fps))renderScene(time);
     requestAnimationFrame(nextFrame);return;
@@ -23662,7 +24161,7 @@ function missionValidateLedgerInventory(state,saved){
   if(!tray||tray.wall!==placement.wall||Math.abs(tray.u-placement.u)>.000001||Math.abs(tray.v-placement.v)>.000001||tray.intake!==true)throw Error('Los destinos fijos del taller no coinciden.');
  }
  const beds=saved.mineralFarm?[saved.mineralFarm,...(saved.mineralFarm.extra||[])]:[];
- const parts=[...beds.flatMap(f=>f.rewardQueue||[]),...saved.groups.flatMap(g=>g.parts),...(saved.families||[]).flatMap(f=>f.items.flatMap(i=>i.groups.flatMap(g=>g.parts))),...(saved.shelves||[]).flatMap(s=>s.cells.flatMap(c=>c.items.flatMap(i=>i.groups.flatMap(g=>g.parts)))),...(saved.powerNetwork?.cables||[]).flatMap(c=>c.materials),...(saved.disassembly||[]).flatMap(j=>j.parts),...state.production,...state.supplyQueue,...(state.shopStock||[]),...((saved.mineralFarm?.pocket||saved.playerPocket)?.qbits||[])];
+ const parts=[...beds.flatMap(f=>f.rewardQueue||[]),...(saved.crawlerTracks||[]).flatMap(t=>t.stock),...saved.groups.flatMap(g=>g.parts),...(saved.families||[]).flatMap(f=>f.items.flatMap(i=>i.groups.flatMap(g=>g.parts))),...(saved.shelves||[]).flatMap(s=>s.cells.flatMap(c=>c.items.flatMap(i=>i.groups.flatMap(g=>g.parts)))),...(saved.powerNetwork?.cables||[]).flatMap(c=>c.materials),...(saved.disassembly||[]).flatMap(j=>j.parts),...state.production,...state.supplyQueue,...(state.shopStock||[]),...((saved.mineralFarm?.pocket||saved.playerPocket)?.qbits||[])];
  const construction=parts.filter(p=>p.mood?.automation?.mission===state.id&&p.mood.automation.role==='construction').reduce((n,p)=>n+p.weight+QBitsWorkshop.partState(p).ballast,0),authorized=Object.values(state.ledger.stock.construction).reduce((n,x)=>n+x,0)+beds.reduce((sum,bed)=>sum+minerals.kinds.reduce((n,k)=>n+(bed.sold?.[k]||0)*minerals.ores[k].reward,0),0);
  if(Math.abs(construction-authorized)>.00001)throw Error('La materia de construcción no coincide con el suministro autorizado.');
  const goal=QBitsAutomationMissions.currentGoal(state.ledger),attempt=state.ledger.attempt,partial=['running','review'].includes(state.ledger.phase)?(attempt?.acceptedProducts||0)*goal.unitsPerProduct:0;

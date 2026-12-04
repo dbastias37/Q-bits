@@ -76,7 +76,7 @@
   function loadScript(path) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = path + '?v=20261204-recogida-3d';
+      script.src = path + '?v=20261204-oruga-1';
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);
@@ -166,7 +166,7 @@
       await loadScript('assets/js/campaign-production.js');
       await loadScript('assets/js/workshop.js');
       await Promise.all(['furniture-models','tablet-model','tablet-view','context-menu','mechanism-directory','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','diagnostics','play-benchmark','touch-navigation'].map(name=>loadScript('assets/js/'+name+'.js')));
-      await Promise.all(['charging-rack','linear-rail','organizers'].map(name=>loadScript('assets/js/'+name+'.js')));
+      await Promise.all(['charging-rack','linear-rail','crawler-track','organizers'].map(name=>loadScript('assets/js/'+name+'.js')));
       await loadScript('assets/js/families.js');
       await loadScript('assets/js/workshop-panel.js');
       await loadScript('assets/js/robot-arm-panel.js');
