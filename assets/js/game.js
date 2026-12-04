@@ -16,6 +16,7 @@ let pocketSweep=null;
 let storageContext=null;
 let pocketWheelTime=-Infinity,pocketWheelRemainder=0;
 const farmPickupFlights=[],farmPickupCounts=new Map();
+const FARM_PICKUP_DURATION=.86;
 let farmPickupNoticeTime=0;
 let farmFormation=[],farmClock=0,farmHint='',farmHudStamp='';
 let farmOutletGroup=null,farmReceiptProblem='';
@@ -21082,28 +21083,33 @@ function farmClearPickupReceipt(){
 function farmTickPickups(dt){
  for(let i=farmPickupFlights.length-1;i>=0;i--){
   const flight=farmPickupFlights[i];flight.age+=dt;
-  if(flight.age>=.86)farmPickupFlights.splice(i,1);
+  if(flight.age>=FARM_PICKUP_DURATION)farmPickupFlights.splice(i,1);
  }
  if(farmPickupNoticeTime>0){farmPickupNoticeTime-=dt;if(farmPickupNoticeTime<=0)farmClearPickupReceipt();}
 }
+function farmPickupPose(flight,destination){
+ const t=clamp(flight.age/FARM_PICKUP_DURATION,0,1),travel=flight.exit?Math.max(0,(t-.28)/.72):t;
+ let p;
+ if(flight.exit&&t<.28)p=add(flight.from,mul(sub(flight.exit,flight.from),t/.28));
+ else{
+  const from=flight.exit||flight.from,ease=travel*travel*(3-2*travel);
+  p=add(from,mul(sub(destination,from),ease));p.y+=(flight.exit ? .105 : .19)*Math.sin(Math.PI*travel);
+ }
+ const spin=Q();spin.setFromAxisAngle(farmSpinAxis,Math.max(0,t-.22)*3);
+ // Cannon 0.6.2 overwrites the right operand's w if it is also the result.
+ const q=flight.rotation?flight.rotation.mult(spin):spin;
+ return {p,q,side:CUBE_SIZE*(1-travel)**2};
+}
 function farmDrawPickups(){
  if(!farmPickupFlights.length)return;
- const {forward,up}=cameraBasis(),body=add(add(V(...camera),mul(forward,.32)),mul(up,-.105));
+ const {forward,up}=cameraBasis(),destination=add(add(V(...camera),mul(forward,.32)),mul(up,-.105));
  for(const flight of farmPickupFlights){
   if(flight.issuing&&flight.age<0){
    const slot=minerals.cabinet.rewardPose(0,.55+flight.age);
    drawBox(farmWallPoint(flight.issuing,slot.x,slot.y,slot.z),farmWallQuaternion(flight.issuing),V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE),[1,1,1,1],1);
    continue;
   }
-  const t=clamp(flight.age/.86,0,1);
-  let p;
-  if(flight.exit&&t<.28)p=add(flight.from,mul(sub(flight.exit,flight.from),t/.28));
-  else{
-   const from=flight.exit||flight.from,u=flight.exit?(t-.28)/.72:t,ease=u*u*(3-2*u);
-   p=add(from,mul(sub(body,from),ease));p.y+=(flight.exit ? .105 : .19)*Math.sin(Math.PI*u);
-  }
-  const side=CUBE_SIZE*(1-.86*t*t),q=Q();q.setFromAxisAngle(farmSpinAxis,Math.max(0,t-.22)*3);
-  if(flight.rotation)flight.rotation.mult(q,q);
+  const {p,q,side}=farmPickupPose(flight,destination);
   if(flight.kind==='qbit')drawBox(p,q,V(side,side,side),[1,1,1,1],1);
   else if(flight.kind==='cargo')drawBox(p,q,V(side,side,side),flight.tint,5);
   else farmQueueCrystal(flight.kind,p,q,side);
@@ -21157,24 +21163,27 @@ function pocketStowUnit(target,contextual,sweeping){
  const kind=pocketUnitKind(target),equipped=playerPocket.selected;
  // Ordinary secondary click keeps the haul orders for a freestanding cargo.
  if(!kind||kind==='cargo'&&contextual&&!sweeping||held&&(held.family||held.items?.length>1))return false;
- const body=target.body;
  if(kind==='qbit'){
   const p=target.parts[0];
   if(!farmPocketReceiveQbit({id:p.id,shape:p.shape,weight:p.weight,mood:copyMood(p.mood),fromRoom:true}))return false;
-  if(held)releaseQubit(false);
-  removeGroup(target);
  }else{
   const record=kind==='cargo'?{id:target.id,color:target.color,robotPhysical:!!target.robotPhysical}:{id:target.id,kind,bed:target.farmBed||0};
   if(target.assemblyPasses)record.assemblyPasses=target.assemblyPasses.map(pass=>({...pass}));
   if(!farmPocketStore(kind,record))return false;
-  deleteCargo(target,true,false);
  }
+ if(!tabletReducedMotion.matches&&farmPickupFlights.length<32){
+  let pose;
+  if(kind==='qbit')pose=target.block?renderBlockPose(target):moodVisualPose(target,partPose(target,target.parts[0]));
+  else pose=cargoPose(target);
+  farmPickupFlights.push({kind,from:pose.p.clone(),rotation:pose.q.clone(),tint:kind==='cargo'?cargoTint(target.color):null,age:0});
+ }
+ if(kind==='qbit'){
+  if(held)releaseQubit(false);
+  removeGroup(target);
+ }else deleteCargo(target,true,false);
  if(contextual&&!equipped)playerPocket.selected=null;
  pendingPickup=null;quietCanvas=null;redraw=true;
  farmPickupCounts.set(kind,(farmPickupCounts.get(kind)||0)+1);
- if(!tabletReducedMotion.matches&&farmPickupFlights.length<32){
-  farmPickupFlights.push({kind,from:body.position.clone(),rotation:body.quaternion.clone(),tint:kind==='cargo'?cargoTint(target.color):null,age:0});
- }
  if(!sweeping){farmShowPickupReceipt();announce(minerals.pocketName(kind)+' · al inventario');}
  return true;
 }
