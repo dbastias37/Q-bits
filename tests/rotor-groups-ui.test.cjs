@@ -60,8 +60,8 @@ test('controller selection shares the exact rotor path and clears it when select
 
 test('right-click of a named member reopens the entire set and its actions',()=>{
  const game=lab(),{t}=game,members=pair(game),set=t.createRotorSet('Auto',members);t.clearRotorSelection();t.setSelected(null);mouse(game,2);
- assert.equal(t.activeRotorSet(),set);assert.equal(t.selectedRotors().length,2);assert.equal(node(game,'command-menu').hidden,false);assert.match(node(game,'command-title').textContent,/Auto · 2/);
- const labels=node(game,'command-actions').children.map(el=>el.textContent);for(const label of ['Iniciar marcha','Detener conjunto','Invertir marcha','Velocidad, fuerza y carga…','Nombre y miembros…'])assert(labels.includes(label));
+ assert.equal(t.activeRotorSet(),set);assert.equal(t.selectedRotors().length,2);assert.equal(node(game,'command-menu').hidden,false);assert.equal(node(game,'command-title').textContent,'Auto');assert.equal(t.getCommandState().title,'Auto · 2');
+ for(const label of ['Iniciar marcha','Detener conjunto','Invertir marcha','Velocidad, fuerza y carga…','Nombre y miembros…'])assert(createGame.commandButton(game.sandbox.document,label));
 });
 
 test('saved set list selects all members and the panel start fails atomically for an empty battery',()=>{

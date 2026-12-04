@@ -37,7 +37,7 @@ function secondary(game, partId, extra={}) {
 }
 
 function command(game, label) {
-  const button = game.el('command-actions').children.find(item=>item.textContent===label);
+  const button = createGame.commandButton(game.sandbox.document,label);
   assert(button, 'the live context menu offers '+label);
   assert(!button.disabled, label+' is actionable');
   button.click();
@@ -102,7 +102,7 @@ test('an Aterrizar button cannot take off again after the drone finishes its rou
   const {g, flight} = drone(game, {speed:.25, route:{loop:false, points:[{x:.2,z:0,height:.35,action:'land',wait:0}]}});
   game.advance(.5);
   secondary(game, flight.id);
-  assert(game.el('command-actions').children.some(button=>button.textContent==='Aterrizar'));
+  assert(createGame.commandButton(game.sandbox.document,'Aterrizar'));
   game.advance(15);
   assert.equal(flight.enabled, false, flight.status);
   assert(t.bounds(g).min.y<.02, 'the finite route has physically landed');
@@ -118,14 +118,14 @@ test('opening Separar on a drone and cancelling leaves its powered flight intact
   game.advance(2);
   secondary(game, flight.id);
   command(game, 'Separar pieza…');
-  assert.equal(game.el('detach-menu').hidden, false);
+  assert(createGame.commandButton(game.doc,'Separar esta pieza'));
   assert(flight.enabled, 'opening the choice list is not a stop command');
   const energy = t.externalBatterySummary(g).storedJ;
   game.advance(1);
   assert(t.bounds(g).min.y>.25);
   assert(t.externalBatterySummary(g).storedJ<energy);
-  game.el('detach-cancel').click();
-  assert.equal(game.el('detach-menu').hidden, true);
+  command(game,'Cerrar');
+  assert.equal(game.el('command-menu').hidden, true);
   assert(flight.enabled);
 });
 

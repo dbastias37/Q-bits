@@ -5,7 +5,9 @@ window.QBitsMechanismDirectory = (() => {
     const page = document.getElementById('page-mechanisms');
     const rows = new Map();
     const visible = new Set();
-    const list = byId('list'), search = byId('search');
+    const list = byId('list'), search = byId('search'), typeFilter = byId('kind');
+    const types={arm:'Brazos',assembler:'Acopladores',flight:'Drones',rail:'Rieles',belt:'Cintas',servo:'Servos',
+      rotor:'Rotores',gripper:'Pinzas',battery:'Baterías',sensor:'Sensores',structure:'Estructuras',cutter:'Láseres',trajectory:'Trayectorias'};
     const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
       for (const entry of entries) {
         const key = entry.target.dataset.key;
@@ -13,7 +15,7 @@ window.QBitsMechanismDirectory = (() => {
         else visible.delete(key);
       }
     }, { root: list }) : null;
-    let activeKey = null, view = 'list';
+    let activeKey = null, view = 'list', folderKey = null;
     function put(id, value) {
       const el = byId(id);
       if (el.textContent !== value) el.textContent = value;
@@ -22,27 +24,53 @@ window.QBitsMechanismDirectory = (() => {
       const query = String(search.value || '').trim().toLocaleLowerCase('es');
       let count = 0;
       for (const row of rows.values()) {
-        row.button.hidden = query !== '' && !row.name.textContent.toLocaleLowerCase('es').includes(query);
+        row.button.hidden = (!!typeFilter.value && !typeFilter.hidden && row.button.dataset.kind !== typeFilter.value) || (query !== '' && !row.name.textContent.toLocaleLowerCase('es').includes(query));
         if (!row.button.hidden) count++;
       }
       put('count', String(count));
-      put('prompt', rows.size ? 'Elige un mecanismo para ver su montaje y su actividad.' : 'Puedes preparar un plano desde Herramientas y planos.');
+      put('prompt', '');
       byId('empty').hidden = count > 0;
-      put('empty', rows.size ? 'Ningún mecanismo coincide con la búsqueda.' : 'Los mecanismos que coloques en la sala aparecerán aquí.');
+      put('empty', rows.size ? 'Sin coincidencias.' : 'Los mecanismos que coloques en la sala aparecerán aquí.');
     }
     function makeRow(item) {
-      const button = document.createElement('button'), thumb = document.createElement('canvas');
+      const folder = item.kind === 'folder', button = document.createElement('button');
+      const thumb = document.createElement(folder ? 'canvas' : 'img');
       const copy = document.createElement('span'), name = document.createElement('strong'), status = document.createElement('small');
       button.type = 'button'; button.className = 'directory-row'; button.dataset.key = item.key;
-      thumb.width = 108; thumb.height = 72; thumb.setAttribute('aria-hidden', 'true');
+      button.dataset.kind = item.kind; button.hidden = false;
+      if (folder) {thumb.width = 144; thumb.height = 88;}
+      else {thumb.src = 'assets/store/' + item.art + '.webp';thumb.alt = '';thumb.loading = 'lazy';thumb.decoding = 'async';}
+      thumb.setAttribute('aria-hidden','true');
       copy.append(name, status); button.append(thumb, copy);
       const key = item.key;
       button.addEventListener('click', () => { if (rows.get(key)?.button === button) actions.choose(key); });
       list.append(button);
       if (observer) observer.observe(button);
-      return {button, thumb, name, status, painted: false};
+      return {button, thumb, name, status, painted: !folder};
     }
-    function reconcile(items) {
+    function reconcile(items, folder = null) {
+      const nextKey = folder?.key || null;
+      const changed = folderKey !== nextKey;
+      if (changed) {search.value = ''; list.scrollTop = 0; editName(false);}
+      folderKey = nextKey;
+      byId('up').hidden = !folder;
+      byId('edit').hidden = !folder;
+      const previousType = changed ? '' : typeFilter.value;
+      const kinds = new Set(folder ? Array.from(items.values(),item=>item.kind) : []);
+      typeFilter.hidden = kinds.size < 2;
+      typeFilter.replaceChildren();
+      if (!typeFilter.hidden) for (const kind of ['',...kinds]) {
+        const opt=document.createElement('option');opt.value=kind;opt.textContent=kind ? types[kind] : 'Todos';typeFilter.append(opt);
+      }
+      typeFilter.value = kinds.has(previousType) ? previousType : '';
+      if (folder && document.activeElement !== byId('folder-name')) {
+        byId('folder-name').value = folder.anchor.mood.mechanismName || '';
+        byId('folder-name').placeholder = folder.defaultName;
+      }
+      put('heading', folder?.name || 'Mecanismos en sala');
+      search.placeholder = folder ? 'Buscar componente' : 'Buscar mecanismo';
+      search.setAttribute('aria-label', search.placeholder);
+      list.setAttribute('aria-label', folder ? 'Componentes de '+folder.name : 'Mecanismos instalados');
       for (const [key, row] of rows) if (!items.has(key)) {
         observer?.unobserve(row.button); visible.delete(key); row.button.remove(); rows.delete(key);
       }
@@ -51,20 +79,24 @@ window.QBitsMechanismDirectory = (() => {
         if (!row) { row = makeRow(item); rows.set(item.key, row); }
         row.name.textContent = item.name;
         row.button.setAttribute('aria-pressed', String(item.key === activeKey));
-        if (row.component !== item.groups) { row.component = item.groups; row.painted = false; }
+        if (item.kind === 'folder') {
+          row.status.textContent = item.members.size + (item.members.size === 1 ? ' componente' : ' componentes');
+          if (row.component !== item.groups) {row.component = item.groups; row.painted = false;}
+        }
       }
       filter();
     }
     function present(item, next) {
       activeKey = item?.key || null; view = next;
       page.dataset.view = view;
-      byId('prompt').hidden = !!item || view === 'tools';
+      byId('prompt').hidden = true;
       byId('detail').hidden = !item || view === 'tools';
       byId('activity').hidden = view === 'settings';
       byId('controls').hidden = !['settings', 'tools'].includes(view);
       byId('controls').dataset.kind = item?.kind || '';
       put('type', view === 'tools' ? 'Herramientas y planos' : '');
       put('name', item?.name || '');
+      byId('back').textContent = folderKey ? '‹ Componentes' : '‹ Directorio';
       byId('model').setAttribute('aria-label', item ? 'Montaje real de ' + item.name : 'Montaje de la sala');
       byId('overview').setAttribute('aria-pressed', String(view === 'detail'));
       byId('settings').setAttribute('aria-pressed', String(view === 'settings'));
@@ -100,12 +132,25 @@ window.QBitsMechanismDirectory = (() => {
       for (const [key, row] of rows) if (!row.painted && !row.button.hidden && (!observer || visible.has(key))) return {key, row};
       return null;
     }
+    function editName(open=true) {
+      byId('rename').hidden = !open;
+      byId('edit').setAttribute('aria-expanded',String(open));
+      if (open) {const input=byId('folder-name');input.focus({preventScroll:true});input.select?.();}
+    }
+    byId('edit').addEventListener('click',()=>editName(byId('rename').hidden));
+    typeFilter.addEventListener('change',filter);
+    byId('rename').addEventListener('submit',event=>{
+      event.preventDefault();
+      actions.rename(byId('folder-name').value);
+      editName(false);byId('edit').focus({preventScroll:true});
+    });
+    byId('up').addEventListener('click',()=>actions.navigate('root'));
     search.value = '';
     search.addEventListener('input', filter);
     for (const [id, action] of [['overview','detail'], ['settings','settings'], ['tools','tools'], ['back','list'], ['locate','locate'], ['return','return']]) {
       byId(id).addEventListener('click', () => actions.navigate(action));
     }
-    return {reconcile, present, update, commandAndSequence, rowStatus, nextThumb, rows, model: byId('model'),
+    return {reconcile, present, editName, update, commandAndSequence, rowStatus, nextThumb, rows, model: byId('model'),
       isVisible(key) { return !observer || visible.has(key); },
       focus(id) { byId(id)?.focus({preventScroll:true}); },
       focusRow(key) { (rows.get(key)?.button || search).focus({preventScroll:true}); }};

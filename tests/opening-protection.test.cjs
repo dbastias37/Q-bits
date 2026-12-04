@@ -111,14 +111,14 @@ for(const scene of ['firstCycle','passage'])test(scene+': previous unlocks canno
  for(const code of ['KeyQ','KeyN','KeyB','KeyV','Delete'])key(code);
  assert.equal(t.radialOpen(),false);assert.equal(t.getCreationPreview(),null);
  t.openFloorOrders(t.V(0,0,.5));
- const cooler=el('command-actions').children.find(button=>button.textContent==='Colocar enfriador');
+ const cooler=createGame.commandButton(game.sandbox.document,'Colocar enfriador');
  assert(cooler);cooler.click();
  assert.deepEqual(partState(t),before);assert.equal(t.world.bodies.length,bodies);
  assert.equal(t.blueprints.length,0);
  // Saved construction plans are an existing second path into placement.
  const shape={name:'Cubo conocido',geometryVersion:3,parts:[{shape:'cube',p:[0,.045,0],q:[0,0,0,1]}]};
  assert(t.savedShapeValid(shape));t.savedShapes.push(shape);t.showSavedShapes(t.V(0,0,.5),'shapes');
- const plan=el('command-actions').children.find(button=>button.textContent.startsWith('Cubo conocido'));
+ const plan=createGame.commandButton(game.sandbox.document,text=>text.startsWith('Cubo conocido'));
  assert(plan);plan.click();
  assert.equal(t.getCreationPreview(),null,'a saved plan also respects the protected room');
  assert.deepEqual(partState(t),before);assert.equal(t.blueprints.length,0);
@@ -133,7 +133,7 @@ test('contextual orders finish opening while the world and practice clock keep r
  t.resetSimulationClock(1000,true);for(let i=1;i<=15;i++)t.frame(1000+i*20);
  assert.equal(menu.style.opacity,'1');assert(t.getSimTime()>before.sim);
  assert(t.story.firstCycle.time>before.practice);assert.notDeepEqual(plain(group.body.position),before.position);
- const close=el('command-actions').children.find(button=>button.textContent==='Cerrar');assert(close);close.click();
+ const close=createGame.commandButton(game.sandbox.document,'Cerrar');assert(close);close.click();
  assert.equal(menu.hidden,true);assert.equal(t.storySuspended(),false);
 });
 

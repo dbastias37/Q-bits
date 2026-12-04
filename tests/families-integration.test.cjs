@@ -413,7 +413,7 @@ function openSelectionMenu(game,members){
   return t.getCommandState();
 }
 function commandButton(game,label){
-  const button=game.sandbox.document.querySelector('#command-actions').children.find(node=>node.textContent===label);
+  const button=createGame.commandButton(game.sandbox.document,label);
   assert(button,'menu contains '+label);return button;
 }
 
@@ -439,7 +439,7 @@ test('the detach dialog groups a construction through its published family butto
   const game=lab(),{t,sandbox}=game,members=pieces(t,12,{mixed:true,compound:true}),before=inventory(t);
   const menu=openSelectionMenu(game,members),action=menu.items.find(item=>item.label==='Separar…'||/Desarmar piezas/.test(item.label));
   assert(action);commandButton(game,action.label).dispatchEvent({type:'click'});
-  sandbox.document.querySelector('#detach-family').dispatchEvent({type:'click'});
+  commandButton(game,'Desarmar en familias').click();
   finishGrouping(t);
   assert(t.families.length>0);
   assert.equal(t.groups.length,0);

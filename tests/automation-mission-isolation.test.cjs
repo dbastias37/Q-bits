@@ -37,7 +37,7 @@ function catalog(game,category,id){
  assert(choice,'the native catalogue has '+id);choice.click();
  if(!choice.disabled&&!node(game,'panel').hidden)node(game,'store-detail').children.find(b=>b.className.includes('store-detail-buy')).click();
 }
-function menuLabels(game){return Array.from(node(game,'command-actions').children,button=>button.textContent);}
+function menuLabels(game){return game.t.getCommandState().items.map(item=>item.label);}
 function dismissCommand(game){
  const close=node(game,'command-actions').children.find(button=>button.textContent==='Cerrar');
  if(close)close.click();

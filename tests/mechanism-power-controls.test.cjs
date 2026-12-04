@@ -52,8 +52,7 @@ test('battery scope crosses hinges and packs without reaching nearby or same-pac
 test('secondary click on any battery offers explicit all-on and all-off actions for that assembly',()=>{
  const game=lab(),{t,sandbox}=game,{cells}=fixture(t);aim(t,cells[2].id);
  t.onCanvasMouseDown({button:2,clientX:640,clientY:360,preventDefault(){}});
- const menu=sandbox.document.querySelector('#command-actions');
- const button=label=>{const found=menu.children.find(b=>b.textContent===label);assert(found,label);return found;};
+ const button=label=>{const found=createGame.commandButton(sandbox.document,label);assert(found,label);return found;};
  assert(!button('Encender todas las baterías').disabled);assert(!button('Apagar todas las baterías').disabled);
  button('Encender todas las baterías').click();assert(cells.every(p=>p.mood.externalBattery.enabled));
  assert(button('Encender todas las baterías').disabled);button('Apagar todas las baterías').click();

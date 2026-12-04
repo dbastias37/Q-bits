@@ -4,6 +4,7 @@
 // by the test, and no mission receipt or ledger transition is fabricated.
 const test=require('node:test');
 const assert=require('node:assert/strict');
+const {commandButton}=require('./game-harness.cjs');
 const {completeC1,cMission,acknowledge,place,material,plain}=require('./automation-mission-c-fixture.cjs');
 
 const ids=parts=>Array.from(parts,p=>p.id).sort((a,b)=>a-b);
@@ -65,9 +66,9 @@ function connectReservoir(game,baseId){
  assert.deepEqual(ids(t.powerCables[0].materials),conductorIds);assert(conductorIds.every(id=>!t.rotorPart(id)));
  t.canvas.requestPointerLock=()=>{doc.pointerLockElement=t.canvas;doc.dispatchEvent({type:'pointerlockchange'});};
  t.openPowerReservoirMenu(reservoir);
- const buttons=()=>doc.getElementById('command-actions').children;
- const enable=buttons().find(button=>button.textContent==='Encender salida');assert(enable);enable.click();
- assert.equal(reservoir.enabled,true);buttons().find(button=>button.textContent==='Cerrar').click();
+ const button=label=>commandButton(doc,label);
+ const enable=button('Encender salida');assert(enable);enable.click();
+ assert.equal(reservoir.enabled,true);button('Cerrar').click();
  keepIdentity(t,before);return {reservoir,cost};
 }
 function deliver(game,{seconds,batches}){

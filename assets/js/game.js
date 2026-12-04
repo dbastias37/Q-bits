@@ -766,6 +766,11 @@ function releaseInputSource(source){for(const [id,holders]of [...controlHolds])i
 function resetGameInputs(){pocketSweep=null;touchNavigation?.reset();keyboardInput?.clear();releaseInputSource('gamepad');gamepadActive=false;gamepadMove=[0,0];controller?.reset();if(hudInputActive){hudReturnCapture=false;setHudInput(false);}keys.clear();}
 function onPhysicalKeyDown(event){
  if(tubePlanner)return;
+ if(!menu.hidden||!commandMenu.hidden){
+  if(contextMenus.navigate(event)){event.preventDefault();return;}
+  // Let the browser operate the focused control without dispatching game bindings.
+  return;
+ }
  if(mechanismDirectory.observing){
   const action=window.QBitsControls?.keyboardAction(savedPreferences.controls.keyboard,event.code);
   if(event.code==='Escape'||action==='tablet'){event.preventDefault();if(!event.repeat)endDirectoryObservation(true);}
@@ -843,6 +848,10 @@ function inputMenuScope(){
  return document.querySelector(({menu:'#main-screen',pause:'#pause-screen',levels:'#levels-screen',codex:'#codex-screen',complete:'#chapter-complete'})[story.mode]||'#wake-screen');
 }
 function navigateControllerMenu(id){
+ if(!menu.hidden||!commandMenu.hidden){
+  const code=({left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown',back:'Escape',pause:'Escape'})[id];
+  if(code&&contextMenus.navigate({code,target:document.activeElement}))return;
+ }
  if(mechanismDirectory.observing){if(['back','pause','confirm'].includes(id))endDirectoryObservation(true);return;}
  if(id==='back'||id==='pause'){if(settingsScreen?.isOpen){if(!document.querySelector('#settings-confirm').hidden)document.querySelector('#settings-keep').click();else settingsScreen.requestClose();}else handleKey(controlEvent('Escape',{},'gamepad'));return;}
  const scope=inputMenuScope(),nodes=[...(scope?.querySelectorAll('button,input,select')||[])].filter(el=>!el.disabled&&!el.hidden&&el.getClientRects?.().length);
@@ -952,12 +961,12 @@ async function captureMouse() {
  if(tubePlanner)return;
  if(playBenchmark?.active)return;
  if(workshopPanel?.isOpen)closeWorkshopPanel(false);
-  if(gamepadActive||touchNavigation?.touch){panel.hidden=true;menu.hidden=true;detachChoice=null;closeCommandMenu(false);hint.hidden=true;if(pendingPickup)completePendingPickup();return;}
+  if(gamepadActive||touchNavigation?.touch){panel.hidden=true;closeDetachMenu(false);closeCommandMenu(false);hint.hidden=true;if(pendingPickup)completePendingPickup();return;}
   if(radialOpen())return;
   if(story.ready&&!story.allowTransitionCapture&&(story.mode!=='playing'||['asleep','invocation','choice','repeat'].includes(story.phase)))return;
   if (document.pointerLockElement === canvas || lockPending) return;
   panel.hidden = true;
-  menu.hidden = true; detachChoice = null; closeCommandMenu(false);
+  closeDetachMenu(false);closeCommandMenu(false);
   canvas.focus({ preventScroll: true });
   if (!canvas.requestPointerLock) {
     lockFailed();
@@ -1559,7 +1568,7 @@ const speech={enabled:true,ready:false,people:new Map(),queue:[],slots:[],recent
 
 const puzzle={active:false,stage:0,complete:false,run:0,portals:[],buttons:[],walls:[],delivery:null,pendingRewards:0,earned:0,savedLab:null};
 let cargoSerial=0,selectedCargo=null,pendingCargo=null,moveChoice=null,routeInspection=null,commandState=null,menuConnector=null;
-const commandMenu=document.querySelector('#command-menu');
+const commandMenu=document.querySelector('#command-menu'),contextMenus=window.QBitsContextMenu;
 let multiSelection=[],marquee=null,hoverPointer=null,detachChoice=null;
 let partSelection=null,lastBrushDirection=null;
 const menu=document.querySelector('#detach-menu'),selectionRect=document.querySelector('#selection-rect');
@@ -2288,7 +2297,13 @@ class MaterialCubeBox extends CANNON.Box{
 }
 const cubeShape=()=>new MaterialCubeBox(V(HALF,HALF,HALF));
 const axes=[V(1,0,0),V(0,1,0),V(0,0,1)];
-function announce(text){if(traceCall)diagnostics.event(performance.now(),text);document.querySelector('#notice').textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>document.querySelector('#notice').textContent='',3200);}
+function dismissGameTip(){clearTimeout(noticeTimer);document.getElementById('notice').textContent='';document.getElementById('game-tip').hidden=true;}
+document.getElementById('tip-close').addEventListener('click',dismissGameTip);
+function announce(text){
+ if(traceCall)diagnostics.event(performance.now(),text);
+ document.getElementById('notice').textContent=text;document.getElementById('game-tip').hidden=!text;
+ clearTimeout(noticeTimer);noticeTimer=setTimeout(dismissGameTip,3200);
+}
 function direction(){return V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));}
 function shiftDown(){return keys.has('ShiftLeft')||keys.has('ShiftRight');}
 function ctrlDown(){return keys.has('ControlLeft')||keys.has('ControlRight');}
@@ -3680,11 +3695,11 @@ function showFlightMenu(hit,flight){
  clearRotorSelection();selected=hit;multiSelection=[];selectedCargo=null;
  // Keep the displayed action even if the live flight finishes before the click.
  const landing=flight.enabled;
- const items=[{label:'Crear trayectoria',run:()=>openFlightPanel(hit,true)},{label:'Vuelo · altura, velocidad y batería…',run:()=>openFlightPanel(hit)},
-  {label:landing?'Aterrizar':'Despegar',run:()=>{if(landing){if(flight.enabled)requestFlightLanding(flight);}else startFlight(flight);captureMouse();}}];
- if(hit.distance<=4)items.push({label:'Guardar mecanismo',disabled:flight.enabled,run:()=>{saveMechanism(hit.g);captureMouse();}},
-  {label:'Tomar dron',disabled:hit.distance>2.8||!canCarry(flight.component),run:()=>takeSelection(hit)},
-  {label:'Separar pieza…',run:()=>openDetachMenu(hit)});
+ const items=[{path:'configure',label:'Crear trayectoria',run:()=>openFlightPanel(hit,true)},{path:'configure',label:'Vuelo · altura, velocidad y batería…',run:()=>openFlightPanel(hit)},
+  {path:'operate',label:landing?'Aterrizar':'Despegar',run:()=>{if(landing){if(flight.enabled)requestFlightLanding(flight);}else startFlight(flight);captureMouse();}}];
+ if(hit.distance<=4)items.push({path:'store',label:'Guardar mecanismo',disabled:flight.enabled,run:()=>{saveMechanism(hit.g);captureMouse();}},
+  {path:'move',label:'Tomar dron',disabled:hit.distance>2.8||!canCarry(flight.component),run:()=>takeSelection(hit)},
+  detachBranch(hit,'Separar pieza…'));
  items.push({label:'Cerrar',run:()=>captureMouse()});openCommandMenu(hit.point||partPose(hit.g,hit.part).p,'Dron '+flight.id+' · '+flight.status,items,hit.g);
 }
 function flightPanelAction(action){if(missionBlocked('cambiar el mecanismo'))return false;const f=flightPanelSubject();if(!f)return false;
@@ -3890,9 +3905,9 @@ function openPartSelectionMenu(){
  const all=state.component.every(g=>state.members.get(g)?.size===g.parts.length);
  const run=action=>{editMarkedParts(state,action);captureMouse();};
  openCommandMenu(last.p,markedPartCount(state),[
-  {label:'Separar piezas marcadas',disabled:all,run:()=>run('separate')},
-  {label:'Eliminar piezas marcadas',run:()=>run('delete')},
-  {label:'Limpiar marcas',run:()=>{clearPartSelection();captureMouse();}},
+  {path:'split',label:'Separar piezas marcadas',disabled:all,run:()=>run('separate')},
+  {path:'split',label:'Eliminar piezas marcadas',run:()=>run('delete')},
+  {path:'select',label:'Limpiar marcas',run:()=>{clearPartSelection();captureMouse();}},
   {label:'Cerrar',run:()=>captureMouse()}
  ]);
 }
@@ -4435,8 +4450,8 @@ function editFamily(f=null,members=null){
 function openFamilyMenu(f){
  if(!families.includes(f))return;familyActive=f;
  if(f.container){
-  const actions=[...(pocketInPlay()||campaignFamilyInspection()?[{label:'Abrir contenido',run:()=>openStorage({family:f})}]:[]),{label:'Mover contenedor · guía azul',run:()=>{beginFamilyPlacement(f,'move');captureMouse();}}];
-  const withdraw=(label,kind)=>actions.push({label,run:()=>{
+  const actions=[...(pocketInPlay()||campaignFamilyInspection()?[{label:'Abrir contenido',run:()=>openStorage({family:f})}]:[]),{path:'move',label:'Mover contenedor · guía azul',run:()=>{beginFamilyPlacement(f,'move');captureMouse();}}];
+  const withdraw=(label,kind)=>actions.push({path:'contents',label,run:()=>{
    let limit=f.items.length;
    if(f.container==='pieces'){
     const list=kind?f.items.filter(i=>familyItemKind(i)===kind):f.items;
@@ -4456,14 +4471,14 @@ function openFamilyMenu(f){
  const one=QBitsFamilies.count(f.items.slice(0,1)),near=families.filter(other=>!other.container&&other!==f&&other.count+f.count<=100&&other.body.position.distanceTo(f.body.position)<1);
  const run=fn=>()=>{fn();captureMouse();};openCommandMenu(f.body.position,f.name+' · '+f.count+' / 100 piezas',[
   ...(pocketInPlay()||campaignFamilyInspection()?[{label:'Abrir contenido',run:()=>openStorage({family:f})}]:[]),
-  {label:'Tomar familia',run:()=>takeFamily(f)},
-  {label:'Colocar familia · guía azul',run:run(()=>beginFamilyPlacement(f,'move'))},
-  {label:'Retirar '+(one===1?'1 pieza':'1 elemento · '+one+' piezas'),run:run(()=>beginFamilyPlacement(f,'withdraw',1))},
-  {label:'Retirar hasta 10 elementos · guía azul',disabled:f.items.length<2,run:run(()=>beginFamilyPlacement(f,'withdraw',10))},
-  {label:'Desagrupar familia · colocar contenido',run:run(()=>beginFamilyPlacement(f,'withdraw',f.items.length))},
-  {label:'Dividir en familias de hasta 10',disabled:f.count<=10,run:run(()=>splitFamily(f,10))},
-  {label:'Nombrar familia y elegir color…',run:()=>editFamily(f)},
-  ...near.slice(0,3).map(other=>({label:'Unir con «'+other.name+'» · '+(f.count+other.count)+' / 100',run:run(()=>mergeFamilies(f,other))})),
+  {path:'move',label:'Tomar familia',run:()=>takeFamily(f)},
+  {path:'move',label:'Colocar familia · guía azul',run:run(()=>beginFamilyPlacement(f,'move'))},
+  {path:'extract',label:'Retirar '+(one===1?'1 pieza':'1 elemento · '+one+' piezas'),run:run(()=>beginFamilyPlacement(f,'withdraw',1))},
+  {path:'extract',label:'Retirar hasta 10 elementos · guía azul',disabled:f.items.length<2,run:run(()=>beginFamilyPlacement(f,'withdraw',10))},
+  {path:'split',label:'Desagrupar familia · colocar contenido',run:run(()=>beginFamilyPlacement(f,'withdraw',f.items.length))},
+  {path:'split',label:'Dividir en familias de hasta 10',disabled:f.count<=10,run:run(()=>splitFamily(f,10))},
+  {path:'configure',label:'Nombrar familia y elegir color…',run:()=>editFamily(f)},
+  ...near.slice(0,3).map(other=>({path:'build',label:'Unir con «'+other.name+'» · '+(f.count+other.count)+' / 100',run:run(()=>mergeFamilies(f,other))})),
   {label:'Cerrar',run:()=>captureMouse()}
  ]);
 }
@@ -8671,7 +8686,7 @@ function rackInteraction(hit=aimChargingRack(),menu=false){
  const anchor=rackPoint(rack,0,y,rackModel.front);
  if(!menu&&held?.g){rackInsert(rack,i,held.g);return true;}
  if(!menu&&bay.group){rackStartEject(rack,i);return true;}
- const choices=[{label:rackPowerStatus(rack),disabled:true}];
+ const choices=[{note:true,label:rackPowerStatus(rack),disabled:true}];
  if(bay.group)choices.push({label:'Retirar batería · '+rackPercent(bay.group)+' %',run:()=>{rackStartEject(rack,i);captureMouse();}});
  else{
   const candidates=groups.filter(g=>!rackGroupIssue(rack,i,g)).sort((a,b)=>a.body.position.distanceTo(anchor)-b.body.position.distanceTo(anchor));
@@ -8680,7 +8695,7 @@ function rackInteraction(hit=aimChargingRack(),menu=false){
   const cost=rackModel.upgrades[bay.level];
   if(cost){
    const price=rackFree()?'gratis':Object.entries(cost).map(([k,n])=>n+' '+minerals.ores[k].name.toLowerCase()).join(' + ');
-   choices.push({label:'Ampliar a '+rackTier(bay.level+1)+' · '+price,run:()=>{rackUpgrade(rack,i);rackInteraction(hit,true);}});
+   choices.push({path:'configure',label:'Ampliar a '+rackTier(bay.level+1)+' · '+price,run:()=>{rackUpgrade(rack,i);rackInteraction(hit,true);}});
   }
  }
  if(!automationMission&&!rack.bays.some(b=>b.group)&&!rackCable(rack))choices.push({label:'Retirar rack vacío',run:()=>{removeChargingRack(rack);noteSaveActivity();captureMouse();}});
@@ -9064,17 +9079,17 @@ function recoverPowerCable(cable){
 }
 function openPowerCableMenu(cable,point){
  openCommandMenu(point,'Cable · '+cable.status,[
- {label:cable.length.toFixed(1)+' / '+cable.maxLength.toFixed(1)+' m · '+cable.materials.length+'/8 cubos · sin pérdidas',disabled:true,run:()=>{}},
- {label:'Añadir cubos cercanos',disabled:cable.materials.length>=8,run:()=>{addPowerCableMaterial(cable);captureMouse();}},
- {label:'Prolongar / cambiar entrada',run:()=>{if(missionBlocked('cambiar un cable'))return;powerDraft={groups:[],materials:cable.materials,from:{...cable.from},bends:[],existing:cable};captureMouse();announce('Cable original conservado · marca apoyos y elige la nueva entrada. Esc cancela.');}},
+ {note:true,label:cable.length.toFixed(1)+' / '+cable.maxLength.toFixed(1)+' m · '+cable.materials.length+'/8 cubos · sin pérdidas',disabled:true,run:()=>{}},
+ {path:'build',label:'Añadir cubos cercanos',disabled:cable.materials.length>=8,run:()=>{addPowerCableMaterial(cable);captureMouse();}},
+ {path:'build',label:'Prolongar / cambiar entrada',run:()=>{if(missionBlocked('cambiar un cable'))return;powerDraft={groups:[],materials:cable.materials,from:{...cable.from},bends:[],existing:cable};captureMouse();announce('Cable original conservado · marca apoyos y elige la nueva entrada. Esc cancela.');}},
  {label:'Recoger cable y recuperar cubos',run:()=>{recoverPowerCable(cable);captureMouse();}},
  {label:'Cerrar',run:()=>captureMouse()}]);
 }
 function openPowerReservoirMenu(r){
  openCommandMenu(powerPort({kind:'reservoir',id:r.id}),'Depósito de energía',[
- {label:Math.round(r.cell.mood.energy*100)+' % · '+(r.cell.mood.energy*r.capacity).toFixed(0)+' / '+r.capacity+' J',disabled:true,run:()=>{}},
- {label:r.enabled?'Apagar salida':'Encender salida',run:()=>{if(missionBlocked('cambiar la alimentación'))return;r.enabled=!r.enabled;updatePowerNetwork(0);openPowerReservoirMenu(r);}},
- {label:'Tender cable con cubos cercanos',run:()=>{const g=nearestPowerMaterial(r.p);if(g&&beginPowerCable([g]))powerDraft.from={kind:'reservoir',id:r.id};else announce('Deja de 1 a 8 cubos normales cerca del depósito, o créalos con Q.');}},
+ {note:true,label:Math.round(r.cell.mood.energy*100)+' % · '+(r.cell.mood.energy*r.capacity).toFixed(0)+' / '+r.capacity+' J',disabled:true,run:()=>{}},
+ {path:'operate',label:r.enabled?'Apagar salida':'Encender salida',run:()=>{if(missionBlocked('cambiar la alimentación'))return;r.enabled=!r.enabled;updatePowerNetwork(0);openPowerReservoirMenu(r);}},
+ {path:'build',label:'Tender cable con cubos cercanos',run:()=>{const g=nearestPowerMaterial(r.p);if(g&&beginPowerCable([g]))powerDraft.from={kind:'reservoir',id:r.id};else announce('Deja de 1 a 8 cubos normales cerca del depósito, o créalos con Q.');}},
  {label:automationMission?'Reserva finita · sin recarga en misión':'Recargar · banco de pruebas',disabled:r.enabled||!!automationMission,run:()=>{if(story.scene==='lab'&&!automationMission&&!r.enabled)r.cell.mood.energy=1;openPowerReservoirMenu(r);}},
  {label:'Retirar depósito',disabled:!!automationMission||powerCables.some(c=>[c.from,c.to].some(e=>e.kind==='reservoir'&&e.id===r.id)),run:()=>{if(!automationMission)removePowerReservoir(r);captureMouse();}},
  {label:'Cerrar',run:()=>captureMouse()}]);
@@ -10698,36 +10713,47 @@ function updateMarquee(event){
  Object.assign(selectionRect.style,{left:Math.min(marquee.x0,marquee.x)+'px',top:Math.min(marquee.y0,marquee.y)+'px',width:Math.abs(marquee.x-marquee.x0)+'px',height:Math.abs(marquee.y-marquee.y0)+'px'});
 }
 function finishMarquee(cancel=false){if(!marquee)return;const m=marquee;marquee=null;selectionRect.hidden=true;if(!cancel&&Math.hypot(m.x-m.x0,m.y-m.y0)>=6)selectRectangle({left:Math.min(m.x0,m.x),right:Math.max(m.x0,m.x),top:Math.min(m.y0,m.y),bottom:Math.max(m.y0,m.y)});}
+const detachActions=[
+ ['one','Separar esta pieza'],['family','Desarmar en familias'],['floor','Colocar por tipo en el suelo'],
+ ['mixed','Desarmar en un contenedor mixto'],['intact','Guardar mecanismo completo'],['all','Desarmar en piezas sueltas']
+];
+function detachIssue(hit){
+ if(!hit||!groups.includes(hit.g)||!hit.g.parts.includes(hit.part))return 'La pieza ya no pertenece al montaje.';
+ if(runningConveyorForGroups([hit.g]))return 'Cinta en funcionamiento · primero apaga o desconecta la cinta para separarla.';
+ if(hit.g.parts.length===1&&!conveyorForPart(hit.part.id))return 'Esta pieza ya es independiente.';
+ return '';
+}
+function performDetach(hit,id){
+ const issue=detachIssue(hit);
+ if(issue)announce(issue);
+ else if(id==='family'||id==='floor')startFamilyGrouping([hit.g],{disassemble:true,byType:true,floor:id==='floor'});
+ else if(id==='mixed'||id==='intact')beginContainerPacking([hit.g],id==='mixed'?'pieces':'mechanism');
+ else{
+  const module=id==='one'&&conveyorForPart(hit.part.id);
+  if(module)detachConveyorModule(module);else detachPart(hit,id==='all');
+ }
+ captureMouse();
+}
+function detachBranch(hit,label){
+ return {path:'split',label,caption:'Esta estructura',run:()=>openDetachMenu(hit),children:()=>{
+  const issue=detachIssue(hit);if(issue)return [{label:issue,disabled:true}];
+  return detachActions.map(([id,text])=>({label:id==='one'&&conveyorForPart(hit.part.id)?'Separar módulo completo':text,
+   run:()=>performDetach(hit,id)}));
+ }};
+}
 function openDetachMenu(hit){
  clearPartSelection();
- if(!hit||!groups.includes(hit.g))return;
- if(runningConveyorForGroups([hit.g])){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para separarla.');return;}
- if(hit.g.railCells||hit.part.mood.rail){railMenu(hit);return;}
- const module=conveyorForPart(hit.part.id);
- document.querySelector('#detach-one').textContent=module?'Separar módulo completo':'Separar esta pieza';
- if(!module&&hit.g.parts.length===1){announce('Este '+unitLabel(hit.part)+' ya es una pieza independiente.');return;}
+ if(hit&&(hit.g.railCells||hit.part.mood.rail)){railMenu(hit);return;}
+ const issue=detachIssue(hit);if(issue){announce(issue);return;}
+ document.querySelector('#detach-one').textContent=conveyorForPart(hit.part.id)?'Separar módulo completo':'Separar esta pieza';
  closeCommandMenu(false);detachChoice={g:hit.g,part:hit.part};selected=hit;pause();panel.hidden=true;
- const projected=project(partPose(hit.g,hit.part).p)||{x:canvas.clientWidth/2,y:canvas.clientHeight/2};
- const right=projected.x<canvas.clientWidth/2;
- menu.style.left=clamp(projected.x+(right?30:-218),12,Math.max(12,canvas.clientWidth-214))+'px';menu.style.top=clamp(projected.y-30,12,Math.max(12,canvas.clientHeight-160))+'px';
- menu.style.transformOrigin=right?'left center':'right center';document.querySelector('#detach-title').textContent=hit.g.parts.length+' '+groupUnitLabel(hit.g)+' · '+formatWeight(totalWeight(hit.g))+' u';
+ contextMenus.open('detach','Separar',null,null,()=>closeDetachMenu(true),hit.g.parts.length+' '+groupUnitLabel(hit.g)+' · '+formatWeight(totalWeight(hit.g))+' u');
  connectMenu(menu,partPose(hit.g,hit.part).p);
 }
-function closeDetachMenu(resume=false){menu.hidden=true;detachChoice=null;if(menuConnector?.element===menu){menuConnector=null;document.querySelector('#menu-link').style.opacity='0';}if(resume)captureMouse();}
-function applyDetachMenu(all){const choice=detachChoice;closeDetachMenu(false);if(choice&&groups.includes(choice.g)){const module=!all&&conveyorForPart(choice.part.id);if(module)detachConveyorModule(module);else detachPart(choice,all);}captureMouse();}
-document.querySelector('#detach-one').addEventListener('click',()=>applyDetachMenu(false));
-document.querySelector('#detach-family').addEventListener('click',()=>{const choice=detachChoice;closeDetachMenu(false);if(choice&&groups.includes(choice.g))startFamilyGrouping([choice.g],{disassemble:true,byType:true});captureMouse();});
-for(const [id,mode] of [['detach-floor','floor'],['detach-mixed','pieces'],['detach-intact','mechanism']]){
- document.getElementById(id).addEventListener('click',()=>{
-  const choice=detachChoice;closeDetachMenu(false);
-  if(choice&&groups.includes(choice.g)){
-   if(mode==='floor')startFamilyGrouping([choice.g],{disassemble:true,byType:true,floor:true});
-   else beginContainerPacking([choice.g],mode);
-  }
-  captureMouse();
- });
-}
-document.querySelector('#detach-all').addEventListener('click',()=>applyDetachMenu(true));
+function closeDetachMenu(resume=false){if(!menu.hidden)contextMenus.close();menu.hidden=true;detachChoice=null;if(menuConnector?.element===menu){menuConnector=null;document.querySelector('#menu-link').style.opacity='0';}if(resume)captureMouse();}
+for(const [id] of detachActions)document.getElementById('detach-'+id).addEventListener('click',()=>{
+ const hit=detachChoice;closeDetachMenu(false);performDetach(hit,id);
+});
 document.querySelector('#detach-cancel').addEventListener('click',()=>closeDetachMenu(true));
 canvas.addEventListener('mousemove',event=>{if(document.pointerLockElement!==canvas){const rect=canvas.getBoundingClientRect();hoverPointer={x:event.clientX-rect.left,y:event.clientY-rect.top};}});
 canvas.addEventListener('mouseleave',()=>hoverPointer=null);
@@ -11364,40 +11390,48 @@ document.querySelector('#cargoColor').addEventListener('input',e=>{if(puzzle.act
 document.querySelector('#create-cargo').addEventListener('click',()=>startCreationTool('quick-cargo'));
 document.querySelector('#delete-cargo').addEventListener('click',()=>{deleteCargo(selectedCargo);updateCargoPanel();});
 
-function closeCommandMenu(resume=false){if(hubMenuTray){hubMenuTray=null;document.getElementById('hub-form').hidden=true;}if(inspectedFeeder){inspectedFeeder=null;document.getElementById('feeder-form').hidden=true;}commandMenu.hidden=true;commandState=null;menuConnector=null;document.querySelector('#menu-link').style.opacity='0';if(resume)captureMouse();}
+function closeCommandMenu(resume=false){if(!commandMenu.hidden)contextMenus.close();if(hubMenuTray){hubMenuTray=null;document.getElementById('hub-form').hidden=true;}if(inspectedFeeder){inspectedFeeder=null;document.getElementById('feeder-form').hidden=true;}commandMenu.hidden=true;commandState=null;menuConnector=null;document.querySelector('#menu-link').style.opacity='0';if(resume)captureMouse();}
 function connectMenu(element,point){
- const p=project(point)||{x:canvas.clientWidth/2,y:canvas.clientHeight/2},side=p.x<canvas.clientWidth/2?1:-1;
- element.style.left=clamp(p.x+(side>0?115:-285),16,Math.max(16,canvas.clientWidth-225))+'px';element.hidden=false;const menuHeight=element.offsetHeight||250;element.style.top=clamp(p.y-25,20,Math.max(20,canvas.clientHeight-menuHeight-20))+'px';
- element.style.transformOrigin=side>0?'left center':'right center';element.hidden=false;
+ const p=project(point)||{x:canvas.clientWidth/2,y:canvas.clientHeight/2};
+ element.hidden=false;contextMenus.position(p);
  menuConnector={element,point:point.clone(),started:simTime};updateMenuConnector();
 }
-function openCommandMenu(point,title,items,restartGroup=null){
+function openCommandMenu(point,title,items,restartGroup=null,subjectGroup=restartGroup){
+ const mount=subjectGroup&&directoryFolderFor(subjectGroup);
+ if(mount){
+  const at=items.findIndex(i=>i.label==='Cerrar');
+  items.splice(at<0?items.length:at,0,
+   {path:'inspect',label:'Ver componentes',run:()=>openWorldFolder(subjectGroup)},
+   {path:'inspect',label:'Nombrar mecanismo',run:()=>openWorldFolder(subjectGroup,true)});
+ }
  const familyMembers=partSelection?[]:familySelectionGroups();if(familyEnabled()&&familyMembers.length&&!familyPlacement){
   const at=items.findIndex(item=>item.label==='Cerrar');items.splice(at<0?items.length:at,0,
-   {label:'Agrupar en familia…',run:()=>editFamily(null,familyMembers)},
-   {label:'Desarmar y agrupar por tipo',run:()=>{startFamilyGrouping(familyMembers,{disassemble:true,byType:true});captureMouse();}},
-   {label:'Desarmar por tipo y colocar en el suelo',run:()=>{startFamilyGrouping(familyMembers,{disassemble:true,byType:true,floor:true});captureMouse();}},
-   {label:'Desarmar en un contenedor mixto',run:()=>{beginContainerPacking(familyMembers,'pieces');captureMouse();}},
-   {label:'Guardar mecanismo completo · guía azul',run:()=>{beginContainerPacking(familyMembers,'mechanism');captureMouse();}});
+   {path:'select',label:'Agrupar en familia…',run:()=>editFamily(null,familyMembers)},
+   {path:'split/selection',label:'Desarmar y agrupar por tipo',caption:'Crear familias por tipo',run:()=>{startFamilyGrouping(familyMembers,{disassemble:true,byType:true});captureMouse();}},
+   {path:'split/selection',label:'Desarmar por tipo y colocar en el suelo',caption:'Colocar por tipo en el suelo',run:()=>{startFamilyGrouping(familyMembers,{disassemble:true,byType:true,floor:true});captureMouse();}},
+   {path:'split/selection',label:'Desarmar en un contenedor mixto',caption:'Reunir en un contenedor mixto',run:()=>{beginContainerPacking(familyMembers,'pieces');captureMouse();}},
+   {path:'store/selection',label:'Guardar mecanismo completo · guía azul',run:()=>{beginContainerPacking(familyMembers,'mechanism');captureMouse();}});
  }
  if(mechanismRun(restartGroup)||neutralWalkerRun(restartGroup)){
   const index=items.findIndex(item=>item.label==='Cerrar');
-  items.splice(index<0?items.length:index,0,{label:'Reiniciar conjunto',run:()=>{restartMechanism(restartGroup);captureMouse();}});
+  items.splice(index<0?items.length:index,0,{path:'operate',label:'Reiniciar conjunto',run:()=>{restartMechanism(restartGroup);captureMouse();}});
  }
  if(automationMission&&(automationMission.phase==='running'||automationMission.demo)&&!missionInternal){title='Entrega autónoma en marcha';items=[{label:'Inspeccionar en la tableta',run:()=>{openPanel();switchPanelTab('mechanisms');}},{label:'Llamar al Primordial · ayuda',run:()=>missionHelp()},{label:'Detener y editar el intento',run:missionStopAttempt},{label:'Cerrar',run:()=>captureMouse()}];}
  closeDetachMenu(false);closeCommandMenu(false);pause();panel.hidden=true;
- commandState={point:point.clone(),title,items};document.querySelector('#command-title').textContent=title;
- const list=document.querySelector('#command-actions');list.replaceChildren();
- for(const item of items){const button=document.createElement('button');button.type='button';button.textContent=item.label;button.disabled=!!item.disabled;button.addEventListener('click',()=>{closeCommandMenu(false);item.run();});list.appendChild(button);}
+ commandState={point:point.clone(),title,items};
+ const [subject,...status]=title.split(' · ');
+ const alias=title!=='Entrega autónoma en marcha'&&mount?.anchor.mood.mechanismName;
+ const name=alias&&alias!==subject?subject+' · '+alias:subject;
+ contextMenus.open('command',name,items,item=>{closeCommandMenu(false);item.run();},()=>closeCommandMenu(true),status.join(' · '));
  connectMenu(commandMenu,point);
 }
 function updateMenuConnector(){
  const svg=document.querySelector('#menu-link');if(!menuConnector||menuConnector.element.hidden){svg.style.opacity='0';return;}
  const state=menuConnector,p=project(state.point)||{x:canvas.clientWidth/2,y:canvas.clientHeight/2};
- const x=parseFloat(state.element.style.left),y=parseFloat(state.element.style.top)+7,side=x>p.x?1:-1,endX=side>0?x-10:x+208;
+ const x=parseFloat(state.element.style.left),y=parseFloat(state.element.style.top)+7,side=x>p.x?1:-1,endX=side>0?x:x+contextMenus.width;
  const elbow={x:p.x+side*22,y},a=Math.hypot(elbow.x-p.x,y-p.y),b=Math.abs(endX-elbow.x),progress=storySuspended()?1:clamp((simTime-state.started)/.22,0,1),length=(a+b)*(1-(1-progress)**3);
  let path='M '+p.x+' '+p.y;if(length<a){const k=length/Math.max(a,.001);path+=' L '+(p.x+(elbow.x-p.x)*k)+' '+(p.y+(y-p.y)*k);}else path+=' L '+elbow.x+' '+y+' L '+(elbow.x+(endX-elbow.x)*clamp((length-a)/Math.max(b,.001),0,1))+' '+y;
- document.querySelector('#menu-link-path').setAttribute('d',path);svg.style.opacity='1';state.element.style.opacity=String(clamp((progress-.7)/.3,0,1));
+ document.querySelector('#menu-link-path').setAttribute('d',path);svg.style.opacity='1';state.element.style.opacity='1';
 }
 // Selection persists after release and can be grabbed again with the primary action.
 function clearSelection(){
@@ -11464,7 +11498,7 @@ function onCanvasMouseDown(event){
    clearSelection();selectedCargo=cargo.cargo;updatePanel();switchPanelTab('cargo');
   }else if(tabletCanInspect(hit)){
    clearSelection();selected=hit;updatePanel();
-   const machine=selectedSensor()||tabletMechanism(hit);switchPanelTab(machine?'mechanisms':'cube');
+   const machine=selectedSensor()||directoryFolderFor(hit.g);switchPanelTab(machine?'mechanisms':'cube');
    if(machine)directoryFromSelection();
   }
   event.preventDefault();return;
@@ -11587,17 +11621,17 @@ function completePendingPickup(){
 }
 function openFloorOrders(point){
  const team=[...selectedTeam()],count=team.reduce((n,g)=>n+g.parts.length,0),items=[];
- if(farmAvailable()&&!mineralFarm&&team.filter(farmWorker).length>=4)items.push({label:'Colocar condensador en una pared',run:()=>farmBeginStation()});
+ if(farmAvailable()&&!mineralFarm&&team.filter(farmWorker).length>=4)items.push({path:'build',label:'Colocar condensador en una pared',run:()=>farmBeginStation()});
  if(pendingCargo){const order=pendingCargo;
-  items.push({label:'Llevar carga a este punto',run:()=>{pendingCargo=null;beginHaul(order.cargo,order.team,point);captureMouse();}});
-  items.push({label:'Cancelar destino de la carga',run:()=>{pendingCargo=null;captureMouse();}});
+  items.push({path:'move',label:'Llevar carga a este punto',run:()=>{pendingCargo=null;beginHaul(order.cargo,order.team,point);captureMouse();}});
+  items.push({path:'move',label:'Cancelar destino de la carga',run:()=>{pendingCargo=null;captureMouse();}});
  }else if(team.length){
-  items.push({label:team.length===1?'Ir a este punto':'Ir a este punto · grupo',run:()=>{if(team.length===1){leaveHaul(team[0]);startRoute(team[0],point);}else moveTeamTo(team,point);captureMouse();}});
-  if(team.some(g=>g.route||g.pendingMoodOrder||g.haulJob))items.push({label:'Detener selección',run:()=>{for(const g of team){leaveHaul(g);stopRoute(g);}captureMouse();}});
-  items.push({label:'Deseleccionar',run:()=>{clearSelection();captureMouse();}});
+  items.push({path:'move',label:team.length===1?'Ir a este punto':'Ir a este punto · grupo',run:()=>{if(team.length===1){leaveHaul(team[0]);startRoute(team[0],point);}else moveTeamTo(team,point);captureMouse();}});
+  if(team.some(g=>g.route||g.pendingMoodOrder||g.haulJob))items.push({path:'move',label:'Detener selección',run:()=>{for(const g of team){leaveHaul(g);stopRoute(g);}captureMouse();}});
+  items.push({path:'select',label:'Deseleccionar',run:()=>{clearSelection();captureMouse();}});
  }
- items.push({label:'Formas guardadas',run:()=>showSavedShapes(point)});
- items.push({label:'Colocar enfriador',run:()=>{createCooler(point);captureMouse();}});
+ items.push({path:'store',label:'Formas guardadas',children:()=>savedShapeItems(point),run:()=>showSavedShapes(point)});
+ items.push({path:'build',label:'Colocar enfriador',run:()=>{createCooler(point);captureMouse();}});
  items.push({label:'Cerrar',run:()=>captureMouse()});
  openCommandMenu(point,pendingCargo?'Destino de la carga':count?count+' '+groupUnitLabel({parts:team.flatMap(g=>g.parts)}):'Suelo',items);
 }
@@ -11612,14 +11646,11 @@ function wallAim(dir=direction(),max=4){
  }return found;
 }
 function openWallOrganization(hit){
- const showItems=()=>openCommandMenu(hit.p,'Organización · elementos',[
-  {label:'Repisa modular · 15 compartimentos',run:()=>beginShelfPlacement(hit)},
-  {label:'Un tipo por compartimento · hasta 50 elementos',disabled:true,run:()=>{}},
-  {label:'Volver',run:()=>openWallOrganization(hit)},
-  {label:'Cerrar',run:()=>captureMouse()}
- ]);
  openCommandMenu(hit.p,'Pared',[
-  {label:'Organización…',run:showItems},
+  {label:'Organización…',icon:'contents',children:[
+   {label:'Repisa modular · 15 compartimentos',run:()=>beginShelfPlacement(hit)},
+   {label:'Un tipo por compartimento · hasta 50 elementos',disabled:true}
+  ]},
   {label:'Cerrar',run:()=>captureMouse()}
  ]);
 }
@@ -11655,12 +11686,12 @@ function handleSecondary(event){
  if(openReconfigurationMenu(dir)||openProductionMenu(dir)||alphaSecondary(dir))return;
  if(cargoHit){
   selectedCargo=cargoHit.cargo;const c=selectedCargo,team=selectedTeam(),number=team.reduce((n,g)=>n+g.parts.length,0),items=[];
-  if(c.source)items.push({label:'Entregar en desintegrador '+c.source.id+' · '+c.units+' unidades',disabled:!!c.job,run:()=>{sendMaterial(c,team);captureMouse();}});
-  if(puzzle.active&&c.puzzleStage!==undefined){const portal=puzzle.portals[c.puzzleStage];items.push({label:'Entregar · portal '+portal.name,disabled:!number||!portalAccepts(portal,c),run:()=>{deliverSelectedCargo(c,team);captureMouse();}});}
-  if(c.job)items.push({label:'Sumar selección ('+number+')',disabled:!number,run:()=>{addCrew(c,team);captureMouse();}});
-  items.push({label:c.job?'Cambiar destino':'Arrastrar con selección ('+number+')',disabled:!number&&!c.job,run:()=>{pendingCargo={cargo:c,team:c.job?[...new Set(c.job.slots.map(s=>s.g).concat(team))]:[...team]};captureMouse();announce('Clic derecho en el suelo → Llevar carga a este punto.');}});
-  if(c.job)items.push({label:'Detener equipo',run:()=>{stopHaul(c);captureMouse();}});
-  items.push({label:'Color y peso · pruebas',run:()=>{showTablet();updatePanel();switchPanelTab('cargo');}});
+  if(c.source)items.push({path:'move',label:'Entregar en desintegrador '+c.source.id+' · '+c.units+' unidades',disabled:!!c.job,run:()=>{sendMaterial(c,team);captureMouse();}});
+  if(puzzle.active&&c.puzzleStage!==undefined){const portal=puzzle.portals[c.puzzleStage];items.push({path:'move',label:'Entregar · portal '+portal.name,disabled:!number||!portalAccepts(portal,c),run:()=>{deliverSelectedCargo(c,team);captureMouse();}});}
+  if(c.job)items.push({path:'select',label:'Sumar selección ('+number+')',disabled:!number,run:()=>{addCrew(c,team);captureMouse();}});
+  items.push({path:'move',label:c.job?'Cambiar destino':'Arrastrar con selección ('+number+')',disabled:!number&&!c.job,run:()=>{pendingCargo={cargo:c,team:c.job?[...new Set(c.job.slots.map(s=>s.g).concat(team))]:[...team]};captureMouse();announce('Clic derecho en el suelo → Llevar carga a este punto.');}});
+  if(c.job)items.push({path:'move',label:'Detener equipo',run:()=>{stopHaul(c);captureMouse();}});
+  items.push({path:'configure',label:'Color y peso · pruebas',run:()=>{showTablet();updatePanel();switchPanelTab('cargo');}});
   items.push({label:'Cerrar',run:()=>captureMouse()});openCommandMenu(c.body.position,'Cuerpo · '+c.required+' u · '+(c.job?.activeCount||0)+' / '+c.required,items);return;
  }
  if(hit){
@@ -11674,54 +11705,53 @@ function handleSecondary(event){
   const ownedConveyor=conveyorForPart(hit.part.id),station=assemblerForBelt(ownedConveyor);
   if(station){showAssemblerMenu(hit,station);return;}
   if(QBitsWorkshop.hasSensor(hit.part)&&(flight||ownedConveyor||conveyorForGroup(hit.g)||robotArmForGroup(hit.g,hit.part.id))){
-   if(mechanismRun(hit.g))openCommandMenu(hit.point,'Sensor del conjunto',[{label:'Configurar sensor…',run:()=>showSensorMenu(hit)},{label:'Cerrar',run:()=>captureMouse()}],hit.g);
-   else showSensorMenu(hit);return;
+   openCommandMenu(hit.point,'Sensor del conjunto',[{path:'configure',label:'Configurar sensor…',run:()=>showSensorMenu(hit)},{label:'Cerrar',run:()=>captureMouse()}],hit.g);return;
   }
   const arm=ownedConveyor&&!hit.part.mood.gripper?null:robotArmForGroup(hit.g,hit.part.id),gripperId=arm?.gripperId||(hit.part.mood.gripper?hit.part.id:null);
   if(gripperId){
    robotPanelGripperId=gripperId;
    const stopping=arm&&(arm.running||arm.jogging);
    openCommandMenu(partPose(hit.g,hit.part).p,arm?'Brazo Q-bits · '+robotArmStatus(arm):'Cubo de agarre',[
-    {label:'Configurar agarre y secuencia…',run:()=>{closeCommandMenu(false);pause();showTablet();updatePanel();showArmControls();}},
-    ...(arm?[{label:stopping?'Detener brazo':'Iniciar secuencia',run:()=>{if(stopping)stopRobotArm(arm);else startRobotArm(arm);captureMouse();}}]:[{label:'Tomar objeto compatible',run:()=>{gripperGrab(gripperId);captureMouse();}}]),
-    {label:'Soltar objeto',run:()=>{if(arm?.running)stopRobotArm(arm);releaseGripper(gripperId);captureMouse();}},
-    {label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
-    {label:'Guardar mecanismo',run:()=>{saveMechanism(hit.g);captureMouse();}},
-    {label:'Separar pieza…',run:()=>openDetachMenu(hit)},
+    {path:'configure',label:'Configurar agarre y secuencia…',run:()=>{closeCommandMenu(false);pause();showTablet();updatePanel();showArmControls();}},
+    ...(arm?[{path:'operate',label:stopping?'Detener brazo':'Iniciar secuencia',run:()=>{if(stopping)stopRobotArm(arm);else startRobotArm(arm);captureMouse();}}]:[{path:'operate',label:'Tomar objeto compatible',run:()=>{gripperGrab(gripperId);captureMouse();}}]),
+    {path:'operate',label:'Soltar objeto',run:()=>{if(arm?.running)stopRobotArm(arm);releaseGripper(gripperId);captureMouse();}},
+    {path:'move',label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
+    {path:'store',label:'Guardar mecanismo',run:()=>{saveMechanism(hit.g);captureMouse();}},
+    detachBranch(hit,'Separar pieza…'),
     {label:'Cerrar',run:()=>captureMouse()}
    ],hit.g);return;
   }
   const conveyor=ownedConveyor||conveyorForGroup(hit.g);
   if(conveyor){
    openCommandMenu(partPose(hit.g,hit.part).p,'Cinta Q-bits · '+conveyorStatus(conveyor),[
-    {label:'Configurar cinta y extender…',run:()=>{closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');directoryFromSelection('belt',true);}},
-    {label:'Seleccionar línea completa · ver flechas',run:()=>{selectConveyorLine(conveyor);captureMouse();}},
-    {label:'Iniciar marcha de la línea',disabled:conveyorLine(conveyor).every(c=>c.running),run:()=>{if(startConveyorLine(conveyor))announce('Línea en marcha');else announce(conveyorStatus(conveyor));captureMouse();}},
-    {label:'Detener tramo',disabled:!conveyor.running,run:()=>{stopConveyor(conveyor);announce(conveyorStatus(conveyor));captureMouse();}},
-    {label:'Invertir sentido del tramo',run:()=>{configureConveyor(conveyor,{direction:-conveyor.direction});announce(conveyorStatus(conveyor));captureMouse();}},
-    {label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
-    {label:'Guardar mecanismo',run:()=>{saveMechanism(hit.g);captureMouse();}},
-    {label:'Separar módulo completo',run:()=>{detachConveyorModule(conveyor);captureMouse();}},
-    {label:'Desarmar piezas…',run:()=>openDetachMenu(hit)},
+    {path:'configure',label:'Configurar cinta y extender…',run:()=>{closeCommandMenu(false);pause();showTablet();updatePanel();switchPanelTab('mechanisms');directoryFromSelection('belt',true);}},
+    {path:'select',label:'Seleccionar línea completa · ver flechas',run:()=>{selectConveyorLine(conveyor);captureMouse();}},
+    {path:'operate',label:'Iniciar marcha de la línea',disabled:conveyorLine(conveyor).every(c=>c.running),run:()=>{if(startConveyorLine(conveyor))announce('Línea en marcha');else announce(conveyorStatus(conveyor));captureMouse();}},
+    {path:'operate',label:'Detener tramo',disabled:!conveyor.running,run:()=>{stopConveyor(conveyor);announce(conveyorStatus(conveyor));captureMouse();}},
+    {path:'operate',label:'Invertir sentido del tramo',run:()=>{configureConveyor(conveyor,{direction:-conveyor.direction});announce(conveyorStatus(conveyor));captureMouse();}},
+    {path:'move',label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
+    {path:'store',label:'Guardar mecanismo',run:()=>{saveMechanism(hit.g);captureMouse();}},
+    {path:'split',label:'Separar módulo completo',run:()=>{detachConveyorModule(conveyor);captureMouse();}},
+    detachBranch(hit,'Desarmar piezas…'),
     {label:'Cerrar',run:()=>captureMouse()}
    ],hit.g);return;
   }
   const team=selectedTeam(),count=team.reduce((n,g)=>n+g.parts.length,0);
-  const items=[{label:team.length>1?'Tomar selección':'Tomar '+unitLabel(hit.part),disabled:!canCarry(team)||hit.distance>2.8,run:()=>takeSelection(hit)},
-   {label:'Elegir destino en el suelo',run:()=>{captureMouse();announce('Clic derecho en el suelo → Ir a este punto.');}},
-   {label:'Guardar forma',run:()=>{saveShape(hit.g);captureMouse();}},
-   {label:'Nombrar '+unitLabel(hit.part),run:()=>openAlphaPanel(hit)}];
-  if(story.scene==='lab'&&!puzzle.active&&powerMaterialGroups(team))items.unshift({label:'Desenrollar como cable · '+powerCableLimit(team.flatMap(worldParts)).toFixed(1)+' m',run:()=>beginPowerCable(team)});
-  if(canAdaptCutter(hit))items.unshift({label:'Adaptar como láser de corte',run:()=>{if(adaptCutter(hit))showCutterMenu(hit);}});
-  if(QBitsWorkshop.hasSensor(hit.part))items.unshift({label:'Configurar sensor…',run:()=>showSensorMenu(hit)});
+  const items=[{path:'move',label:team.length>1?'Tomar selección':'Tomar '+unitLabel(hit.part),disabled:!canCarry(team)||hit.distance>2.8,run:()=>takeSelection(hit)},
+   {path:'move',label:'Elegir destino en el suelo',run:()=>{captureMouse();announce('Clic derecho en el suelo → Ir a este punto.');}},
+   {path:'store',label:'Guardar forma',run:()=>{saveShape(hit.g);captureMouse();}},
+   {path:'configure',label:'Nombrar '+unitLabel(hit.part),run:()=>openAlphaPanel(hit)}];
+  if(story.scene==='lab'&&!puzzle.active&&powerMaterialGroups(team))items.unshift({path:'build',label:'Desenrollar como cable · '+powerCableLimit(team.flatMap(worldParts)).toFixed(1)+' m',run:()=>beginPowerCable(team)});
+  if(canAdaptCutter(hit))items.unshift({path:'build',label:'Adaptar como láser de corte',run:()=>{if(adaptCutter(hit))showCutterMenu(hit);}});
+  if(QBitsWorkshop.hasSensor(hit.part))items.unshift({path:'configure',label:'Configurar sensor…',run:()=>showSensorMenu(hit)});
   const rotor=rotorForPart(hit.part.id)||rotorForGroup(hit.g);
   if(rotor&&rotorSetFor(rotor)&&!QBitsWorkshop.hasSensor(hit.part)){selectRotorSet(rotorSetFor(rotor));showRotorSetMenu();return;}
-  if(rotor?.servo){const stopping=!!servoMarchFor(rotor);items.unshift({label:stopping?'Detener marcha del conjunto':'Iniciar marcha del conjunto',run:()=>{if(stopping)stopServoMarch(servoMarchFor(rotor));else startServoMarch(rotor);captureMouse();}});}
-  if(rotor){items.splice(items.findIndex(item=>item.label==='Guardar forma'),1);items.unshift({label:rotor.servo?'Configurar '+servoLabel(rotor)+'…':'Rotación…',run:()=>rotor.servo?openRotorControls():showRotorRotation(rotor,partPose(hit.g,hit.part).p)});items.push({label:'Guardar mecanismo · Rotor',run:()=>{saveMechanism(rotor);captureMouse();}},{label:'Separar enganches del rotor',run:()=>{disconnectRotor(rotor);captureMouse();}});}
-  else if(hit.g.parts.some(part=>unitShape(part)==='coupler'))items.unshift({label:'Guardar mecanismo · Enganche',run:()=>{saveMechanism(hit.g);captureMouse();}},{label:hit.g.parts.some(p=>p.shape==='coupler'&&propellerHasBlade(p.id))?'Hélice incompleta · conecta otro triangular a la punta':'Enganche · Shift + otra punta: rotor; Shift + 2 triangulares: hélice',disabled:true,run:()=>{}});
-  if(!rotor&&story.scene==='lab'&&unitShape(hit)==='pyramid')items.unshift(...[['pivot','Preparar Servo pivote'],['hinge','Preparar Servo bisagra']].map(([kind,label])=>({label,run:()=>{prepareServoPart(hit,kind);captureMouse();}})));
-  if(hit.g.parts.length>1)items.push({label:'Separar…',run:()=>openDetachMenu(hit)});
-  items.push({label:'Deseleccionar',run:()=>{clearSelection();captureMouse();}});
+  if(rotor?.servo){const stopping=!!servoMarchFor(rotor);items.unshift({path:'operate',label:stopping?'Detener marcha del conjunto':'Iniciar marcha del conjunto',run:()=>{if(stopping)stopServoMarch(servoMarchFor(rotor));else startServoMarch(rotor);captureMouse();}});}
+  if(rotor){items.splice(items.findIndex(item=>item.label==='Guardar forma'),1);items.unshift({path:'configure',label:rotor.servo?'Configurar '+servoLabel(rotor)+'…':'Rotación…',children:rotor.servo?null:()=>rotorRotationItems(rotor,partPose(hit.g,hit.part).p),run:()=>rotor.servo?openRotorControls():showRotorRotation(rotor,partPose(hit.g,hit.part).p)});items.push({path:'store',label:'Guardar mecanismo · Rotor',run:()=>{saveMechanism(rotor);captureMouse();}},{path:'split',label:'Separar enganches del rotor',run:()=>{disconnectRotor(rotor);captureMouse();}});}
+  else if(hit.g.parts.some(part=>unitShape(part)==='coupler'))items.unshift({path:'store',label:'Guardar mecanismo · Enganche',run:()=>{saveMechanism(hit.g);captureMouse();}},{note:true,label:hit.g.parts.some(p=>p.shape==='coupler'&&propellerHasBlade(p.id))?'Hélice incompleta · conecta otro triangular a la punta':'Enganche · Shift + otra punta: rotor; Shift + 2 triangulares: hélice',disabled:true,run:()=>{}});
+  if(!rotor&&story.scene==='lab'&&unitShape(hit)==='pyramid')items.unshift(...[['pivot','Preparar Servo pivote'],['hinge','Preparar Servo bisagra']].map(([kind,label])=>({path:'build',label,run:()=>{prepareServoPart(hit,kind);captureMouse();}})));
+  if(hit.g.parts.length>1)items.push(detachBranch(hit,'Separar…'));
+  items.push({path:'select',label:'Deseleccionar',run:()=>{clearSelection();captureMouse();}});
   items.push({label:'Cerrar',run:()=>captureMouse()});openCommandMenu(partPose(hit.g,hit.part).p,rotor?(rotor.servo?servoLabel(rotor):'Rotor')+' · lado '+(rotorGroups(rotor)[0]===hit.g?'A':'B'):count+' '+groupUnitLabel({parts:team.flatMap(g=>g.parts)}),items,hit.g);return;
  }
  const wall=wallAim(dir);if(wall){openWallOrganization(wall);return;}
@@ -11743,36 +11773,41 @@ function runRotorControls(patch){
 function showRotorSetMenu(){
  const members=controlRotors();if(!members.length)return;
  const set=activeRotorSet(),point=rotorMenuPoint(members[0]);
+ const group=rotorGroups(members[0])[0],folder=directoryFolderFor(group);
+ const sameMount=folder&&members.every(r=>directoryFolderFor(rotorGroups(r)[0])===folder);
  openCommandMenu(point,(set?.name||'Selección de rotores')+' · '+members.length,[
-  {label:'Iniciar marcha',run:()=>{runRotorControls({enabled:true});captureMouse();}},
-  {label:'Detener conjunto',run:()=>{runRotorControls({enabled:false});captureMouse();}},
-  {label:'Invertir marcha',run:()=>{runRotorControls({invert:true});captureMouse();}},
-  {label:'Velocidad, fuerza y carga…',run:openRotorControls},
-  {label:set?'Nombre y miembros…':'Crear conjunto con nombre…',run:()=>{openRotorControls();document.querySelector('#rotor-set-name').focus();}},
-  {label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups(rotorGroups(members[0])))||!members.every(r=>rotorConnectedGroups(rotorGroups(members[0])).includes(rotorGroups(r)[0])),run:()=>{const hit=rotorPart(members[0].aId);clearRotorSelection();if(hit){selected={g:hit.g,part:hit.part};takeSelection({...hit,distance:hit.p.distanceTo(V(...camera)),point:hit.p});}}},
-  {label:'Ajustar un rotor por separado…',run:()=>{clearSelection();captureMouse();announce('Ctrl + clic sobre un solo rotor y después P · ajustes individuales');}},
-  {label:'Deseleccionar',run:()=>{clearSelection();captureMouse();}},
+  {path:'operate',label:'Iniciar marcha',run:()=>{runRotorControls({enabled:true});captureMouse();}},
+  {path:'operate',label:'Detener conjunto',run:()=>{runRotorControls({enabled:false});captureMouse();}},
+  {path:'operate',label:'Invertir marcha',run:()=>{runRotorControls({invert:true});captureMouse();}},
+  {path:'configure',label:'Velocidad, fuerza y carga…',run:openRotorControls},
+  {path:'configure',label:set?'Nombre y miembros…':'Crear conjunto con nombre…',run:()=>{openRotorControls();document.querySelector('#rotor-set-name').focus();}},
+  {path:'move',label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups(rotorGroups(members[0])))||!members.every(r=>rotorConnectedGroups(rotorGroups(members[0])).includes(rotorGroups(r)[0])),run:()=>{const hit=rotorPart(members[0].aId);clearRotorSelection();if(hit){selected={g:hit.g,part:hit.part};takeSelection({...hit,distance:hit.p.distanceTo(V(...camera)),point:hit.p});}}},
+  {path:'select',label:'Ajustar un rotor por separado…',run:()=>{clearSelection();captureMouse();announce('Ctrl + clic sobre un solo rotor y después P · ajustes individuales');}},
+  {path:'select',label:'Deseleccionar',run:()=>{clearSelection();captureMouse();}},
   {label:'Cerrar',run:()=>captureMouse()}
- ],rotorGroups(members[0])[0]);
+ ],group,sameMount?group:null);
 }
-function showRotorRotation(rotor,point=rotorMenuPoint(rotor)){
- if(!rotors.includes(rotor)){announce('Ese rotor ya no está unido.');return;}
+function rotorSideItems(rotor,point){
+ return ['a','b'].map(side=>({label:(rotor.moving===side?'✓ ':'')+'Girar lado '+side.toUpperCase(),run:()=>{configureRotor(rotor,{moving:side});showRotorRotation(rotor,point);}}));
+}
+function rotorRotationItems(rotor,point){
  const run=direction=>{const started=configureRotor(rotor,{direction,enabled:true});captureMouse();if(started)announce('Rotor · '+(direction===1?'horario':'antihorario')+' · '+rotor.rpm+' rpm · gira lado '+rotor.moving.toUpperCase());};
- openCommandMenu(point,'Rotor · Rotación · lado '+rotor.moving.toUpperCase()+(rotor.stalled?' · bloqueado':''),[
+ return [
   {label:'Sentido horario',run:()=>run(1)},
   {label:'Sentido antihorario',run:()=>run(-1)},
   {label:'Detener rotación',run:()=>{configureRotor(rotor,{enabled:false});captureMouse();}},
-  {label:'Elegir lado que gira…',run:()=>showRotorSide(rotor,point)},
+  {label:'Elegir lado que gira…',children:()=>rotorSideItems(rotor,point),run:()=>showRotorSide(rotor,point)},
   {label:'Motor · velocidad, fuerza y energía…',run:()=>{const g=rotorGroups(rotor)[rotor.moving==='a'?0:1],id=rotor.moving==='a'?rotor.aId:rotor.bId;selected={g,part:g.parts.find(p=>p.id===id)};openRotorControls();}},
-  {label:'Guardar mecanismo · Rotor',run:()=>{saveMechanism(rotor);captureMouse();}},
-  {label:'Cerrar',run:()=>captureMouse()}
- ],rotorGroups(rotor)[0]);
+  {label:'Guardar mecanismo · Rotor',run:()=>{saveMechanism(rotor);captureMouse();}}
+ ];
+}
+function showRotorRotation(rotor,point=rotorMenuPoint(rotor)){
+ if(!rotors.includes(rotor)){announce('Ese rotor ya no está unido.');return;}
+ openCommandMenu(point,'Rotor · Rotación · lado '+rotor.moving.toUpperCase()+(rotor.stalled?' · bloqueado':''),
+  [...rotorRotationItems(rotor,point),{label:'Cerrar',run:()=>captureMouse()}],rotorGroups(rotor)[0]);
 }
 function showRotorSide(rotor,point=rotorMenuPoint(rotor)){
- openCommandMenu(point,'Elige el lado móvil · el otro será la base',[
-  ...['a','b'].map(side=>({label:(rotor.moving===side?'✓ ':'')+'Girar lado '+side.toUpperCase(),run:()=>{configureRotor(rotor,{moving:side});showRotorRotation(rotor,point);}})),
-  {label:'Volver a Rotación',run:()=>showRotorRotation(rotor,point)}
- ]);
+ openCommandMenu(point,'Elige el lado móvil · el otro será la base',[...rotorSideItems(rotor,point),{label:'Volver a Rotación',run:()=>showRotorRotation(rotor,point)}]);
 }
 // Remember the chosen gripper while the player selects a sample to teach its filter.
 let robotArmPanel=null,robotPanelGripperId=null;
@@ -11971,26 +12006,33 @@ function importAssemblerFile(station,onReturn){
   }catch(e){announce('Importación del acoplador · '+e.message);}finally{finish();}
  };input.click();
 }
+function assemblerSavedItems(hit,station){
+ const items=[...savedMechanisms,...savedShapes].filter(assemblerPlanRecipe).map(r=>({label:r.name,run:()=>{
+  try{installAssemblerPlans(station,[r]);}catch(e){announce(e.message);}captureMouse();
+ }}));
+ items.push({label:'Importar archivo',run:()=>importAssemblerFile(station,()=>showAssemblerProducts(hit,station))});
+ return items;
+}
 function showAssemblerSaved(hit,station){
- const records=[...savedMechanisms,...savedShapes].filter(assemblerPlanRecipe);
- const items=records.map(r=>({label:r.name,run:()=>{try{installAssemblerPlans(station,[r]);}catch(e){announce(e.message);}captureMouse();}}));
- items.push({label:'Importar archivo…',run:()=>importAssemblerFile(station,()=>showAssemblerProducts(hit,station))},{label:'Volver',run:()=>showAssemblerProducts(hit,station)});
- openCommandMenu(hit.point,'Acoplador · añadir plano guardado',items);
+ openCommandMenu(hit.point,'Acoplador · añadir plano guardado',[...assemblerSavedItems(hit,station),{label:'Volver',run:()=>showAssemblerProducts(hit,station)}]);
+}
+function assemblerProductItems(hit,station){
+ const items=assemblerChoices(station.C).map(([id,label])=>({label:label+(id===station.C.ports.product?' ✓':''),run:()=>{assemblerAction(station,'recipe',id);captureMouse();}}));
+ items.push({label:'Añadir plano guardado',children:()=>assemblerSavedItems(hit,station)},{label:'Importar archivo…',run:()=>importAssemblerFile(station,()=>showAssemblerProducts(hit,station))});
+ return items;
 }
 function showAssemblerProducts(hit,station){
- const items=assemblerChoices(station.C).map(([id,label])=>({label:label+(id===station.C.ports.product?' ✓':''),run:()=>{assemblerAction(station,'recipe',id);captureMouse();}}));
- items.push({label:'Añadir plano guardado…',run:()=>showAssemblerSaved(hit,station)},{label:'Importar archivo…',run:()=>importAssemblerFile(station,()=>showAssemblerProducts(hit,station))},{label:'Cerrar',run:()=>captureMouse()});
- openCommandMenu(hit.point,'Acoplador · elegir producto',items);
+ openCommandMenu(hit.point,'Acoplador · elegir producto',[...assemblerProductItems(hit,station),{label:'Cerrar',run:()=>captureMouse()}]);
 }
 function showAssemblerMenu(hit,station){
  const {A,B,C}=station,items=[
-  {label:'Producto · '+assemblerProduct(C).label+'…',run:()=>showAssemblerProducts(hit,station)},
-  {label:'Abrir Acoplador en la tableta',run:()=>openAssemblerPanel(station)},
-  {label:[A,B,C].every(c=>c.running)?'Detener línea':'Iniciar línea',run:()=>{assemblerAction(station,'toggle');captureMouse();}},
-  {label:C.direction===1?'Invertir · desacoplar desde C':'Invertir · acoplar desde A y B',run:()=>{assemblerAction(station,'reverse');captureMouse();}},
-  {label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
-  {label:'Guardar mecanismo',run:()=>{saveMechanism(hit.g,'Acoplador');captureMouse();}},
-  {label:'Desarmar piezas…',run:()=>openDetachMenu(hit)},
+  {path:'configure',label:'Producto · '+assemblerProduct(C).label+'…',children:()=>assemblerProductItems(hit,station),run:()=>showAssemblerProducts(hit,station)},
+  {path:'configure',label:'Abrir Acoplador en la tableta',run:()=>openAssemblerPanel(station)},
+  {path:'operate',label:[A,B,C].every(c=>c.running)?'Detener línea':'Iniciar línea',run:()=>{assemblerAction(station,'toggle');captureMouse();}},
+  {path:'operate',label:C.direction===1?'Invertir · desacoplar desde C':'Invertir · acoplar desde A y B',run:()=>{assemblerAction(station,'reverse');captureMouse();}},
+  {path:'move',label:'Tomar mecanismo',disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
+  {path:'store',label:'Guardar mecanismo',run:()=>{saveMechanism(hit.g,'Acoplador');captureMouse();}},
+  detachBranch(hit,'Desarmar piezas…'),
   {label:'Cerrar',run:()=>captureMouse()}
  ];
  openCommandMenu(hit.point,'Acoplador · '+assemblerStatus(station),items,hit.g);
@@ -12356,7 +12398,7 @@ const transportLabels={
  'battery-on':['power','Activar batería'],'battery-off':['power','Apagar batería'],
  'route-run':['march','Iniciar ruta'],'route-stop':['stop','Detener ruta']
 };
-const tabletMachineNames={assembler:'Acoplador',flight:'Dron',arm:'Brazo',gripper:'Pinza',sensor:'Sensor',belt:'Cinta',servo:'Servo',rotor:'Rotor'};
+const tabletMachineNames={rail:'Riel',structure:'Estructura',trajectory:'Trayectoria',cutter:'Láser',battery:'Batería',assembler:'Acoplador',flight:'Dron',arm:'Brazo',gripper:'Pinza',sensor:'Sensor',belt:'Cinta',servo:'Servo',rotor:'Rotor'};
 function tabletMechanism(hit){
  if(!hit)return null;
  const entry=mechanismDirectory.key&&directoryVisible()&&mechanismDirectory.items?.get(mechanismDirectory.key);
@@ -12838,7 +12880,10 @@ function buyStoreOffer(id,destination,shown){
  if(playerPocket.qbits.length&&farmAvailable()&&farmPocketPrepareMechanism(offer.entry.id))return {ok:true,message:'Confirma dónde montar el plano con tus piezas.'};
  const ok=beginBlueprintPlacement(mechanismBlueprintShape(record));return {ok,message:ok?'Coloca el plano e integra sus piezas.':'Este plano no se puede colocar aquí.'};
 }
-function selectTabletGroup(id){if(id==='machines'&&directoryVisible()){directoryNavigate('list');return;}switchPanelTab(tabletSections[id].tabs.find(tab=>!['inventory','catalog'].includes(tab)));}
+function selectTabletGroup(id){
+ switchPanelTab(tabletSections[id].tabs.find(tab=>!['inventory','catalog'].includes(tab)));
+ if(id==='machines')showDirectoryFolder(null);
+}
 function switchPanelTab(name){
  if(name!=='mechanisms')endDirectoryObservation();
  if(!tabletPages[name])return;
@@ -12869,47 +12914,108 @@ function switchPanelTab(name){
 function directoryInstances(){
  const topology=mechanicalTopologyIndex(),cached=mechanismDirectory.catalog;
  if(cached&&cached.topology===topology&&cached.belts===conveyors.length&&cached.arms===robotArms.length)return cached.items;
- const items=new Map(),internalRotors=new Set(),armTips=new Set(),lanes=new Set();
- function add(kind,id,partId,source,label){
-  const hit=topology.parts.get(partId);if(!hit)return;
-  const component=mechanicalComponentGroups(hit.g);if(!component)return;
-  const key=kind+'-'+id;
-  items.set(key,{key,kind,id,partId,source,groups:component,name:label+' · '+id});
+ const items=new Map(),beltRotors=new Set(),seenFlight=new Set(),parent=new Map();
+ // Most controllers share a cached component. Racks of electrically linked machines
+ // remain independent. Only actual mounts and the three lanes of an assembler join folders.
+ function root(g){
+  let r=g;while(parent.has(r))r=parent.get(r);
+  while(parent.has(g)){const next=parent.get(g);parent.set(g,r);g=next;}return r;
  }
- const seen=new Set();
+ function join(a,b){const x=root(a),y=root(b);if(x!==y)parent.set(y,x);}
+ function add(kind,id,partId,source,label,art){
+  const hit=topology.parts.get(partId);if(!hit)return;
+  const component=mechanicalComponentGroups(hit.g),key=kind+'-'+id;
+  const item={key,kind,id,partId,source,groups:component,name:label+' · '+id,art};
+  items.set(key,item);return item;
+ }
  for(const g of groups){
-  if(seen.has(g)||!propellerLayout(g).length)continue;
+  if(seenFlight.has(g)||!propellerLayout(g).length)continue;
   const flight=flightForGroup(g);if(!flight)continue;
-  for(const member of flight.component)seen.add(member);
-  add('flight',flight.id,flight.modules[0].hub.id,flight,'Dron');
+  for(const member of flight.component)seenFlight.add(member);
+  add('flight',flight.id,flight.modules[0].hub.id,flight,'Dron','drone');
  }
  for(const guide of railGuides){
-  const id=guide.railCells[0].id,car=railCarFor(guide);add('rail',id,id,guide,'Riel recto');
-  if(car)items.get('rail-'+id).groups=[guide.owner||guide,...mechanicalComponentGroups(car.g)];
+  const id=guide.railCells[0].id,car=railCarFor(guide),item=add('rail',id,id,guide,'Riel recto','linear-rail');
+  if(car&&item)join(item.groups[0],mechanicalComponentGroups(car.g)[0]);
  }
- for(const arm of robotArms){
-  armTips.add(arm.gripperId);for(const r of robotArmRotors(arm))internalRotors.add(r);
-  add('arm',arm.gripperId,arm.gripperId,arm,'Brazo robótico');
- }
+ for(const arm of robotArms)add('arm',arm.gripperId,arm.gripperId,arm,'Brazo robótico','arm');
  for(const station of assemblerStations()){
-  for(const lane of [station.A,station.B,station.C])lanes.add(lane);
-  add('assembler',station.C.id,station.C.baseId,station,'Acoplador');
+  const item=add('assembler',station.C.id,station.C.baseId,station,'Acoplador','assembler');
+  for(const lane of [station.A,station.B]){
+   const g=topology.parts.get(lane.baseId)?.g;if(item&&g)join(item.groups[0],mechanicalComponentGroups(g)[0]);
+  }
  }
  for(const belt of conveyors){
-  for(const r of conveyorRotors(belt))internalRotors.add(r);
-  if(!lanes.has(belt))add('belt',belt.id,belt.baseId,belt,({straight:'Cinta recta',left:'Cinta izquierda',right:'Cinta derecha'})[belt.kind]||'Cinta');
+  for(const r of conveyorRotors(belt))beltRotors.add(r);
+  add('belt',belt.id,belt.baseId,belt,({straight:'Cinta recta',left:'Cinta izquierda',right:'Cinta derecha'})[belt.kind]||'Cinta','conveyor-'+belt.kind);
  }
- for(const r of rotors)if(!internalRotors.has(r))add(r.servo?'servo':'rotor',r.id,r.aId,r,r.servo?'Servo '+(r.servo.kind==='hinge'?'bisagra':'pivote'):'Rotor');
- for(const {part} of topology.parts.values()){
-  if(part.mood.gripper&&!armTips.has(part.id))add('gripper',part.id,part.id,part,'Pinza');
-  if(QBitsWorkshop.hasSensor(part))add('sensor',part.id,part.id,part,'Sensor');
+ // Powered belt rollers are configured by their belt controller.
+ for(const r of rotors)if(!beltRotors.has(r)){
+  const kind=r.servo?'servo':'rotor',hinge=r.servo?.kind==='hinge';
+  add(kind,r.id,r.aId,r,r.servo?'Servo '+(hinge?'bisagra':'pivote'):'Rotor',r.servo?'servo-'+(hinge?'hinge':'pivot'):'rotor');
  }
- mechanismDirectory.catalog={topology,belts:conveyors.length,arms:robotArms.length,items};
+ const known=new Set();
+ for(const g of groups){
+  let battery=false;
+  for(const part of g.parts){
+   if(part.mood.externalBattery)battery=true;
+   if(part.mood.gripper)add('gripper',part.id,part.id,part,'Pinza','gripper');
+   if(QBitsWorkshop.hasSensor(part))add('sensor',part.id,part.id,part,'Sensor','sensor');
+   if(part.mood.trajectory)add('trajectory',part.id,part.id,part,'Trayectoria','cube');
+   if(part.mood.cutter)add('cutter',part.id,part.id,part,'Láser de corte','cutter');
+  }
+  if(battery)for(const pack of externalBatteryPackComponents(g)){
+   const id=Math.min(...pack.map(p=>p.id));
+   add('battery',id,id,pack,'Batería '+(['','I','II','III'][pack.length]||pack.length),'battery-'+Math.min(3,pack.length));
+  }
+ }
+ for(const item of items.values())known.add(item.groups);
+ for(const g of groups)if(g.parts.length>1&&!known.has(mechanicalComponentGroups(g))){
+  add('structure',g.parts[0].id,g.parts[0].id,g,'Estructura','cube');known.add(mechanicalComponentGroups(g));
+ }
+ const mounts=new Map(),folders=new Map(),byGroup=new Map(),components=new Set();
+ for(const item of items.values()){
+  const key=root(item.groups[0]);let mount=mounts.get(key);
+  if(!mount){mount={kind:'folder',members:new Map(),groups:[]};mounts.set(key,mount);}
+  mount.members.set(item.key,item);
+  if(!components.has(item.groups)){components.add(item.groups);mount.groups.push(...item.groups);}
+ }
+ for(const folder of mounts.values()){
+  let anchor=null,named=null;
+  for(const g of folder.groups){
+   byGroup.set(g,folder);
+   for(const p of g.parts){
+    if(!anchor||p.id<anchor.id)anchor=p;
+    if(p.mood.mechanismName&&(!named||p.id<named.id))named=p;
+   }
+  }
+  folder.key='mount-'+anchor.id;folder.partId=anchor.id;folder.anchor=named||anchor;
+  const primary=folder.members.values().next().value;
+  folder.defaultName=primary.kind==='rotor'&&folder.members.size>1?'Mecanismo · '+anchor.id:primary.name;folder.name=folder.anchor.mood.mechanismName||folder.defaultName;
+  for(const item of folder.members.values()){
+   item.folderKey=folder.key;
+   if(item.kind==='rail'||item.kind==='assembler')item.groups=folder.groups;
+  }
+  folders.set(folder.key,folder);
+ }
+ mechanismDirectory.catalog={topology,belts:conveyors.length,arms:robotArms.length,items,folders,byGroup};
  return items;
+}
+function directoryFolderFor(g){directoryInstances();return mechanismDirectory.catalog.byGroup.get(g);}
+function renameDirectoryFolder(value){
+ const folder=mechanismDirectory.catalog?.folders.get(mechanismDirectory.folderKey);
+ if(!folder||!directoryVisible())return;
+ const name=String(value).replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,48);
+ if(name)folder.anchor.mood.mechanismName=name;
+ else for(const g of folder.groups)for(const p of g.parts)delete p.mood.mechanismName;
+ folder.name=name||folder.defaultName;mechanismDirectory.catalog=null;noteSaveActivity();refreshDirectory();
 }
 function directoryEntryFor(hit,kind=null){
  if(!hit)return null;
  const items=directoryInstances(),id=hit.part.id;
+ if((!kind||kind==='battery')&&isExternalBattery(hit.part)){
+  const pack=externalBatteryPack(id);return items.get('battery-'+Math.min(...pack.parts.map(p=>p.id)));
+ }
  if(!kind||kind==='rail'){
   const track=railTrackAt(hit.g,hit.part)||(hit.part.mood.rail?.kind==='car'?railGuideFor(hit):null);
   if(track)return items.get('rail-'+track.railCells[0].id);
@@ -12939,6 +13045,10 @@ function directoryVisible(){
 function directoryStatus(item){
  const s=item.source;
  switch(item.kind){
+ case 'structure':return 'Estructura unida';
+ case 'trajectory':return s.mood.trajectory.role==='receiver'?'Receptor':'Baliza';
+ case 'cutter':return cutterRuns.get(s.id)?.status||'Apagado';
+ case 'battery':{const pack=externalBatteryPackInfo(item.partId);return pack?pack.percent+' % · '+(pack.enabled?'Activa':'Apagada'):'';}
  case 'rail':{const c=railCarFor(s);return c?(c.g.railStatus||railPhaseLabel(c.part.mood.rail,s)):'Sin adaptador';}
  case 'flight':return s.status;
  case 'arm':return robotArmStatus(s);
@@ -12952,6 +13062,8 @@ function directoryStatus(item){
 function directoryActivity(item){
  const s=item.source;
  switch(item.kind){
+ case 'structure':case 'trajectory':case 'cutter':return [directoryStatus(item),item.name];
+ case 'battery':{const p=externalBatteryPackInfo(item.partId);return [directoryStatus(item),p?Math.round(p.storedJ)+' / '+p.capacity+' J':''];}
  case 'rail':{const c=railCarFor(s);return [directoryStatus(item),c?Math.round(c.part.mood.rail.travel*100)+' / '+Math.round(railFrame(s).length*100)+' cm · '+c.part.mood.rail.speed+' cm/s':s.parts.length/3+' tramos de tres Q-bits'];}
  case 'flight':{
   const f=flightSnapshot(s);
@@ -12969,15 +13081,20 @@ function directoryActivity(item){
 function syncDirectory(){
  if(!directoryVisible())return;
  const state=mechanismDirectory;
- state.ui??=window.QBitsMechanismDirectory.create({choose:chooseDirectoryEntry,navigate:directoryNavigate,command:runDirectoryCommand});
- const items=directoryInstances();
- if(state.items!==items){state.items=items;state.ui.reconcile(items);state.lastImage=null;}
- const item=items.get(state.key);
+ state.ui??=window.QBitsMechanismDirectory.create({choose:chooseDirectoryEntry,navigate:directoryNavigate,command:runDirectoryCommand,rename:renameDirectoryFolder});
+ const items=directoryInstances(),{folders,byGroup}=state.catalog,item=items.get(state.key);
  if(state.key&&!item){
   endDirectoryObservation();state.key=null;state.view='list';
   if(selected?.part&&!mechanicalPartIndex().has(selected.part.id))selected=null;
  }
- const stamp=[state.key,state.view].join('/');
+ // A weld or a separation can change the room's folder keys while it is open.
+ const folder=folders.get(item?.folderKey||state.folderKey)||byGroup.get(mechanicalPartIndex().get(state.folderAnchor)?.g);
+ state.folderKey=folder?.key||null;state.folderAnchor=folder?.partId??null;
+ const listing=folder?.members||folders;
+ if(state.listing!==listing){
+  state.items=items;state.listing=listing;state.ui.reconcile(listing,folder);state.lastImage=null;state.presentation=null;
+ }
+ const stamp=[state.key,state.folderKey,state.view].join('/');
  if(stamp!==state.presentation){state.presentation=stamp;state.ui.present(item,state.view);redraw=true;}
  return item;
 }
@@ -12987,6 +13104,7 @@ function directoryPrimary(item){
  case 'flight':return s.enabled?'flight-land':'flight-start';
  case 'arm':return s.running||s.jogging?'arm-stop':'arm-start';
  case 'gripper':return robotGrips.has(item.partId)?'arm-release':'arm-grab';
+ case 'battery':return externalBatteryPackInfo(item.partId)?.enabled?'battery-off':'battery-on';
  case 'belt':return 'conveyor-toggle';
  case 'assembler':return 'assembler-toggle';
  case 'rotor':case 'servo':return item.kind+(s.enabled?'-stop':'-start');
@@ -13005,13 +13123,13 @@ function runDirectoryCommand(key,id){
 function refreshDirectory(){
  const item=syncDirectory();if(!directoryVisible())return;
  const state=mechanismDirectory;
- for(const row of state.items.values()){
+ if(state.folderKey)for(const row of state.listing.values()){
   const button=state.ui.rows.get(row.key)?.button;
   if(row===item||(!button?.hidden&&state.ui.isVisible(row.key)))state.ui.rowStatus(row.key,directoryStatus(row));
  }
  if(!item||state.view!=='detail'||state.observing)return;
  const base=rotorPart(item.partId);if(!base)return;
- const id=directoryPrimary(item),source=id&&tabletEl(id);
+ const id=directoryPrimary(item),source=id&&(item.kind==='battery'?Array.from(tabletEl('tablet-transport').children).find(b=>b.dataset.command===id):tabletEl(id));
  let phase;
  if(item.kind==='arm')phase=item.source.running?({wait:0,grab:1,carry:2,release:3,return:4,home:4}[item.source.state]??-1):-1;
  state.ui.commandAndSequence(source?{id,disabled:source.disabled,label:source.textContent||transportLabels[id][1]}:null,phase);
@@ -13021,10 +13139,17 @@ function refreshDirectory(){
 function directoryShow(item,view='detail'){
  const state=mechanismDirectory;
  if(state.key!==item?.key||state.view!==view){state.lastImage=null;state.presentation=null;}
+ if(item){state.folderKey=item.folderKey;state.folderAnchor=item.partId;}
  state.key=item?.key||null;state.subjectId=item?selected?.part.id:null;state.view=view;syncDirectory();
 }
 function chooseDirectoryEntry(key){
  if(!directoryVisible())return;
+ const folder=mechanismDirectory.catalog?.folders.get(key);
+ if(folder){
+  const primary=folder.members.values().next().value,hit=mechanicalPartIndex().get(primary.partId);
+  if(hit){clearSelection();selected={g:hit.g,part:hit.part};}
+  showDirectoryFolder(folder);refreshTabletCharge(performance.now(),true);return;
+ }
  const item=directoryInstances().get(key),hit=item&&mechanicalPartIndex().get(item.partId);if(!hit)return;
  clearSelection();selected={g:hit.g,part:hit.part};
  // A directory row addresses one motor even when it belongs to a named set.
@@ -13032,12 +13157,23 @@ function chooseDirectoryEntry(key){
  directoryShow(item);updatePanel();refreshDirectory();refreshTabletCharge(performance.now(),true);
  mechanismDirectory.ui.focus('overview');
 }
+function showDirectoryFolder(folder,rename=false){
+ const state=mechanismDirectory;state.folderKey=folder?.key||null;state.folderAnchor=folder?.partId??null;
+ directoryShow(null,'list');refreshDirectory();
+ if(rename)state.ui?.editName();else state.ui?.focus(folder?'up':'search');
+}
+function openWorldFolder(g,rename=false){
+ const folder=directoryFolderFor(g);if(!folder)return;
+ pause();showTablet();updatePanel();switchPanelTab('mechanisms');showDirectoryFolder(folder,rename);
+}
 function directoryFromSelection(kind=null,settings=false){
  if(selectedRotors().length>1){directoryTools('rotor');return;}
- const item=directoryEntryFor(tabletSubject(),kind);
+ const hit=tabletSubject();
+ if(!kind&&!settings){showDirectoryFolder(hit?directoryFolderFor(hit.g):null);return;}
+ const item=directoryEntryFor(hit,kind);
  if(item){directoryShow(item,settings?'settings':'detail');refreshDirectory();}
- else if(settings){directoryTools(kind);}
- else directoryShow(null,'list');
+ else if(settings)directoryTools(kind);
+ else showDirectoryFolder(null);
 }
 function directoryTools(kind){
  const choice=['arm','belt','servo'].includes(kind)?kind:'rotor';
@@ -13048,11 +13184,16 @@ function directoryNavigate(action){
  if(action==='return'){endDirectoryObservation(true);return;}
  if(!directoryVisible())return;
  const item=directoryInstances().get(mechanismDirectory.key);
+ if(action==='root'){const key=mechanismDirectory.folderKey;showDirectoryFolder(null);mechanismDirectory.ui.focusRow(key);return;}
  if(action==='list'){
-  const key=mechanismDirectory.key;directoryShow(null,'list');mechanismDirectory.ui.focusRow(key);return;
+  const key=mechanismDirectory.key;showDirectoryFolder(mechanismDirectory.catalog.folders.get(mechanismDirectory.folderKey));mechanismDirectory.ui.focusRow(key);return;
  }
  if(action==='tools'){directoryTools();mechanismDirectory.ui.focus('tool-kind');return;}
  if(!item)return;
+ if(action==='settings'&&item.kind==='battery'){showExternalBatteryMenu(item.partId);return;}
+ if(action==='settings'&&item.kind==='trajectory'){openTrajectoryPanel(item.partId);return;}
+ if(action==='settings'&&item.kind==='cutter'){const hit=rotorPart(item.partId);if(hit)showCutterMenu({...hit,point:hit.p,distance:hit.p.distanceTo(V(...camera))});return;}
+ if(action==='settings'&&item.kind==='structure'){switchPanelTab('cube');return;}
  if(action==='settings'&&item.kind==='rail'){
   const car=railCarFor(item.source);if(car)railSettingsMenu(car);else railMenu(partPose(item.source.owner||item.source,item.source.railCells[0]));return;
  }
@@ -13146,7 +13287,7 @@ function paintDirectory(time){
  }
  if(time<state.nextThumb)return;
  const pending=state.ui.nextThumb();if(!pending)return;
- const entry=state.items.get(pending.key);
+ const entry=state.listing.get(pending.key);
  if(entry)pending.row.painted=paintDirectoryModel(entry,pending.row.thumb);
  state.nextThumb=time+100;state.lastWasDetail=false;
 }
@@ -13279,6 +13420,7 @@ function trajectoryStopForGroups(component,reason='Control manual · recorrido d
  if(!trajectorySystem)return;for(const [id,run]of trajectorySystem.followers)if(run.drive.component?.some(g=>component.includes(g)))trajectorySystem.stop(id,reason);
 }
 function onTrajectoryPartChanged(g,part){
+ mechanismDirectory.catalog=null;
  if(!groups.includes(g))return false;
  if(part.mood.trajectory)getTrajectorySystem().register(g,part);else trajectorySystem?.unregister(part.id);
  redraw=true;return true;
@@ -13435,12 +13577,12 @@ function trajectoryPanelAction(id,action,payload={}){
 function showTrajectoryMenu(hit){
  const receiver=hit.part.mood.trajectory.role==='receiver',route=getTrajectorySystem().routeFor(hit.part.id),active=trajectorySystem.followers.has(hit.part.id);
  openCommandMenu(partPose(hit.g,hit.part).p,receiver?'Receptor de trayectoria':'Cubo de trayectoria',[
-  {label:'Configurar recorrido…',run:()=>openTrajectoryPanel(hit.part.id)},
-  ...(receiver&&route?[{label:active?'Detener recorrido':'Iniciar recorrido',run:()=>{const result=trajectoryPanelAction(hit.part.id,active?'stop':'run');announce(result.message);captureMouse();}}]:[]),
-  {label:'Tomar '+(receiver?'mecanismo':'cubo'),disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
-  {label:'Separar pieza…',run:()=>openDetachMenu(hit)},
+  {path:'configure',label:'Configurar recorrido…',run:()=>openTrajectoryPanel(hit.part.id)},
+  ...(receiver&&route?[{path:'operate',label:active?'Detener recorrido':'Iniciar recorrido',run:()=>{const result=trajectoryPanelAction(hit.part.id,active?'stop':'run');announce(result.message);captureMouse();}}]:[]),
+  {path:'move',label:'Tomar '+(receiver?'mecanismo':'cubo'),disabled:!canCarry(rotorConnectedGroups([hit.g]))||hit.distance>2.8,run:()=>takeSelection(hit)},
+  detachBranch(hit,'Separar pieza…'),
   {label:'Cerrar',run:()=>captureMouse()}
- ]);
+ ],null,hit.g);
 }
 function trajectoryDraftHint(){
  if(!trajectoryDraft)return '';
@@ -14820,14 +14962,18 @@ function updateBlueprints(dt){
 function alphaSceneSnapshot(){return {coolers:coolers.map(c=>({p:[c.p.x,c.p.z],capacity:c.capacity,enabled:c.enabled})),blueprints:blueprints.map(b=>({shape:b.shape,p:[b.p.x,b.p.z],height:Math.max(0,b.p.y-.002),angle:2*Math.atan2(b.q.y,b.q.w),quarterTurns:((Math.round(2*Math.atan2(b.q.y,b.q.w)/(Math.PI/2))%4)+4)%4,...(b.conveyorLink?{conveyorLink:b.conveyorLink}:{})}))};}
 function clearAlphaScene(){for(const b of [...blueprints])cancelBlueprint(b);for(const c of [...coolers])removeCooler(c);for(const b of buttonBodies)world.removeBody(b);buttonBodies.length=0;document.querySelector('#completion-panel').hidden=true;}
 function restoreAlphaScene(data){if(!data)return;for(const d of data.coolers||[]){const c=createCooler(V(d.p[0],0,d.p[1]));if(c){c.capacity=d.capacity;c.enabled=d.enabled;}}for(const d of data.blueprints||[]){const bp=placeBlueprint(d.shape,V(d.p[0],0,d.p[1]),{height:d.height??0,angle:d.angle,quarterTurns:d.quarterTurns??0});if(bp&&Number.isSafeInteger(d.conveyorLink))bp.conveyorLink=d.conveyorLink;}}
-function showSavedShapes(point,category=null){
- if(!category){openCommandMenu(point,'Formas guardadas',[
-  {label:'Formas · '+savedShapes.length,run:()=>showSavedShapes(point,'shapes')},
-  {label:'Mecanismos · '+savedMechanisms.length+' guardados + planos iniciales',run:()=>showSavedShapes(point,'mechanisms')},
-  {label:'Cerrar',run:()=>captureMouse()}
- ]);return;}
+function savedShapeItems(point,category){
+ if(!category)return [['shapes','Formas · '+savedShapes.length],['mechanisms','Mecanismos · '+savedMechanisms.length+' guardados + planos iniciales']]
+  .map(([kind,label])=>({label,children:()=>savedShapeItems(point,kind),run:()=>showSavedShapes(point,kind)}));
  const mechanisms=category==='mechanisms',records=mechanisms?[...builtInMechanismRecipes(),...savedMechanisms]:savedShapes;
- openCommandMenu(point,mechanisms?'Mecanismos':'Formas',records.map(record=>({label:record.name+' · '+(mechanisms?mechanismPartCount(record):record.parts.length)+' piezas',run:()=>{beginBlueprintPlacement(mechanisms?mechanismBlueprintShape(record):record);}})).concat(!records.length?[{label:'Guarda una estructura para verla aquí',disabled:true,run:()=>{}}]:[],[{label:'← Categorías',run:()=>showSavedShapes(point)},{label:'Cerrar',run:()=>captureMouse()}]));
+ return records.length?records.map(record=>({label:record.name+' · '+(mechanisms?mechanismPartCount(record):record.parts.length)+' piezas',
+  run:()=>beginBlueprintPlacement(mechanisms?mechanismBlueprintShape(record):record)})):[{label:'Guarda una estructura para verla aquí',disabled:true}];
+}
+function showSavedShapes(point,category=null){
+ const items=savedShapeItems(point,category);
+ if(category)items.push({label:'← Categorías',run:()=>showSavedShapes(point)});
+ items.push({label:'Cerrar',run:()=>captureMouse()});
+ openCommandMenu(point,category?(category==='mechanisms'?'Mecanismos':'Formas'):'Formas guardadas',items);
 }
 function alphaHit(max=4,dir=direction()){
  const o=V(...camera);let best=max,hit=null;
@@ -15446,7 +15592,7 @@ function drawStoryGlass(){
 const storyTargetMesh=buildLathe([[.88,.006],[1,.006]],72);
 function clearNarrativeScene(){
  endDirectoryObservation();
- Object.assign(mechanismDirectory,{catalog:null,items:null,key:null,view:'list',presentation:null,lastImage:null});
+ Object.assign(mechanismDirectory,{catalog:null,items:null,listing:null,folderKey:null,folderAnchor:null,key:null,view:'list',presentation:null,lastImage:null});
  mechanismDirectory.ui?.reconcile(new Map());
  clearEquipmentFinishes();
  if(automationMission&&!missionRestoring)missionDeactivate();
@@ -15464,7 +15610,7 @@ function clearNarrativeScene(){
  closeWorkshopPanel(false);cancelShelfPlacement();cancelUnitCreation();
  workshopBench=null;contactStates.clear();rotorContactStates.clear();
  closeUnitRadial(false);
- releaseQubit();story.preserveGrip=false;clearCampaign();clearStoryWalls();clearPuzzleScene();puzzle.active=false;puzzle.savedLab=null;setRoom();puzzle.delivery=null;clearSelection();speech.queue.length=0;for(const slot of speech.slots)clearSpeechSlot(slot);hideStoryDialogue();storyObjective('');ui.marker.hidden=true;story.guideId=null;story.phaseTime=0;story.dropAligned=false;story.lost=0;story.arrival=0;story.routeIssued=false;story.phase='idle';ui.top.style.height='0';ui.bottom.style.height='0';canvas.style.filter='none';document.querySelector('#notice').textContent='';document.querySelector('#wake-screen').hidden=true;
+ releaseQubit();story.preserveGrip=false;clearCampaign();clearStoryWalls();clearPuzzleScene();puzzle.active=false;puzzle.savedLab=null;setRoom();puzzle.delivery=null;clearSelection();speech.queue.length=0;for(const slot of speech.slots)clearSpeechSlot(slot);hideStoryDialogue();storyObjective('');ui.marker.hidden=true;story.guideId=null;story.phaseTime=0;story.dropAligned=false;story.lost=0;story.arrival=0;story.routeIssued=false;story.phase='idle';ui.top.style.height='0';ui.bottom.style.height='0';canvas.style.filter='none';dismissGameTip();document.querySelector('#wake-screen').hidden=true;
 }
 function rememberLab(){
  if(automationMission)return;
@@ -15477,7 +15623,7 @@ function storyGuide(){return groups.find(g=>g.parts.some(p=>p.id===story.guideId
 function spawnGuide(floating=true){const g=addQubit(floating?[0,1.49,2.45]:[-.85,HALF+.004,.3],1);story.guideId=g.parts[0].id;g.parts[0].mood.name='Q-bit';g.storyFloat=floating;if(floating){g.body.type=CANNON.Body.KINEMATIC;g.body.updateMassProperties();const m=g.parts[0].mood;m.energy=.12;m.state='restless';m.reason='acalorado';m.restLeft=120;m.agitation=.8;}return g;}
 function ensureTutorialCooler(){if(!story.cooler||!coolers.includes(story.cooler)){story.cooler=createCooler(V(-1.05,0,2.28));if(story.cooler){story.cooler.coolSeconds=4.5;story.cooler.capacity=1;story.cooler.storyOwned=true;}}}
 function beginIntro(replay=false){
- if(!rememberLab())return false;clearNarrativeScene();applyStageDefaults();gameScene('intro');gameMode('playing');story.phase=replay?'pickup':'invocation';story.elapsed=0;story.started=true;story.moved=false;story.guideSeen=0;story.cooler=null;spawnGuide();ensureTutorialCooler();position.splice(0,3,0,EYE_HEIGHT,1.3);yaw=replay?Math.PI:0;pitch=replay?-.16:0;camera.splice(0,3,...position);story.moveOrigin=null;document.querySelector('#notice').textContent='';
+ if(!rememberLab())return false;clearNarrativeScene();applyStageDefaults();gameScene('intro');gameMode('playing');story.phase=replay?'pickup':'invocation';story.elapsed=0;story.started=true;story.moved=false;story.guideSeen=0;story.cooler=null;spawnGuide();ensureTutorialCooler();position.splice(0,3,0,EYE_HEIGHT,1.3);yaw=replay?Math.PI:0;pitch=replay?-.16:0;camera.splice(0,3,...position);story.moveOrigin=null;dismissGameTip();
  buildWhiteRooms();
  if(replay){ui.veil.style.opacity='0';askPickup('Va de nuevo. Esta vez sin crear el universo.');}
  else{ui.veil.style.opacity='1';ui.top.style.height='52%';ui.bottom.style.height='52%';beginCreationNarration();}
@@ -17453,10 +17599,10 @@ function openShelfMenu(shelf,cellIndex=0){
  if(!shelves.includes(shelf))return false;const cell=shelf.cells[cellIndex],plan=shelfSelectionPlan(shelf,cellIndex),count=shelfCellCount(cell);
  const action=fn=>()=>{fn();captureMouse();};openCommandMenu(shelfCellPoint(shelf,cellIndex,true),'Compartimento '+(cellIndex+1)+' · '+shelfCellName(cell)+' · '+count+'/50',[
   {label:plan.ok?(plan.ores?'Guardar '+plan.ores.length+' minerales':'Guardar selección · '+plan.items.length+' elemento'+(plan.items.length===1?'':'s')):plan.error,disabled:!plan.ok,run:action(()=>storeShelfSelection(shelf,cellIndex))},
-  {label:'Retirar 1',disabled:count<1,run:action(()=>withdrawShelf(shelf,cellIndex,1))},
-  {label:'Retirar tanda de '+Math.min(5,count||5),disabled:count<2,run:action(()=>withdrawShelf(shelf,cellIndex,Math.min(5,count)))},
-  {label:'Retirar todo · '+count,disabled:count<2,run:action(()=>withdrawShelf(shelf,cellIndex,count))},
-  ...(mineralFarm&&farmAvailable()?[{label:'Usar compartimento como acopio común',run:action(()=>farmDesignateShelf(shelf,cellIndex))}]:[]),
+  {path:'extract',label:'Retirar 1',disabled:count<1,run:action(()=>withdrawShelf(shelf,cellIndex,1))},
+  {path:'extract',label:'Retirar tanda de '+Math.min(5,count||5),disabled:count<2,run:action(()=>withdrawShelf(shelf,cellIndex,Math.min(5,count)))},
+  {path:'extract',label:'Retirar todo · '+count,disabled:count<2,run:action(()=>withdrawShelf(shelf,cellIndex,count))},
+  ...(mineralFarm&&farmAvailable()?[{path:'configure',label:'Usar compartimento como acopio común',run:action(()=>farmDesignateShelf(shelf,cellIndex))}]:[]),
   ...(pocketInPlay()?[{label:'Abrir repisa y mochila',run:()=>openStorage({shelf,index:cellIndex})}]:[]),
   {label:'Eliminar repisa…',run:()=>requestDeleteShelf(shelf)},
   {label:'Cerrar',run:()=>captureMouse()}
@@ -17838,8 +17984,8 @@ function railSnap(source,target,limit){
  }
  return best;
 }
-function railMountMenu(guide,cell){
- const point=partPose(guide,cell).p,choices=[];
+function railMountItems(guide,cell){
+ const choices=[];
  for(const host of groups){
   if(host===guide||cubeIsHeld(host))continue;
   const candidate=railMountSnap(guide,host,.46,cell);if(!candidate)continue;
@@ -17851,7 +17997,7 @@ function railMountMenu(guide,cell){
   }});
  }
  choices.sort((a,b)=>a.distance-b.distance);
- openCommandMenu(point,'Montar el riel en un soporte',choices.slice(0,10).concat(!choices.length?[{label:'Acerca un cubo al dorso o a un costado',disabled:true}]:[],[{label:'Volver',run:()=>railMenu(partPose(guide,cell))}]));
+ return choices.length?choices.slice(0,10):[{label:'Acerca un cubo al dorso o a un costado',disabled:true}];
 }
 // Rebuild the changed rigid bodies, retaining the identity and sockets of
 // every native mechanism. Each piece departs with the velocity of its origin.
@@ -18158,42 +18304,42 @@ function railWorkshopMake(id,kind){
 function railMenu(hit){
  const picked=railTrackAt(hit.g,hit.part),guide=picked||railGuideFor(hit),car=picked?railCarFor(guide):hit;
  const s=car?.part.mood.rail,point=partPose(hit.g,hit.part).p,items=[];
- const item=(label,fn,disabled=false)=>items.push({label,disabled,run:()=>{fn();captureMouse();}});
+ const item=(path,label,fn,disabled=false)=>items.push({path,label,disabled,run:()=>{fn();captureMouse();}});
  if(guide){
   const baseCell=picked?hit.part:guide.railCells[0];
-  if(guide.owner)item('Desmontar riel del soporte',()=>railUnmount(guide),!!car&&s.phase!=='idle');
-  else items.push({label:'Montar riel en cubo o mecanismo…',disabled:!!car&&s.phase!=='idle',run:()=>railMountMenu(guide,baseCell)});
+  if(guide.owner)item('split','Desmontar riel del soporte',()=>railUnmount(guide),!!car&&s.phase!=='idle');
+  else items.push({path:'build',label:'Montar riel en cubo o mecanismo…',disabled:!!car&&s.phase!=='idle',children:()=>railMountItems(guide,baseCell)});
   const next=railNearby(guide,'guide');
   if(!car){
    const near=railNearby(guide,'car');
-   item('Encajar adaptador cercano',()=>railDock(guide,near),!near);
+   item('build','Encajar adaptador cercano',()=>railDock(guide,near),!near);
    if(!guide.owner){
-    item('Instalar en vertical',()=>railStand(guide,true));item('Instalar en horizontal',()=>railStand(guide,false));
-    item(railLocked(guide)?'Soltar fijación':'Fijar en esta posición',()=>railFix(guide,!railLocked(guide)));
+    item('build','Instalar en vertical',()=>railStand(guide,true));item('build','Instalar en horizontal',()=>railStand(guide,false));
+    item('build',railLocked(guide)?'Soltar fijación':'Fijar en esta posición',()=>railFix(guide,!railLocked(guide)));
    }
   }
-  item('Alargar en B con otro riel',()=>railExtend(guide,next),!next||!!car&&s.phase!=='idle');
+  item('build','Alargar en B con otro riel',()=>railExtend(guide,next),!next||!!car&&s.phase!=='idle');
   if(guide.railCells.length>3){
    const index=guide.railCells.indexOf(hit.part),cut=Math.max(3,index<0?guide.parts.length-3:Math.floor(index/3)*3);
-   item('Separar en '+cut+' + '+(guide.parts.length-cut)+' cubos',()=>railSplit(guide,cut),!!car&&s.phase!=='idle');
+   item('split','Separar en '+cut+' + '+(guide.parts.length-cut)+' cubos',()=>railSplit(guide,cut),!!car&&s.phase!=='idle');
   }
  }else{
   const candidates=[...railGuides].filter(g=>!railCarFor(g)&&railNearby(g,'car')?.part.id===car.part.id).sort((a,b)=>a.body.position.distanceTo(point)-b.body.position.distanceTo(point));
-  item('Encajar en el riel más cercano',()=>railDock(candidates[0],car),!candidates.length);
+  item('build','Encajar en el riel más cercano',()=>railDock(candidates[0],car),!candidates.length);
  }
  if(car){
-  items.push({label:'Configurar recorrido y carga…',run:()=>railSettingsMenu(car)});
+  items.push({path:'configure',label:'Configurar recorrido y carga…',children:()=>railSettingsPage(car)?.items||[{label:'El adaptador se retiró',disabled:true}],run:()=>railSettingsMenu(car)});
   if(guide){
-   item(s.phase==='idle'?'Ir a B':'Detener aquí',()=>railCommand(car,s.phase==='idle'?'out':'idle'));
-   item('Volver a A',()=>railCommand(car,'back'));item('Desencajar adaptador',()=>railUndock(car));
+   item('move',s.phase==='idle'?'Ir a B':'Detener aquí',()=>railCommand(car,s.phase==='idle'?'out':'idle'));
+   item('move','Volver a A',()=>railCommand(car,'back'));item('split','Desencajar adaptador',()=>railUndock(car));
   }
-  if(s.phase==='idle')items.push({label:'Montar bandeja o brazo…',run:()=>{
+  if(s.phase==='idle')items.push({path:'build',label:'Montar bandeja o brazo…',children:()=>{
    const choices=railMountCandidates(car).slice(0,8);
-   openCommandMenu(point,'Montar en la cara exterior',choices.map(c=>({label:c.label+' · #'+c.id,run:()=>{const fresh=railMountCandidates(car).find(o=>o.id===c.id);if(fresh)weld(fresh);captureMouse();}})).concat(!choices.length?[{label:'Acerca la base a la cara del adaptador',disabled:true}]:[],[{label:'Volver',run:()=>railMenu(hit)}]));
+   return choices.map(c=>({label:c.label+' · #'+c.id,run:()=>{const fresh=railMountCandidates(car).find(o=>o.id===c.id);if(fresh)weld(fresh);captureMouse();}})).concat(!choices.length?[{label:'Acerca la base a la cara del adaptador',disabled:true}]:[]);
   }});
  }
  items.push({label:'Cerrar',run:()=>captureMouse()});
- openCommandMenu(point,guide?'Riel · '+guide.parts.length+' cubos'+(car?' · '+(car.g.railStatus||railPhaseLabel(s,guide)):''):'Adaptador de riel',items);
+ openCommandMenu(point,guide?'Riel · '+guide.parts.length+' cubos'+(car?' · '+(car.g.railStatus||railPhaseLabel(s,guide)):''):'Adaptador de riel',items,null,hit.g);
 }
 function railPhaseLabel(s,guide){
  if(s.phase==='idle')return s.travel<.0001?'En A':s.travel>=railFrame(guide).length-.0001?'En B':'Detenido';
@@ -18204,12 +18350,12 @@ function railPieceName(id){
  const cargo=cargos.find(c=>c.id===-id);
  return minerals.pocketName(cargo?.mineral||'cargo')+' #'+(-id);
 }
-function railSettingsMenu(car){
- const live=rotorPart(car.part.id);if(!live||live.part.mood.rail?.kind!=='car')return;
+function railSettingsPage(car){
+ const live=rotorPart(car.part.id);if(!live||live.part.mood.rail?.kind!=='car')return null;
  const s=live.part.mood.rail,guide=railGuideFor(live),load=railLoad(live),peers=railPartners(live);
- const choose=(label,field,values)=>({label,run:()=>openCommandMenu(live.p,label,values.map(([v,name])=>({label:(s[field]===v?'✓ ':'')+name,run:()=>{
+ const choose=(label,field,values)=>({label,disabled:!values.length,children:()=>values.map(([v,name])=>({label:(s[field]===v?'✓ ':'')+name,run:()=>{
   railSet(live,field==='action'?{action:v,watch:null}:{[field]:v});railSettingsMenu(live);
- }})).concat([{label:'Volver',run:()=>railSettingsMenu(live)}]))});
+ }}))});
  const items=[
   choose('Velocidad · '+s.speed+' cm/s','speed',[3,6,12,24,40,60].map(n=>[n,n+' cm/s'])),
   choose('Capacidad de este riel · '+s.capacity+' u','capacity',[1,4,8,16,32,64].map(n=>[n,n+' u'])),
@@ -18221,16 +18367,19 @@ function railSettingsMenu(car){
   if(s.action==='piece'){
    const chosen=new Set(s.pieces||[]);
    const ids=[...new Set([...values.map(v=>v[0]),...chosen])];
-   items.push({label:'Piezas a retirar · '+chosen.size,run:()=>openCommandMenu(live.p,'Elegir piezas de la bandeja',
+   items.push({label:'Piezas a retirar · '+chosen.size,disabled:!ids.length,children:()=>
     ids.map(id=>({label:(chosen.has(id)?'✓ ':'')+railPieceName(id),run:()=>{
      if(chosen.has(id))chosen.delete(id);else chosen.add(id);
      railSet(live,{pieces:[...chosen]});railSettingsMenu(live);
-    }})).concat([{label:'Volver',run:()=>railSettingsMenu(live)}]))});
+    }}))});
   }else items.push(choose('Elegir '+(s.action==='signal'?'sensor':'brazo')+(s.watch?' · #'+s.watch:''),'watch',values));
   if(!values.length)items.push({label:s.action==='piece'?'Apoya el cubo en la bandeja':s.action==='signal'?'Instala un sensor en la sala':'Instala un brazo en la sala',disabled:true});
  }
- items.push({label:'Volver al riel',run:()=>railMenu(live)});
- openCommandMenu(live.p,(guide?railPhaseLabel(s,guide)+' · ':'')+formatWeight(load.total)+' / '+(peers.length?peers.reduce((n,p)=>n+p.part.mood.rail.capacity,0):s.capacity)+' u',items);
+ return {live,items,title:'Recorrido del riel · '+(guide?railPhaseLabel(s,guide)+' · ':'')+formatWeight(load.total)+' / '+(peers.length?peers.reduce((n,p)=>n+p.part.mood.rail.capacity,0):s.capacity)+' u'};
+}
+function railSettingsMenu(car){
+ const page=railSettingsPage(car);if(!page)return;
+ openCommandMenu(page.live.p,page.title,[...page.items,{label:'Volver al riel',run:()=>railMenu(page.live)}]);
 }
 
 function setupWorkshop(){
@@ -18329,7 +18478,7 @@ function createExternalBattery(id,count){
  const error=batteryWorkshopCheck(id,count);if(error){announce(error);return false;}
  const hit=rotorPart(id),parts=hit.g.parts,packId=Math.min(...parts.map(p=>p.id));
  for(const part of parts){const storedJ=part.mood.energy*gameBatteryCapacity(part);part.mood.externalBattery={version:1,ownerId:part.id,packId,enabled:false};delete part.mood.workshop;linkedSensorParts.delete(part);delete part.mood.sensorLink;part.mood.energy=clamp(storedJ/externalBatteryCapacity(part),0,1);Object.assign(part.mood,{state:'neutral',blend:[1,0,0],agitation:0,restLeft:0,reason:'',idle:0});}
- invalidatePowerSupplyCache();
+ mechanismDirectory.catalog=null;invalidatePowerSupplyCache();
  automationIntervention();clearRotorSelection();multiSelection=[];selected={g:hit.g,part:hit.part};redraw=true;
  if(automationMission){automationMission.batteries.push(parts.map(p=>p.id));missionObserve();}
  announce('Batería '+['','I','II','III'][count]+' creada · conserva su carga · actívala después de acoplarla');return true;
@@ -18350,7 +18499,7 @@ function restoreExternalBattery(id){
  const scale=batterySceneScale(),charges=pack.parts.map(p=>({part:p,joules:p.mood.energy*externalBatteryCapacity(p),capacity:QBitsWorkshop.batteryCapacity(p)*scale}));
  if(charges.some(x=>x.joules>x.capacity+1e-8)){announce('La carga supera la reserva de los cubos normales. Usa energía antes de restaurarlos.');return false;}
  for(const {part,joules,capacity}of charges){delete part.mood.externalBattery;part.mood.energy=clamp(joules/capacity,0,1);}
- invalidatePowerSupplyCache();
+ mechanismDirectory.catalog=null;invalidatePowerSupplyCache();
  automationIntervention();redraw=true;announce('Cubos restaurados · materia y energía conservadas');return true;
 }
 function showExternalBatteryGuide(id=null){
@@ -18369,16 +18518,16 @@ function showExternalBatteryMenu(id){
  const hit=rotorPart(id),info=externalBatteryPackInfo(id);if(!hit||!info)return;
  const power=mechanismPowerScope(hit);
  selected={g:hit.g,part:hit.part};const items=[
-  {label:info.percent+' % · '+(info.enabled?'activa':'apagada'),disabled:true,run:()=>{}},
-  {label:info.enabled?'Apagar batería':'Activar batería',run:()=>{toggleExternalBattery(id,!info.enabled);showExternalBatteryMenu(id);}},
-  {label:'Encender todas las baterías',disabled:power.batteriesActive||certifiedAutomation(),run:()=>{setMechanismPower(id,true,{batteriesOnly:true});showExternalBatteryMenu(id);}},
-  {label:'Apagar todas las baterías',disabled:!power.batteries.some(p=>externalBatteryState(p).enabled)||certifiedAutomation(),run:()=>{setMechanismPower(id,false,{batteriesOnly:true});showExternalBatteryMenu(id);}},
-  {label:'Tomar batería / mecanismo',disabled:!canCarry([hit.g])||hit.p.distanceTo(V(...camera))>2.8,run:()=>{multiSelection=[];takeSelection({...hit,point:hit.p,distance:hit.p.distanceTo(V(...camera))});}},
-  {label:'Guardar mecanismo con batería',run:()=>{saveMechanism(hit.g);captureMouse();}},
-  {label:'Cómo conectar y recargar…',run:()=>showExternalBatteryGuide(id)}
+  {note:true,label:info.percent+' % · '+(info.enabled?'activa':'apagada'),disabled:true,run:()=>{}},
+  {path:'operate',label:info.enabled?'Apagar batería':'Activar batería',run:()=>{toggleExternalBattery(id,!info.enabled);showExternalBatteryMenu(id);}},
+  {path:'operate',label:'Encender todas las baterías',disabled:power.batteriesActive||certifiedAutomation(),run:()=>{setMechanismPower(id,true,{batteriesOnly:true});showExternalBatteryMenu(id);}},
+  {path:'operate',label:'Apagar todas las baterías',disabled:!power.batteries.some(p=>externalBatteryState(p).enabled)||certifiedAutomation(),run:()=>{setMechanismPower(id,false,{batteriesOnly:true});showExternalBatteryMenu(id);}},
+  {path:'move',label:'Tomar batería / mecanismo',disabled:!canCarry([hit.g])||hit.p.distanceTo(V(...camera))>2.8,run:()=>{multiSelection=[];takeSelection({...hit,point:hit.p,distance:hit.p.distanceTo(V(...camera))});}},
+  {path:'store',label:'Guardar mecanismo con batería',run:()=>{saveMechanism(hit.g);captureMouse();}},
+  {path:'configure',label:'Cómo conectar y recargar…',run:()=>showExternalBatteryGuide(id)}
  ];
- if(hit.g.parts.length>1)items.push({label:'Separar piezas…',run:()=>openDetachMenu(hit)});
- if(onWorkshop(hit.p))items.push({label:'Restaurar cubos en el taller',run:()=>{restoreExternalBattery(id);captureMouse();}});
+ if(hit.g.parts.length>1)items.push(detachBranch(hit,'Separar piezas…'));
+ if(onWorkshop(hit.p))items.push({path:'split',label:'Restaurar cubos en el taller',run:()=>{restoreExternalBattery(id);captureMouse();}});
  items.push({label:'Cerrar',run:()=>captureMouse()});openCommandMenu(hit.p,info.label,items,hit.g);
 }
 function workshopPanelSnapshot(){
@@ -18795,7 +18944,7 @@ function adaptCutter(hit){
  if(!canAdaptCutter(hit)){announce('Usa un cubo libre, sin otras adaptaciones.');return false;}
  const cfg=defaultCutterConfig();
  if(hit.point){const pose=partPose(hit.g,hit.part),local=pose.q.inverse().vmult(sub(hit.point,pose.p));cfg.face=unitProfile('cube').faceNormals.reduce((best,n,i,all)=>n.dot(local)>all[best].dot(local)?i:best,0);}
- hit.part.mood.cutter=cfg;redraw=true;announce('Láser adaptado · coloca otro cubo láser enfrente para activar el corte');return true;
+ hit.part.mood.cutter=cfg;mechanismDirectory.catalog=null;redraw=true;announce('Láser adaptado · coloca otro cubo láser enfrente para activar el corte');return true;
 }
 function cutterLocalCenter(cfg){return unitProfile('cube').faceCenters[cfg.face];}
 function cutterPose(hit){
@@ -18989,13 +19138,13 @@ function showCutterMenu(hit){
  const live=rotorPart(hit.part.id);if(!live||!validCutterConfig(live.part.mood.cutter))return;
  const run=cutterRuns.get(live.part.id),active=!!run?.enabled,point=partPose(live.g,live.part).p;
  openCommandMenu(point,'Láser de corte · '+(run?.status||'Apagado'),[
-  {label:active?'Detener láser':'Iniciar láser',run:()=>{setCutterEnabled(live.part.id,!active,{manualStop:active});captureMouse();}},
-  {label:'Automático: cubo → pirámide → triangular → desaparición',disabled:true,run:()=>{}},
-  {label:'Dos caras enfrentadas · máximo 1,5 m · 8 J por corte',disabled:true,run:()=>{}},
-  {label:'Tomar cubo / conjunto',disabled:!canCarry(rotorConnectedGroups([live.g]))||hit.distance>2.8,run:()=>{setCutterEnabled(live.part.id,false);takeSelection({...live,point,distance:hit.distance});}},
-  {label:'Guardar mecanismo',run:()=>{saveMechanism(live.g);captureMouse();}},
-  {label:'Retirar láser · conservar cubo',run:()=>{setCutterEnabled(live.part.id,false);delete live.part.mood.cutter;captureMouse();redraw=true;}},
-  {label:'Separar pieza…',run:()=>openDetachMenu({...live,point,distance:hit.distance})},
+  {path:'operate',label:active?'Detener láser':'Iniciar láser',run:()=>{setCutterEnabled(live.part.id,!active,{manualStop:active});captureMouse();}},
+  {note:true,label:'Automático: cubo → pirámide → triangular → desaparición',disabled:true,run:()=>{}},
+  {note:true,label:'Dos caras enfrentadas · máximo 1,5 m · 8 J por corte',disabled:true,run:()=>{}},
+  {path:'move',label:'Tomar cubo / conjunto',disabled:!canCarry(rotorConnectedGroups([live.g]))||hit.distance>2.8,run:()=>{setCutterEnabled(live.part.id,false);takeSelection({...live,point,distance:hit.distance});}},
+  {path:'store',label:'Guardar mecanismo',run:()=>{saveMechanism(live.g);captureMouse();}},
+  {path:'split',label:'Retirar láser · conservar cubo',run:()=>{setCutterEnabled(live.part.id,false);delete live.part.mood.cutter;mechanismDirectory.catalog=null;captureMouse();redraw=true;}},
+  detachBranch({...live,point,distance:hit.distance},'Separar pieza…'),
   {label:'Cerrar',run:()=>captureMouse()}
  ],live.g);
 }
@@ -19313,10 +19462,10 @@ function openProductionMenu(dir=direction()){
  const s=story.scene==='campaign'&&story.campaign?.production;if(!s||story.mode!=='playing'||story.transition)return false;
  const hit=rayPuzzleBox(V(...camera),dir,{min:sub(s.control,V(.25,.3,.2)),max:add(s.control,V(.25,.3,.2))},3.5);if(hit===null)return false;
  openCommandMenu(s.control,'Línea · dosificador y lote finito',[
-  {label:s.started?'Lote iniciado':'Iniciar lote',disabled:s.started||s.failed,run:()=>{startProduction();captureMouse();}},
-  ...[.8,1.2,1.8,2.4].map(interval=>({label:(s.interval===interval?'✓ ':'')+'Intervalo · '+interval+' s a 30 rpm',disabled:s.started,run:()=>{s.interval=interval;captureMouse();announce('Intervalo del dosificador: '+interval+' s');}})),
-  {label:'Reiniciar lote · reponer reserva inicial',run:()=>{const reset=resetProduction();captureMouse();announce(reset?'Lote nuevo. E en el control para iniciar.':s.reason);}},
-  {label:'Motor · velocidad, fuerza y energía…',run:()=>showRotorRotation(s.rotor)},
+  {path:'operate',label:s.started?'Lote iniciado':'Iniciar lote',disabled:s.started||s.failed,run:()=>{startProduction();captureMouse();}},
+  ...[.8,1.2,1.8,2.4].map(interval=>({path:'configure/timing',label:(s.interval===interval?'✓ ':'')+'Intervalo · '+interval+' s a 30 rpm',disabled:s.started,run:()=>{s.interval=interval;captureMouse();announce('Intervalo del dosificador: '+interval+' s');}})),
+  {path:'operate',label:'Reiniciar lote · reponer reserva inicial',run:()=>{const reset=resetProduction();captureMouse();announce(reset?'Lote nuevo. E en el control para iniciar.':s.reason);}},
+  {path:'configure',label:'Motor · velocidad, fuerza y energía…',run:()=>showRotorRotation(s.rotor)},
   {label:'Cerrar',run:()=>captureMouse()}
  ]);return true;
 }
@@ -19791,7 +19940,7 @@ function startCullingBenchmark(){
  resetGameInputs();cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.stats=true;cullingLab.result=null;cullingLab.lastFrame=null;
  cullingLab.gpu?.dispose();cullingLab.gpu=null;
  cullingLab.benchmark={phase:0,frame:0,enabled:false,order:[false,true,true,false],off:[],on:[],config:{width:canvas.width,height:canvas.height,shadows:visuals.shadows,style:visuals.style,pieces:scenePartCount()}};
- panel.hidden=true;menu.hidden=true;commandMenu.hidden=true;resetSimulationClock();redraw=true;updateCullingHud(true);return true;
+ panel.hidden=true;closeDetachMenu(false);closeCommandMenu(false);resetSimulationClock();redraw=true;updateCullingHud(true);return true;
 }
 function finishCullingBenchmark(cancelled=false){
  const bench=cullingLab.benchmark;if(!bench)return;
@@ -20485,6 +20634,9 @@ function createBenchmarkRoom(){
 touchNavigation=window.QBitsTouchNavigation.create(document,canvas,{
  visible:()=>story.ready&&story.mode==='playing'&&!storySuspended()&&!story.transition&&storyLookAllowed()&&!settingsScreen?.isOpen&&!hudInputActive&&
   (panel.hidden||tabletTab==='inventory'&&!!storageContext&&(!!storageContext.shelf||!pocketHasFamily(storageContext.family))),
+ context:()=>{if(storyActionAllowed()&&story.scene!=='intro'&&!playBenchmark?.active){
+  onCanvasMouseDown({button:2,clientX:canvas.clientWidth/2,clientY:canvas.clientHeight/2,preventDefault(){}});
+ }},
  dragMouse:()=>!!playBenchmark?.active,
  start:()=>{gamepadActive=false;noteSaveActivity();},
  look(dx,dy){
@@ -22593,28 +22745,28 @@ function farmMenu(f=farmFocus||mineralFarm){
  if(!mineralFarm||!farmAvailable()||!farmBeds().includes(f))return false;
  if(!panel.hidden)stowTablet();
  farmFocus=f;
- const items=[],action=(label,run,disabled=false)=>items.push({label,disabled,run:()=>{run();captureMouse();farmUpdateHud();}});
- if(f.phase==='charging'||f.phase==='waiting')action(farmCinema?'Volver a mi vista':'Ver condensación de cerca',()=>{farmCinema=!farmCinema;farmViewTime=0;});
+ const items=[],action=(path,label,run,disabled=false)=>items.push({path,label,disabled,run:()=>{run();captureMouse();farmUpdateHud();}});
+ if(f.phase==='charging'||f.phase==='waiting')action('inspect',farmCinema?'Volver a mi vista':'Ver condensación de cerca',()=>{farmCinema=!farmCinema;farmViewTime=0;});
  if(f.wall){
   const beds=farmBeds(),n=beds.indexOf(f)+1,near=farmWallPoint(f,0,0,0).distanceTo(V(...camera))<=3;
-  action(f.autoCycle?'Cambiar a una tanda':'Activar automático',()=>farmWallSetAutomatic(f,!f.autoCycle));
-  if(!f.autoCycle&&f.phase==='harvest')action('Iniciar otra cosecha',()=>farmStartCycle(f),f.dispenser.length>0||f.crew.some(id=>!id));
-  if(f.available||f.dispenser.length)action('Recoger todo de la ranura',()=>farmWallCollect(f,true),!near);
+  action('operate',f.autoCycle?'Cambiar a una tanda':'Activar automático',()=>farmWallSetAutomatic(f,!f.autoCycle));
+  if(!f.autoCycle&&f.phase==='harvest')action('operate','Iniciar otra cosecha',()=>farmStartCycle(f),f.dispenser.length>0||f.crew.some(id=>!id));
+  if(f.available||f.dispenser.length)action('contents','Recoger todo de la ranura',()=>farmWallCollect(f,true),!near);
   if(beds.length>1)items.push({label:'Ver condensador '+(n%beds.length+1),run:()=>farmMenu(beds[n%beds.length])});
-  action('Cerrar',()=>{});openCommandMenu(farmWallPoint(f,0,0,.02),'Condensador mural '+n,items);return true;
+  action(null,'Cerrar',()=>{});openCommandMenu(farmWallPoint(f,0,0,.02),'Condensador mural '+n,items);return true;
  }
- if(f.phase==='forming')action('Reunir equipo · reintentar recorrido',()=>farmForm(f));
- if(f.phase==='harvest')action('Condensar minerales',()=>farmStartCycle(f));
- action('Llevar al borde · recogida manual',()=>farmChooseOrder('edge',f));
- action('Ruta directa a la rampa · envío automático',()=>farmChooseOrder('ramp',f),automationMission?.id==='A'&&!farmSaleCount());
- action('Marcar acopio en el suelo',()=>farmOpenDraft('stock'));
- if(mineralFarm.stockPoint)action('Llevar al acopio común',()=>farmChooseOrder('stock',f));
- if(f.order!=='manual')action('Detener transporte',()=>farmChooseOrder('manual',f));
- if(mineralFarm.tray.slots.length<8)action('Ampliar bandeja a '+(mineralFarm.tray.slots.length+2)+' puestos · Tienda',()=>openTabletStore('Mejoras'),mineralFarm.tray.phase!=='loading');
- if(mineralFarm.available)action('Retirar Q-bit · '+mineralFarm.available+' pendientes',()=>farmWithdraw());
+ if(f.phase==='forming')action('operate','Reunir equipo · reintentar recorrido',()=>farmForm(f));
+ if(f.phase==='harvest')action('operate','Condensar minerales',()=>farmStartCycle(f));
+ action('move','Llevar al borde · recogida manual',()=>farmChooseOrder('edge',f));
+ action('move','Ruta directa a la rampa · envío automático',()=>farmChooseOrder('ramp',f),automationMission?.id==='A'&&!farmSaleCount());
+ action('move','Marcar acopio en el suelo',()=>farmOpenDraft('stock'));
+ if(mineralFarm.stockPoint)action('move','Llevar al acopio común',()=>farmChooseOrder('stock',f));
+ if(f.order!=='manual')action('operate','Detener transporte',()=>farmChooseOrder('manual',f));
+ if(mineralFarm.tray.slots.length<8)action('configure','Ampliar bandeja a '+(mineralFarm.tray.slots.length+2)+' puestos · Tienda',()=>openTabletStore('Mejoras'),mineralFarm.tray.phase!=='loading');
+ if(mineralFarm.available)action('contents','Retirar Q-bit · '+mineralFarm.available+' pendientes',()=>farmWithdraw());
  const beds=farmBeds();
  if(beds.length>1)items.push({label:'Ver condensador '+((beds.indexOf(f)+1)%beds.length+1),run:()=>farmMenu(beds[(beds.indexOf(f)+1)%beds.length])});
- action('Cerrar',()=>{});openCommandMenu(farmPoint(0,0,0,f),'Condensador '+(beds.indexOf(f)+1)+' · bandeja común',items);return true;
+ action(null,'Cerrar',()=>{});openCommandMenu(farmPoint(0,0,0,f),'Condensador '+(beds.indexOf(f)+1)+' · bandeja común',items);return true;
 }
 // Use the same local coordinates as the cabinet meshes. The wall opening clips
 // the controls at oblique angles. Only query Cannon after a ray enters a frame.

@@ -238,7 +238,7 @@ test('a moving and rotating support carries the dock through A–B, and a mid-st
 test('the guide menu mounts a stopped occupied kit and detaches the same guide and carriage from the support',()=>{
  const game=bank(),{t,sandbox}=game,r=rig(game,3,false),cell=r.guide.railCells[1],at=t.rotorPart(cell.id).p;
  const cube=t.addQubit([at.x+.02,at.y,at.z-S-.08]),id=cube.parts[0].id;
- function pick(word){const menu=sandbox.document.querySelector('#command-actions'),button=menu.children.find(b=>b.textContent.includes(word));assert(button,word);assert(!button.disabled);button.dispatchEvent({type:'click'});}
+ function pick(word){const button=createGame.commandButton(sandbox.document,text=>text.includes(word));assert(button,word);assert(!button.disabled);button.dispatchEvent({type:'click'});}
  t.railMenu(t.rotorPart(cell.id));pick('Montar riel en cubo o mecanismo');pick('#'+id);
  const chassis=t.rotorPart(id).g,guide=t.railGuideFor(r.car());assert.equal(guide.owner,chassis);assert.equal(chassis.body.type,1);
  near(r.car().p.distanceTo(t.railFrame(guide).origin),0);assert.equal(t.railMountSnap(guide.owner,r.car().g,.4),null);

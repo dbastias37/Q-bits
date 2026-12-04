@@ -17,8 +17,8 @@ function lab(){
  game.key=(type,code)=>doc.dispatchEvent({type,code,repeat:false});
  game.mouse=(type,button)=>(type==='mousedown'?t.canvas:doc).dispatchEvent({type,button,clientX:640,clientY:360});
  game.click=button=>{game.mouse('mousedown',button);game.mouse('mouseup',button);};
- game.menu=()=>doc.querySelector('#command-actions').children;
- game.act=label=>{const b=game.menu().find(button=>button.textContent===label);assert(b&&!b.disabled,label);b.click();};
+ game.menu=()=>t.getCommandState().items;
+ game.act=label=>{const b=createGame.commandButton(doc,label);assert(b&&!b.disabled,label);b.click();};
  game.row=(n,z=0)=>t.makeGroup(Array.from({length:n},(_,i)=>({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V(i*.09,.046,z),q:t.Q()})));
  return game;
 }
@@ -35,7 +35,7 @@ test('Ctrl brushes visible cubes once, persists after release and ignores a near
  const blocker=game.row(1,.45);game.aim(blocker.parts[0].id);game.key('keydown','ControlRight');t.updateTarget();game.key('keyup','ControlRight');
  assert.equal(t.livePartSelection().ids.size,2);game.click(2);
  assert.equal(t.storySuspended(),false);assert.equal(game.doc.querySelector('#command-title').textContent,'2 piezas marcadas');
- assert(!game.menu().some(b=>/familia/.test(b.textContent)),'whole-assembly actions never leak into a partial selection');
+ assert(!game.menu().some(item=>/familia/.test(item.label)),'whole-assembly actions never leak into a partial selection');
  game.act('Limpiar marcas');assert.equal(t.livePartSelection(),null);assert.equal(t.getSelected().g,g);
 });
 test('separate lifts only the marked connected piece, with names, energy, mass and the floor pose intact',()=>{
@@ -68,7 +68,7 @@ test('separate keeps disjoint islands in one carry selection without an invisibl
 });
 test('full selection allows explicit deletion, and clearing, changing target or stale menus cannot delete a replacement',()=>{
  const game=lab(),{t}=game,g=game.row(2),ids=partIds(g);game.aim(ids[0]);game.click(0);
- mark(game,ids);game.click(2);assert(game.menu().find(b=>b.textContent==='Separar piezas marcadas').disabled);
+ mark(game,ids);game.click(2);assert(game.menu().find(item=>item.label==='Separar piezas marcadas').disabled);
  game.act('Cerrar');assert.equal(t.livePartSelection().ids.size,2);game.key('keydown','KeyG');game.key('keyup','KeyG');
  assert(!t.livePartSelection());game.click(0);mark(game,ids);game.click(2);
  t.removeGroup(g);const replacement=game.row(2);game.act('Eliminar piezas marcadas');assert.deepEqual(allIds(t),partIds(replacement));

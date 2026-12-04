@@ -80,7 +80,7 @@ test('family pickup respects cached material weight and the configured carrying 
 
 test('Tomar familia from the context menu uses a latched physical hand until the next click',()=>{
  const game=setup(),{t,sandbox}=game,f=family(t,10),bodies=t.world.bodies.length;
- t.openFamilyMenu(f);const button=sandbox.document.querySelector('#command-actions').children.find(node=>/^Tomar familia/.test(node.textContent));assert(button,'context menu offers ordinary pickup');
+ t.openFamilyMenu(f);const button=createGame.commandButton(sandbox.document,'Tomar familia');assert(button,'context menu offers ordinary pickup');
  button.dispatchEvent({type:'click'});
  const held=t.getHeld();assert(held?.family===f,'menu pickup must hold this family');assert.equal(held.latched,true);assert(t.getFamilyPlacement()===null,'physical pickup must not enter a placement preview');assert.equal(t.world.bodies.length,bodies+1);
  mouse(game,'mouseup');assert(t.getHeld()===held,'menu pickup remains held after the menu click is released');
@@ -97,7 +97,7 @@ test('holding the primary button carries a campaign family with the ordinary lat
 
 test('context pickup explains the ordinary reach limit without creating a hand or placement tool',()=>{
  const game=setup(),{t,sandbox}=game,f=family(t,10,t.V(0,1,-2.2)),bodies=t.world.bodies.length;
- t.openFamilyMenu(f);const button=sandbox.document.querySelector('#command-actions').children.find(node=>/^Tomar familia/.test(node.textContent));assert(button);button.dispatchEvent({type:'click'});
+ t.openFamilyMenu(f);const button=createGame.commandButton(sandbox.document,'Tomar familia');assert(button);button.dispatchEvent({type:'click'});
  assert(t.getHeld()===null);assert(t.getFamilyPlacement()===null);assert.equal(t.world.bodies.length,bodies);assert.equal(t.world.constraints.length,0);
  assert.match(sandbox.document.querySelector('#notice').textContent,/Acércate a la familia/);assert.equal(t.familyInventoryCount(),10);
 });

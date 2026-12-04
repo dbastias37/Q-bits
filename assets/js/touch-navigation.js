@@ -73,6 +73,7 @@
    if(dx||dy)controls.look(dx*unit,dy*unit);
    e.preventDefault();
   });
+  node('context').addEventListener('click',()=>{if(shown&&settings.hidden)controls.context?.();});
   sprint.addEventListener('click',()=>{if(shown)setFast(!fast);});
   config.addEventListener('click',()=>{
    if(!settings.hidden){closeSettings();return;}

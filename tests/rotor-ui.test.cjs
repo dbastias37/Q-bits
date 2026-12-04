@@ -42,10 +42,10 @@ test('a standalone Enganche can be saved from the bank as a mechanism',()=>{
 });
 test('right-click rotation submenu has both directions and an explicit mobile-side selector',()=>{
  const game=lab(),{t}=game,rotor=t.spawnRotor();t.showRotorRotation(rotor);
- const buttons=node(game,'command-actions').children;
- for(const label of ['Sentido horario','Sentido antihorario','Elegir lado que gira…'])assert(buttons.some(b=>b.textContent===label));
- buttons.find(b=>b.textContent==='Elegir lado que gira…').dispatchEvent({type:'click'});
- node(game,'command-actions').children.find(b=>b.textContent.includes('Girar lado A')).dispatchEvent({type:'click'});assert.equal(rotor.moving,'a');
+ const command=label=>createGame.commandButton(game.sandbox.document,label);
+ for(const label of ['Sentido horario','Sentido antihorario','Elegir lado que gira…'])assert(command(label));
+ command('Elegir lado que gira…').dispatchEvent({type:'click'});
+ command(text=>text.includes('Girar lado A')).dispatchEvent({type:'click'});assert.equal(rotor.moving,'a');
 });
 test('Q lens transition changes FOV while world time and camera pose remain frozen, then returns',()=>{
  const game=lab(),{t}=game;t.story.scene='campaign';t.story.progress.level5=true;const before=t.getLook(),time=t.getSimTime();key(game,'keydown','KeyQ');

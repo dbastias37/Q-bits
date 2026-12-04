@@ -65,7 +65,7 @@ test('station control is reachable through E and its menu starts the actual batc
  const doc=sandbox.document;t.canvas.requestPointerLock=()=>{doc.pointerLockElement=t.canvas;doc.dispatchEvent({type:'pointerlockchange'});};t.canvas.requestPointerLock();
  const look=t.getLook(),dx=s.control.x-look.camera[0],dy=s.control.y-look.camera[1],dz=s.control.z-look.camera[2],pitch=Math.atan2(dy,Math.hypot(dx,dz)),yaw=Math.atan2(-dx,-dz);
  doc.dispatchEvent({type:'mousemove',movementX:(look.yaw-yaw)/.002,movementY:(look.pitch-pitch)/.002});t.storyInput({code:'KeyE',repeat:false,preventDefault(){}});
- assert.equal(doc.querySelector('#command-menu').hidden,false);const button=doc.querySelector('#command-actions').children.find(child=>child.textContent==='Iniciar lote');assert(button);button.dispatchEvent({type:'click'});assert(s.started);assert(s.rotor.enabled);assert.equal(doc.pointerLockElement,t.canvas);
+ assert.equal(doc.querySelector('#command-menu').hidden,false);const button=createGame.commandButton(doc,'Iniciar lote');assert(button);button.dispatchEvent({type:'click'});assert(s.started);assert(s.rotor.enabled);assert.equal(doc.pointerLockElement,t.canvas);
 });
 
 test('a missing bench cannot be reported as a fresh runnable batch and restarting the level restores it',()=>{
