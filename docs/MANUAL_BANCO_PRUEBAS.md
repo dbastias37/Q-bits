@@ -8,6 +8,17 @@ Empieza con una máquina y un cubo. P muestra los ajustes mientras la simulació
 
 Para alimentar máquinas separadas desde un depósito grande, consulta [Cables y depósito de energía](CABLES_ENERGIA_QBITS.md): creación con Q → Equipo, tendido, extensión, inspección y recuperación del material.
 
+## Riel lineal
+
+1. En **Tienda → Mecanismos** elige **Riel recto** y **Adaptador de riel**. Ambos son gratis en el banco. También puedes apoyar Q-bits unidos sobre la mesa, pulsar **E → Rieles** y elegir **Fabricar**. Cada tramo usa tres cubos y el adaptador usa uno. **Fabricar juntos** convierte cuatro cubos en un riel de tres con su adaptador. Con siete cubos obtienes una guía de seis con su adaptador.
+2. Haz clic derecho en una guía libre y elige **Instalar en vertical** para levantar la carga, o **Instalar en horizontal** para trasladarla. La marca calipso es A y la ámbar es B. Acerca el adaptador y pulsa **Encajar adaptador cercano**. También puedes sostener Mayús y soltarlo sobre A. Para cambiar de sitio un kit ya encajado, desencaja primero el adaptador y suelta la fijación de la guía.
+3. Acerca una bandeja soldada o la base del brazo a la cara exterior del adaptador. En su menú, pulsa **Montar bandeja o brazo…** y elige el montaje. La bandeja transporta cubos y minerales apoyados en ella. El brazo conserva sus articulaciones y la capacidad propia de su pinza.
+4. En **Configurar recorrido y carga…** elige velocidad, capacidad y qué hacer en B. Pulsa **Ir a B**. Puedes detenerlo allí, volver a A, esperar una disminución de peso, el retiro de piezas elegidas, la bandeja vacía, un sensor o el siguiente ciclo de un brazo. **Repetir al volver a A** inicia otra ida. Si falta energía, conecta una batería activa. Si hay sobrecarga, retira peso o ajusta la capacidad.
+5. Para alargar, acerca otra guía al extremo B y elige **Alargar en B con otro riel**, o mantenla con Mayús y suéltala en la unión. Con el adaptador detenido, apunta al tramo y elige **Separar**. Ambos lados conservan un múltiplo de tres cubos. Si el adaptador ocupa la unión, muévelo hasta quedar dentro de un tramo.
+6. Para una plataforma pesada, suelda dos adaptadores orientados igual a la misma bandeja. Encaja uno y acerca otra guía paralela de igual largo al segundo. Al encajar ambos, la plataforma suma las dos capacidades. Con dos guías ajustadas a 8 u puedes mover una plataforma de 12 u que superaba el límite de una sola.
+
+En la tienda de la misión C, el tramo cuesta **3 Dodecaedros** y el adaptador **1**. Los precios y el saldo aparecen antes de confirmar. [Video del banco con bandeja, brazo y dos guías](mediciones/riel-lineal/recorrido.mp4).
+
 ## Granja mineral
 
 En **P → Archivo → Puzle**, pulsa **Condensar minerales** y elige un suelo despejado. Cuatro Q-bits iluminan el borde y el azul avanza hacia el centro. En un minuto verás crecer un cristal y al toroide recogerse a su alrededor. El quinto compañero puede empujar los minerales hasta el borde para que los recojas o llevarlos directamente a la rampa. Cada mineral enciende uno de los cuatro puestos. Cuando hay cuatro iguales, se disuelven juntos y los Q-bits salen uno a uno. Retira el primero de la boca iluminada para dejar sitio al siguiente. [Controles y tabla de recompensas](MISIONES_AUTONOMAS.md#granja-mineral).

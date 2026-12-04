@@ -1,7 +1,7 @@
 /* Workshop choices are a draft. Only the explicit apply button mutates the room. */
 (function(root){'use strict';
- const TABS=['batteries','upgrades','bodies'];
- const defaults=tab=>({tab:TABS.includes(tab)?tab:'batteries',mode:'adapt',choice:tab==='upgrades'?'upgrade:sensor':tab==='bodies'?'body':'battery:1',tier:2,dimensions:{x:1,y:1,z:1}});
+ const TABS=['batteries','upgrades','bodies','rails'];
+ const defaults=tab=>({tab:TABS.includes(tab)?tab:'batteries',mode:'adapt',choice:tab==='rails'?'guide':tab==='upgrades'?'upgrade:sensor':tab==='bodies'?'body':'battery:1',tier:2,dimensions:{x:1,y:1,z:1}});
  function drawPreview(canvas,preview={}){
   const ctx=canvas?.getContext?.('2d');if(!ctx)return;
   const width=620,height=280;canvas.width=width;canvas.height=height;ctx.clearRect(0,0,width,height);
@@ -11,7 +11,22 @@
   const polygon=(points,fill,stroke='rgba(58,89,79,.32)')=>{ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.3;ctx.stroke();};
   const vessel=(x,y,z,color)=>{polygon([P(0,0,z),P(x,0,z),P(x,y,z),P(0,y,z)],color[0]);polygon([P(x,0,0),P(x,0,z),P(x,y,z),P(x,y,0)],color[1]);polygon([P(0,y,0),P(x,y,0),P(x,y,z),P(0,y,z)],color[2]);};
   const shadow=ctx.createRadialGradient(width/2,height*.78,2,width/2,height*.78,170);if(shadow?.addColorStop){shadow.addColorStop(0,'rgba(42,80,64,.12)');shadow.addColorStop(1,'rgba(42,80,64,0)');ctx.fillStyle=shadow;ctx.fillRect(60,height*.63,width-120,100);}
-  if(preview.kind==='battery'){
+  if(preview.kind==='rail'){
+   const draw=(kind,cx,cy,cz,n=1)=>{
+    const geometry=root.QBitsLinearRail.geometry(kind,n),faces=[];
+    for(const box of geometry){
+     const [w,h,d]=box.size.map(v=>v/2),[x,y,z]=box.p,at=(a,b,c)=>P(cx+x+a*w,cy+y+b*h,cz+z+c*d);
+     for(const [corners,shade,depth] of [
+      [[[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]],.86,z+d],
+      [[[1,-1,-1],[1,-1,1],[1,1,1],[1,1,-1]],.70,x+w],
+      [[[-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1]],1,y+h]
+     ])faces.push({points:corners.map(c=>at(...c)),fill:'rgb('+box.color.slice(0,3).map(v=>Math.round(v*shade*255)).join(',')+')',depth:x+y+z+depth*.01});
+    }
+    for(const face of faces.sort((a,b)=>a.depth-b.depth))polygon(face.points,face.fill,'rgba(45,64,65,.14)');
+   };
+   if(preview.railKind!=='car')draw('guide',sx/2,.5,.5,sx);
+   if(preview.railKind!=='guide')draw('car',.5,.5,preview.railKind==='kit'?1.49:.5);
+  }else if(preview.kind==='battery'){
    const charge=Math.max(0,Math.min(1,Number(preview.energy)||0));
    if(charge>0)vessel(sx,sy*charge,sz,['rgba(41,184,111,.67)','rgba(23,148,88,.70)','rgba(99,234,155,.80)']);
    vessel(sx,sy,sz,['rgba(220,247,236,.15)','rgba(189,226,211,.18)','rgba(249,255,252,.34)']);

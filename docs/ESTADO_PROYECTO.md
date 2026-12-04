@@ -4,6 +4,8 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco usa Cannon.js 0.6.2 y el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
+**Riel lineal, 3 de diciembre.** La mesa fabrica guías en tramos de tres Q-bits y adaptadores de uno. Los tramos acoplados comparten un recorrido. La bandeja puede esperar en B hasta que se retire la carga, se active un sensor o termine un ciclo del brazo. Dos guías paralelas suman su capacidad al sostener una misma plataforma. En Chromium WebGL se grabaron la unión de dos tramos, la descarga de un Q-bit y un rubí, el traslado de un brazo de 26 piezas y la elevación con dos guías. [Controles del banco](MANUAL_BANCO_PRUEBAS.md#riel-lineal) · [Video del recorrido](mediciones/riel-lineal/recorrido.mp4).
+
 **Rack de carga, 3 de diciembre.** Cuatro bahías de suelo admiten baterías I, II o III según su profundidad. El depósito alimenta por cable las celdas encajadas. Cada bahía conserva nivel, batería y carga en la partida. En el banco se puede probar gratis. La misión C exige la licencia y minerales para ampliar las bahías. [Controles y precios](MANUAL_BANCO_PRUEBAS.md#rack-de-carga).
 
 **Cristales de mineral, 3 de diciembre.** El rubí, la esmeralda y el diamante dejan ver el fondo y las aristas posteriores. La sala, la mano, la barra y la mochila comparten el mismo acabado. En Chromium con WebGL 1 y 2 se compararon los seis minerales sobre fondos claros y oscuros. Al girar dos gemas superpuestas se distinguen ambas, y un objeto opaco situado delante las oculta. [Tres Q-bits vistos a través de los cristales](mediciones/granja-mineral/cristales-en-sala.webp).

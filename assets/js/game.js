@@ -1,7 +1,8 @@
 (() => {
 let automationMission=null,missionMentor=null,missionShop=null;
 let missionPending=null,missionRestoring=false,missionInternal=false,missionUiStamp='',missionDialogueId=null;
-const minerals=QBitsMineralFarm,tubes=QBitsTubes;
+const minerals=QBitsMineralFarm,tubes=QBitsTubes,rails=QBitsLinearRail;
+const railGuides=new Set(),railCars=new Map();
 const tubeLines=[],tubeOccupied=new Set(),tubeGroups=new Set(),tubeCargos=new Set();
 let tubePlanner=null,tubeClearing=false,tubeScanTime=0,tubeSurfaceMotion=false,tubePortMesh=null;
 let mineralFarm=null,farmDraft=false,farmHand=null,farmWork=null,farmMeshes=null;
@@ -2302,6 +2303,10 @@ function reserveStoredUnitIds(parts=[]){for(const part of parts)serial=Math.max(
 // concave gaps and articulated bodies remain separate. Sensors keep their own
 // contact shape so a neighbouring cell cannot activate their face.
 function rigidColliderLayout(parts){
+ if(parts[0]?.mood?.rail?.kind==='guide'&&parts.every(p=>p.mood.rail?.kind==='guide')){
+  const q=parts[0].q,axis=q.vmult(V(1,0,0)),order=parts.slice().sort((a,b)=>a.offset.dot(axis)-b.offset.dot(axis)),center=mul(add(order[0].offset,order.at(-1).offset),.5);
+  return rails.guide.map(box=>({parts,offset:add(center,q.vmult(mul(V(...box.p),CUBE_SIZE))),q,half:V(box.size[0]*parts.length*HALF,box.size[1]*HALF,box.size[2]*HALF)}));
+ }
  if(parts.length===1){
   const part=parts[0];
   return [{parts,offset:part.offset,q:part.q,half:null}];
@@ -2374,11 +2379,12 @@ function makeGroup(parts,reference=Q(),velocity=V(),spin=V(),retiredShapes=null,
  const local=parts.map(p=>{const shape=unitShape(p),mood=ownedMoods?p.mood:newMood(p.id,p.mood);if(!p.mood&&shape!=='cube')mood.name=(shape==='coupler'?'Enganche ':'T-bit ')+p.id;return {id:p.id,weight:p.weight,shape,offset:inv.vmult(sub(p.p,center)),q:inv.mult(p.q),mood};});
  const partShapes=addRigidCollisionShapes(body,local,retiredShapes),materialShapeCount=body.shapes.length;
  body.updateMassProperties();world.addBody(body);
- const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};applyHubProductMaterial(g);body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);g.block=analyzeBlock(g);groups.push(g);liveGroups.add(g);partOwners=null;invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
+ const g={body,parts:local,partShapes,materialShapeCount,route:null,pin:null,cooler:null};applyHubProductMaterial(g);body.qubitGroup=g;body.qbitsContactWake=null;body.qbitsRestRecord=null;body.sleep=sleepGroupBody;body.addEventListener('sleep',groupSlept);body.addEventListener('wakeup',groupWoke);awakeGroups.add(g);if(local.some(p=>p.mood.rail))railRegister(g);g.block=g.railParts?null:analyzeBlock(g);groups.push(g);liveGroups.add(g);partOwners=null;invalidateMechanicalIndex();registerSpeechGroup(g);registerTrajectoryGroup(g);for(const p of local)if(p.mood.sensorLink)linkedSensorParts.add(p);for(const p of local)if(p.mood.cutPasses?.length)cutterPassParts.add(p.id);return g;
 }
 function addQubit(p,weight=settings.mass,shape='cube'){return makeGroup([{id:++serial,weight,shape:normalizeUnitShape(shape),p:V(...p),q:Q()}]);}
 function removeGroup(g,controllersStopped=false,retiringBatch=false){
  if(traceCall)traceCall('removeGroup');
+ if(g.railParts)railForget(g);
  if(g.farmWallBed)farmYieldWorker(g);
  for(const p of g.parts)linkedSensorParts.delete(p);
  feederDrops.delete(g);if(partSelection&&(partSelection.root===g||partSelection.members.has(g)))clearPartSelection();trajectoryBeforeRemoveGroup(g);if(retiringBatch!==true)materializeConveyorsForGroup(g);disposeRigidCubeBatch(g);disposeRigidOutline(g);delete g.batteryGeometryCache;delete g.partQueryCache;robotBeforeRemoveGroup(g,controllersStopped);invalidateMechanicalIndex();resetBatteryLiquids(g.body);if(retiringBatch!==true)invalidateRotorBody(g);undockCampaignGroup(g);removeSpeechGroup(g);leaveHaul(g);stopRoute(g);world.removeBody(g.body);
@@ -2467,7 +2473,7 @@ function rigidQueryPoses(g,pos=g.body.position,quat=g.body.quaternion){
  let layout=g.rigidQueryLayout;
  if(!layout||layout.parts!==g.parts){
   const owners=new Map();for(const part of g.parts){const shape=g.partShapes.get(part.id);if(!owners.has(shape))owners.set(shape,part);}
-  layout=g.rigidQueryLayout={parts:g.parts,entries:g.body.shapes.slice(0,g.materialShapeCount).map((shape,i)=>({part:owners.get(shape),offset:g.body.shapeOffsets[i],q:g.body.shapeOrientations[i],half:shape.halfExtents}))};
+  layout=g.rigidQueryLayout={parts:g.parts,entries:g.body.shapes.slice(0,g.materialShapeCount).map((shape,i)=>({part:owners.get(shape)||g.railCells?.[0],offset:g.body.shapeOffsets[i],q:g.body.shapeOrientations[i],half:shape.halfExtents}))};
  }
  return layout.entries.map(entry=>({p:add(pos,quat.vmult(entry.offset)),q:quat.mult(entry.q),part:entry.part,g,...(entry.half?{half:entry.half}:{})}));
 }
@@ -2588,7 +2594,7 @@ function normalizeCreationChoice(id){return id==='rotor'?'rotor':normalizeUnitSh
 function creationChoiceAllowed(id){if(typeof id==='string'&&id.startsWith('quick-'))return story.scene==='lab'&&!puzzle.active&&quickEntries.has(id)&&(dodecaSandbox()||(id==='quick-sensor'?effectiveWorkshopProfile().research.includes('sensor'):!['Máquinas','Guardados'].includes(catalogCategory(id))||mechanismsAvailable()));return ['cube','tetra','pyramid','coupler','rotor'].includes(id)&&(isMechanismChoice(id)?mechanismsAvailable():story.scene==='lab'&&!puzzle.active);}
 function creationTitle(id){if(quickEntries.has(id))return quickEntries.get(id).title;return {cube:'Q-bit',tetra:'T-bit triangular',pyramid:'T-bit de base cuadrada',coupler:'Enganche',rotor:'Rotor'}[id]||'Q-bit';}
 function creationShape(){const id=normalizeCreationChoice(settings.unitShape);return creationChoiceAllowed(id)?id:'cube';}
-function unitLabel(part){if(part?.mood?.trajectory)return part.mood.trajectory.role==='receiver'?'Receptor de trayectoria':'Cubo de trayectoria';if(part?.mood?.production)return part.mood.production.role==='package'?'Paquete':'Materia';if(isExternalBattery(part))return 'Batería';return unitShape(part)==='coupler'?'Enganche':isTBit(part)?'T-bit':'Q-bit';}
+function unitLabel(part){if(part?.mood?.rail)return part.mood.rail.kind==='guide'?'Riel':'Adaptador de riel';if(part?.mood?.trajectory)return part.mood.trajectory.role==='receiver'?'Receptor de trayectoria':'Cubo de trayectoria';if(part?.mood?.production)return part.mood.production.role==='package'?'Paquete':'Materia';if(isExternalBattery(part))return 'Batería';return unitShape(part)==='coupler'?'Enganche':isTBit(part)?'T-bit':'Q-bit';}
 function groupUnitLabel(g){if(g.parts.some(p=>p.mood.production))return g.parts.every(p=>p.mood.production)?'bloques de materia':'piezas';const c=g.parts.filter(p=>unitShape(p)==='coupler').length;if(c)return c===g.parts.length?'Enganche'+(c===1?'':'s'):'piezas';const t=g.parts.filter(isTBit).length;return t===g.parts.length?'T-bit'+(t===1?'':'s'):t?'piezas':'Q-bit'+(g.parts.length===1?'':'s');}
 function syncUnitControls(){const shape=creationShape(),select=document.querySelector('#unit-shape');select.value=shape;select.disabled=puzzle.active||story.scene!=='lab'&&!mechanismsAvailable();for(const option of select.querySelectorAll('option'))option.disabled=!creationChoiceAllowed(option.value);document.querySelector('#create').textContent='Crear '+creationTitle(shape);}
 // Explicit sandbox copies: construction blueprints and campaign resources remain separate.
@@ -2599,7 +2605,7 @@ function quickSingleRecord(type,count=1){
  return {version:1,type,name:type==='battery'?'Batería '+['','I','II','III'][count]:'Cubo de agarre',groups:[{parts}],joints:[]};
 }
 function quickCatalogue(){
- const list=[{id:'quick-charging-rack',title:'Rack de carga',action:'charging-rack',subtitle:'Cuatro bahías · entrada trasera · niveles I–III'},{id:'quick-power-reservoir',title:'Depósito de energía',action:'power-reservoir',subtitle:'180000 J · 100 % · apagado'},
+ const list=[...['guide','car'].map(kind=>{const record=rails.recipe(kind,CUBE_SIZE);return {id:kind==='guide'?'quick-linear-rail':'quick-rail-carriage',title:record.name,record};}),{id:'quick-charging-rack',title:'Rack de carga',action:'charging-rack',subtitle:'Cuatro bahías · entrada trasera · niveles I–III'},{id:'quick-power-reservoir',title:'Depósito de energía',action:'power-reservoir',subtitle:'180000 J · 100 % · apagado'},
  ...[1,4,8].map(count=>({id:'quick-cable-'+count,title:'Cable · '+count+' cubo'+(count>1?'s':''),action:'power-cable',count,weight:1,subtitle:(count*2)+' m · suelo y paredes'})),
  ...[['small','pequeño',.5],['large','grande',2]].map(([id,label,weight])=>({id:'quick-cable-'+id,title:'Cable · '+(weight*2)+' m',action:'power-cable',count:1,weight,subtitle:(weight*2)+' m · ampliable'})),
  ...['pivot','hinge'].map(kind=>({id:'quick-servo-'+kind,title:kind==='pivot'?'Servo pivote':'Servo bisagra',record:servoBlueprintTemplate(kind),subtitle:'Articulación · apagada'})),
@@ -3295,6 +3301,7 @@ function grabQubit(hitOverride=null){
  if(altDown()){openDetachMenu(hit);return;}
  const list=carrySet(hit),weight=list.reduce((n,g)=>n+totalWeight(g),0);
  if(list.some(missionGuideMember)){missionHelp();return;}
+ if(list.some(railLocked)){selected=hit;announce('Desencaja el adaptador o suelta la fijación desde el menú del riel.');return;}
  if(runningConveyorForGroups(list)){selected=hit;announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para moverla.');return;}
  if(!canCarry(list)){announce('Peso '+formatWeight(weight)+' u · capacidad '+formatWeight(settings.maxCarry)+' u. Ajustable en P.');return;}
  if(mineralFarm)for(const g of list)farmYieldWorker(g);
@@ -3345,7 +3352,10 @@ function releaseQubit(join=false){
  const g=held.g,items=held.items||[held],dock=story.dockCandidate;
  for(const item of items){if(item.joint)world.removeConstraint(item.joint);if(item.anchorBody)world.removeBody(item.anchorBody);if(item.g.virtualConveyor)continue;item.g.body.angularDamping=groupAngularDamping(item.g.parts.length);item.g.body.fixedRotation=false;item.g.body.updateMassProperties();}
  let joined=null;
- if(heldMechanismCanSnap()&&join&&snap&&snap.source===g&&groups.includes(snap.target))joined=weld(snap);
+ if(heldMechanismCanSnap()&&join&&snap&&snap.source===g&&groups.includes(snap.target)){
+  if(snap.railOp)held=null;
+  joined=weld(snap);
+ }
  if(!joined)for(const item of items){item.g.body.velocity.set(0,0,0);item.g.body.angularVelocity.set(0,0,0);item.g.body.force.set(0,0,0);item.g.body.torque.set(0,0,0);item.g.body.wakeUp();}
  held=null;snap=null;tryDockCampaign(g,dock);
 }
@@ -3799,7 +3809,7 @@ function detachPart(hit,all=false){if(missionBlocked('separar piezas')||missionG
  const modules=conveyors.filter(c=>rotorPart(c.baseId)?.g===hit.g||conveyorRotors(c).some(r=>rotorGroups(r).includes(hit.g)));
  for(const c of modules)materializeConveyor(c);
  automationIntervention();
- const g=hit.g;if(all&&stagedDisassemblyEnabled()&&g.parts.length>1){beginStagedDisassembly([g]);return;}if(g.parts.length===1){announce('Este '+unitLabel(hit.part)+' ya está separado.');return;}
+ const g=hit.g;if(g.railCells){railSplit(g);return;}if(railLocked(g)){announce('Desencaja el adaptador antes de separar la plataforma.');return;}if(all&&stagedDisassemblyEnabled()&&g.parts.length>1){beginStagedDisassembly([g]);return;}if(g.parts.length===1){announce('Este '+unitLabel(hit.part)+' ya está separado.');return;}
  if(held&&(held.items||[held]).some(item=>item.g===g))releaseQubit();const parts=worldParts(g),velocity=g.body.velocity.clone(),spin=g.body.angularVelocity.clone(),ref=g.body.quaternion.clone();
  removeGroup(g);
  if(all){withBodyCapacity(parts.length,()=>{for(const part of parts)makeGroup([part],part.q,velocity,spin,g.partShapes);});announce('Estructura desarmada');}
@@ -3847,7 +3857,7 @@ function brushAssemblyPart(){
  brushVisiblePart(dir);lastBrushDirection=dir;
 }
 function markAssemblyPart(hit){
- if(!canBrushParts()||!hit||hit.conveyorSurface)return false;
+ if(!canBrushParts()||!hit||hit.conveyorSurface||hit.g.railCells||railLocked(hit.g))return false;
  const root=selected.g,component=mechanicalComponentGroups(root);
  if(!component||!component.includes(hit.g)||(component.length===1&&root.parts.length===1))return false;
  let state=livePartSelection();
@@ -3938,7 +3948,7 @@ function heldAssemblyGroups(){
  return members;
 }
 function dismantleHeldAssembly(){
- const grip=held,members=heldAssemblyGroups();if(!members.length)return false;
+ const grip=held,members=heldAssemblyGroups();if(!members.length||members.some(g=>g.railCells))return false;
  const mode=savedPreferences.disassemblyMode;
  if(familyEnabled()&&['families','pieces','floor','mechanism'].includes(mode)){
   return startFamilyGrouping(members,{container:['pieces','mechanism'].includes(mode)?mode:undefined,disassemble:mode!=='mechanism',byType:mode!=='pieces',floor:mode==='floor'});
@@ -4216,6 +4226,7 @@ function* prepareFamilyGrouping(input,options={}){
  const busy=members.some(g=>g.parts.some(p=>p.id===story.guideId||p.mood.production)||g.blueprintJob||g.haulJob||g.route||g.cooler||g.robotHeld||g.pendingMoodOrder||g.body.type!==CANNON.Body.DYNAMIC||g.storyFloat);
  if(busy||runningConveyorForGroups(members)||[...robotGrips.values()].some(grip=>members.includes(grip.g)||members.includes(robotGripperHit(grip.id)?.g))||[...flightStates.values()].some(f=>f.enabled&&f.component?.some(g=>members.includes(g))))return familyNotice('Detén los trabajos, suelta las cargas y selecciona piezas disponibles para agrupar.');
  const container=options.container,intact=container==='mechanism',dissect=!intact&&(options.disassemble||container==='pieces');
+ if(dissect&&members.some(g=>g.railCells))return familyNotice('Separa el riel en módulos de tres desde su menú.');
  const shared={joints:serializeRotorState(),sets:serializeRotorSets(),contacts:serializeContactState(),arms:dissect?[]:serializeRobotArms(),belts:dissect?[]:serializeConveyors()},items=[],origin=members[0].body.position.clone(),visuals=[];
  shared.endpoints=new Set(shared.joints.flatMap(j=>[j.aId,j.bId]));
  shared.sensorRecords=new Map(shared.contacts.sensors.map(s=>[s.id,s]));
@@ -6047,7 +6058,7 @@ function conveyorReleaseBase(conveyor){
  const pin=conveyor.pin;if(!pin)return;conveyor.pin=null;pin.owners.delete(conveyor);if(pin.owners.size)return;
  conveyorPins.delete(pin.body);const {body,type,fixedRotation}=pin;body.type=type;body.fixedRotation=fixedRotation;body.updateMassProperties();body.wakeUp();
 }
-function conveyorAcquireBase(conveyor,body){if(activeFlightForGroup(body.qubitGroup))return;let pin=conveyorPins.get(body);if(!pin){pin={body,type:body.type,fixedRotation:body.fixedRotation,p:body.position.clone(),q:body.quaternion.clone(),owners:new Set()};conveyorPins.set(body,pin);}pin.owners.add(conveyor);conveyor.pin=pin;}
+function conveyorAcquireBase(conveyor,body){if(railLocked(body.qubitGroup)||activeFlightForGroup(body.qubitGroup))return;let pin=conveyorPins.get(body);if(!pin){pin={body,type:body.type,fixedRotation:body.fixedRotation,p:body.position.clone(),q:body.quaternion.clone(),owners:new Set()};conveyorPins.set(body,pin);}pin.owners.add(conveyor);conveyor.pin=pin;}
 
 function createConveyor(options={}){
  const base=rotorPart(options.baseId),source=options.joints;if(!base||!Array.isArray(source)||source.length<1||source.length>16||!['straight','left','right'].includes(options.kind)||options.direction!==undefined&&![1,-1].includes(options.direction)||options.capacity!==undefined&&(!Number.isInteger(options.capacity)||options.capacity<1||options.capacity>MAX_QUBITS)||!conveyorPortsValid(options.ports))return null;
@@ -7617,6 +7628,9 @@ function findSnap(){
  if(!held||held.shakeSeparated||held.faceTurn?.active||!shiftDown()||!heldMechanismCanSnap())return null;
  const source=held.g,part=partPose(source,held.part),connected=new Set(rotorConnectedGroups([source])),sourceBox=bounds(source),margin=V(.15,.15,.15),nearSource={min:sub(sourceBox.min,margin),max:add(sourceBox.max,margin)};let candidate=null,best=.055;
  for(const target of groups){if(target.route||target.haulJob||connected.has(target)||!boundsOverlap(nearSource,bounds(target)))continue;
+  if(source.railCells||target.railCells){
+   const rail=railSnap(source,target,best);if(rail){candidate=rail;best=rail.score;}continue;
+  }
   const blade=findPropellerSnap(source,target,best);if(blade){candidate=blade;best=blade.score;}
   const servo=findServoSnap(source,target,best);if(servo){candidate=servo;best=servo.score;}
   const tip=findRotorSnap(source,target,best);if(tip){candidate=tip;best=tip.score;}
@@ -7655,6 +7669,14 @@ function weld(candidate,{sound=true}={}){
  if([candidate.source,candidate.target].some(g=>g?.parts.some(p=>p.mood.production))){announce('La materia de este lote se combina dentro de la cámara.');return null;}
  const {source,target,position,quaternion}=candidate;
  if(source===target||!groups.includes(source)||!groups.includes(target)||!position||!quaternion||!['x','y','z'].every(k=>Number.isFinite(position[k]))||!['x','y','z','w'].every(k=>Number.isFinite(quaternion[k]))||Math.abs(quaternion.x**2+quaternion.y**2+quaternion.z**2+quaternion.w**2-1)>1e-5)return null;
+ if(candidate.railOp&&target.railCells){
+  const hit=candidate.carId&&rotorPart(candidate.carId);
+  const joined=candidate.railOp==='extend'?railExtend(target,source):hit?.g===source&&railDock(target,hit)&&source;
+  if(joined){if(sound)emitJoinSound(candidate.face.p);announce(candidate.railOp==='extend'?'Tramos acoplados · '+joined.parts.length+' cubos':'Adaptador encajado en A');}
+  return joined||null;
+ }
+ if(source.railCells||target.railCells){announce('Acerca los tramos y usa Alargar en B desde el menú del riel.');return null;}
+ if(railLocked(source)||target.railParts?.some(p=>p.mood.rail.track&&p.mood.rail.phase!=='idle')){announce('Detén el adaptador antes de soldar la carga.');return null;}
  if(!validSnapPose(source,position,quaternion,target)||rotorConnectedGroups([source]).includes(target))return null;
  if(candidate.rotorTip){
   const placement=mechanismSnapPoses(source,position,quaternion),before=placement.map(({g})=>({g,p:g.body.position.clone(),q:g.body.quaternion.clone()}));placeSnappedMechanism(placement);
@@ -9167,6 +9189,7 @@ function stepPhysics(dt){
  // limits without visiting or activating any of its stored pieces.
  if(held?.family){const b=held.family.body,speed=b.velocity.norm(),spin=b.angularVelocity.norm();if(speed>6)b.velocity.scale(6/speed,b.velocity);if(spin>30)b.angularVelocity.scale(30/spin,b.angularVelocity);}
  updateCampaignPressure(dt);updateButtonPhysics();prepareRotorPower();updateRotorMotors(dt);driveRobotArms(dt);driveConveyors(dt);driveServos(dt);productionForces(dt);updateFlights(dt);wakeMechanicalRest();
+ if(railCars.size)railTick(dt);
  if(traceCall)traceCall('world.step');
  world.step(dt);if(feederDrops.size)settleFeederFloorPenetration();invalidateConveyorContacts();settleLoosePiles();stabilizeRotors();finishMechanicalRest(dt);updateRotorPower(dt);validateServoMarches();tickContactSensors(dt);tickFlightSensors(dt);tickCutters(dt);if(conveyors.length)tickAssemblers(dt);
  // The floor correction must translate a hinged assembly as a whole. Moving
@@ -9565,7 +9588,7 @@ function setPose(pos,q=Q(),dimensions=V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE)){
 }
 function tint(r,g,b,a){gl.uniform4f(uniforms.uTint,r,g,b,a);}
 function drawBox(pos,q,dimensions,color,kind=3){if(!renderSphereVisible(pos,Math.hypot(dimensions.x,dimensions.y,dimensions.z)/2))return;bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,kind);setPose(pos,q,dimensions);tint(...color);submitDraw(gl.TRIANGLES,0,36);}
-function drawUnitMesh(pose,color=null,kind=null){const shape=unitShape(pose),mesh=unitMeshes[shape];if(!renderSphereVisible(pose.p,(geometryRadii.get(mesh.buffer)||1)*CUBE_SIZE))return;bindGeometry(mesh.buffer);gl.uniform1f(uniforms.uKind,kind??(shape==='cube'?1:5));setPose(pose.p,pose.q);if(shape==='coupler'&&!color&&kind===null){tint(.20,.23,.24,1);submitDraw(gl.TRIANGLES,0,30);tint(.53,.59,.58,1);submitDraw(gl.TRIANGLES,30,12);return;}if(color)tint(...color);else if(shape!=='cube')tint(.48,.48,.48,1);submitDraw(gl.TRIANGLES,0,mesh.count);}
+function drawUnitMesh(pose,color=null,kind=null){if(pose.part?.mood?.rail){railDrawAt(pose.p,pose.q,pose.part.mood.rail.kind);return;}const shape=unitShape(pose),mesh=unitMeshes[shape];if(!renderSphereVisible(pose.p,(geometryRadii.get(mesh.buffer)||1)*CUBE_SIZE))return;bindGeometry(mesh.buffer);gl.uniform1f(uniforms.uKind,kind??(shape==='cube'?1:5));setPose(pose.p,pose.q);if(shape==='coupler'&&!color&&kind===null){tint(.20,.23,.24,1);submitDraw(gl.TRIANGLES,0,30);tint(.53,.59,.58,1);submitDraw(gl.TRIANGLES,30,12);return;}if(color)tint(...color);else if(shape!=='cube')tint(.48,.48,.48,1);submitDraw(gl.TRIANGLES,0,mesh.count);}
 function drawUnitFaceGuide(face){
  const points=face.vertices.map(p=>add(p,mul(face.normal,.0007))),data=[];
  for(let i=1;i<points.length-1;i++)for(const p of [points[0],points[i],points[i+1]])data.push(p.x,p.y,p.z,face.normal.x,face.normal.y,face.normal.z);
@@ -9856,7 +9879,7 @@ function rigidCubeBatch(g){
  if(valid)return entry.batches.length?entry:null;
  disposeRigidCubeBatch(g);
  const local=g.parts.map(p=>({part:p,shape:unitShape(p),battery:isExternalBattery(p),x:p.offset.x,y:p.offset.y,z:p.offset.z,qx:p.q.x,qy:p.q.y,qz:p.q.z,qw:p.q.w}));
- const blades=new Set(propellerLayout(g).flatMap(m=>m.blades)),solidParts=g.parts.filter(part=>!isExternalBattery(part)&&!blades.has(part)),hiddenFaces=rigidHiddenFaces(solidParts);
+ const blades=new Set(propellerLayout(g).flatMap(m=>m.blades)),solidParts=g.parts.filter(part=>!part.mood.rail&&!isExternalBattery(part)&&!blades.has(part)),hiddenFaces=rigidHiddenFaces(solidParts);
  const materials=new Map(),append=(key,kind,color,part,first,count)=>{
   let material=materials.get(key);if(!material){material={kind,color,data:[],ranges:[]};materials.set(key,material);}
   const data=unitMeshes[unitShape(part)].data,start=material.data.length/12;
@@ -9923,13 +9946,16 @@ function flushBlockInstances(outline){
 function drawGroupSolid(g){
  if(g.virtualConveyor)syncVirtualConveyorGroup(g);
  if(!renderGroupVisible(g))return;
+ if(g.railCells){
+  const a=partPose(g,g.railCells[0]),b=partPose(g,g.railCells.at(-1));railDrawAt(mul(add(a.p,b.p),.5),a.q,'guide',g.railCells.length);return;
+ }
  const batteries=batteryVisualPacks(g),marks=partSelection?.members.get(g);
  if(g.block&&!batteries.length&&!marks){disposeRigidCubeBatch(g);const p=renderBlockPose(g);bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,1);setPose(p.p,p.q,p.size);submitDraw(gl.TRIANGLES,0,36);}
  else if(g.parts.length===1&&!g.virtualConveyor&&!batteries.length){
   disposeRigidCubeBatch(g);
   const part=g.parts[0],pose=moodVisualPose(g,partPose(g,part)),marked=marks?.has(part.id);
   if(marked)gl.vertexAttrib1f(partMarkAttribute,1);
-  drawUnitMesh(pose);
+  drawUnitMesh(part.mood.rail?partPose(g,part):pose);
   if(marked)gl.vertexAttrib1f(partMarkAttribute,0);
  }else {
   const batch=rigidCubeBatch(g);
@@ -9941,7 +9967,7 @@ function drawGroupSolid(g){
    if(marks){gl.disableVertexAttribArray(partMarkAttribute);gl.vertexAttrib1f(partMarkAttribute,0);}
   }
   const blades=new Set(propellerLayout(g).flatMap(m=>m.blades));
-  for(const part of g.parts)if(!isExternalBattery(part)&&(!batch||blades.has(part))){
+  for(const part of g.parts)if(!isExternalBattery(part)&&(!batch||part.mood.rail||blades.has(part))){
    const p=propellerVisualPose(g,part),marked=marks?.has(part.id);
    if(marked)gl.vertexAttrib1f(partMarkAttribute,1);
    drawUnitMesh(g.parts.length===1?{...moodVisualPose(g,p),part}:p);
@@ -10088,7 +10114,7 @@ function beginRestPages(){
 function restPieceEligible(g){
  if(g.body.sleepState!==CANNON.Body.SLEEPING||g.parts.length!==1||g.virtualConveyor||g.family||restSelection.has(g))return false;
  const m=g.parts[0].mood;
- return !m.externalBattery&&!m.production&&!m.gripper&&(!cubeEmotions||m.blend[1]+m.blend[2]<.001||restedPresentation(g));
+ return !m.rail&&!m.externalBattery&&!m.production&&!m.gripper&&(!cubeEmotions||m.blend[1]+m.blend[2]<.001||restedPresentation(g));
 }
 // Visibility changes with the camera. Vertex data changes only with the piece.
 function appendRestRange(ranges,start,count){
@@ -10388,6 +10414,7 @@ function openDetachMenu(hit){
  clearPartSelection();
  if(!hit||!groups.includes(hit.g))return;
  if(runningConveyorForGroups([hit.g])){announce('Cinta en funcionamiento · primero apaga o desconecta la cinta para separarla.');return;}
+ if(hit.g.railCells||hit.part.mood.rail){railMenu(hit);return;}
  const module=conveyorForPart(hit.part.id);
  document.querySelector('#detach-one').textContent=module?'Separar módulo completo':'Separar esta pieza';
  if(!module&&hit.g.parts.length===1){announce('Este '+unitLabel(hit.part)+' ya es una pieza independiente.');return;}
@@ -10607,7 +10634,7 @@ function drawStructureOutlines(restPass=0){
   flushBlockInstances(true);
   if(visible){
    if(g.block){const p=renderBlockPose(g);drawOutline(p.p,p.q,p.size,.88,chosen);}
-   else if(chosen||visuals.style==='cel')drawRigidOutline(g,.85,chosen);
+   else if((!g.railParts&&visuals.style==='cel')||chosen)drawRigidOutline(g,.85,chosen);
   }
   // A screen-space marker extends beyond its body's bound. Keep it separate
   // so a selected body just below the view does not hide its visible marker.
@@ -11350,6 +11377,7 @@ function handleSecondary(event){
  }
  if(hit){
   resetFeederIdle(hit.g);selectedCargo=null;pendingCargo=null;selected=hit;if(!multiSelection.includes(hit.g))multiSelection=[];
+  if(hit.part.mood.rail){railMenu(hit);return;}
   if(event.altKey||altDown()){openDetachMenu(hit);return;}
   if(hit.part.mood.cutter){showCutterMenu(hit);return;}
   if(hit.part.mood.trajectory){showTrajectoryMenu(hit);return;}
@@ -12188,7 +12216,7 @@ function storeDesignPortrait(record,canvas2d){
  const viewport=gl.getParameter(gl.VIEWPORT);if(!viewport||viewport.length!==4)return false;
  const units=(record.groups||[{parts:record.parts}]).flatMap(group=>group.parts.map(source=>{
   const p=V(...source.p),q=shelfQuaternion(source.q);
-  return {key:source.key,shape:source.shape||'cube',p,q,source,part:{id:-(source.key+1),shape:source.shape||'cube',offset:p,q,mood:{gripper:source.gripper,externalBattery:source.battery&&{packId:source.battery.pack}}}};
+  return {key:source.key,shape:source.shape||'cube',p,q,source,part:{id:-(source.key+1),shape:source.shape||'cube',offset:p,q,mood:{rail:source.rail&&rails.material(source.rail),gripper:source.gripper,externalBattery:source.battery&&{packId:source.battery.pack}}}};
  }));
  if(!units.length)return false;
  const size=224,lo=V(Infinity,Infinity,Infinity),hi=V(-Infinity,-Infinity,-Infinity);
@@ -12207,8 +12235,13 @@ function storeDesignPortrait(record,canvas2d){
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)return false;
   renderVisibility.active=false;restoreSceneProgram();applyVisualUniforms();gl.viewport(0,0,size,size);gl.clearColor(0,0,0,0);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniform1f(uniforms.uAspect,1);gl.uniform1f(uniforms.uFocal,3);gl.uniform3fv(uniforms.uCamera,[eye.x,eye.y,eye.z]);gl.uniform2f(uniforms.uLook,az,-el);gl.uniform1f(uniforms.uJitter,0);gl.uniform1f(uniforms.uFocusMask,0);
+  for(const group of record.groups||[]){
+   if(!group.parts.every(p=>p.rail==='guide'))continue;
+   const head=group.parts[0],center=mul(group.parts.reduce((sum,p)=>add(sum,V(...p.p)),V()),1/group.parts.length);
+   railDrawAt(center,shelfQuaternion(head.q),'guide',group.parts.length);
+  }
   for(const unit of units){
-   if(!unit.source.battery)drawUnitMesh(unit);
+   if(!unit.source.battery&&unit.source.rail!=='guide')drawUnitMesh(unit);
    if(unit.source.gripper)drawGripperMark(unit);
    if(unit.source.cutter)drawCutterHead(unit,unit.source.cutter,[.32,.25,.14,1]);
   }
@@ -12346,7 +12379,7 @@ function storeSnapshot(category){
    if(type!==category||custom&&m)continue;
    const item=spec(entry,key),missionId=storeMissionId(id),offer=missionOffers.get(missionId),record=entry.record;
    let reason=blocked,stock=storeFixtureStock(key),cost=QBitsWorkshop.UNLOCKS.find(u=>u.plan===key)?.unitCost??rules.price(key,item.count),action='Comprar';
-   if(key==='charging-rack'&&sandbox)cost=0;
+   if(['charging-rack','linear-rail','rail-carriage'].includes(key)&&sandbox)cost=0;
    if(key==='tube-kit'){
     const stock=Math.max(0,rules.supply(key)-(playerPocket.tubeOrder||0)),price=m?missionPrice(key):QBitsWorkshop.TUBE_LOT_COST;
     reason||=tubePurchaseIssue()||(price>profile.credits?'Faltan '+(price-profile.credits)+' dodecaedros.':'');
@@ -12395,6 +12428,7 @@ function storePackedItem(offer,parts){
    mood.externalBattery={version:1,ownerId:original.id,packId:id(source.battery.pack),enabled:false};
    mood.energy=automationMission?joules/(60*batterySceneScale()):1;
   }
+  if(source.rail)mood.rail=rails.material(source.rail);
   if(source.gripper)mood.gripper={...source.gripper};
   if(source.cutter)mood.cutter={...source.cutter};
   if(source.flight)mood.flight=QBitsPropellerPower.config(source.flight);
@@ -12552,6 +12586,10 @@ function directoryInstances(){
   for(const member of flight.component)seen.add(member);
   add('flight',flight.id,flight.modules[0].hub.id,flight,'Dron');
  }
+ for(const guide of railGuides){
+  const id=guide.railCells[0].id,car=railCarFor(guide);add('rail',id,id,guide,'Riel recto');
+  if(car)items.get('rail-'+id).groups=[guide,...mechanicalComponentGroups(car.g)];
+ }
  for(const arm of robotArms){
   armTips.add(arm.gripperId);for(const r of robotArmRotors(arm))internalRotors.add(r);
   add('arm',arm.gripperId,arm.gripperId,arm,'Brazo robótico');
@@ -12575,6 +12613,10 @@ function directoryInstances(){
 function directoryEntryFor(hit,kind=null){
  if(!hit)return null;
  const items=directoryInstances(),id=hit.part.id;
+ if(!kind||kind==='rail'){
+  const track=hit.g.railCells?hit.g:hit.part.mood.rail?.kind==='car'?railGuideFor(hit):null;
+  if(track)return items.get('rail-'+track.railCells[0].id);
+ }
  if(kind==='arm'&&hit.part.mood.gripper){const grip=items.get('arm-'+id)||items.get('gripper-'+id);if(grip)return grip;}
  if(!kind){
   const own=conveyorForPart(id),station=assemblerForBelt(own);
@@ -12600,6 +12642,7 @@ function directoryVisible(){
 function directoryStatus(item){
  const s=item.source;
  switch(item.kind){
+ case 'rail':{const c=railCarFor(s);return c?(c.g.railStatus||railPhaseLabel(c.part.mood.rail,s)):'Sin adaptador';}
  case 'flight':return s.status;
  case 'arm':return robotArmStatus(s);
  case 'belt':return conveyorStatus(s);
@@ -12612,6 +12655,7 @@ function directoryStatus(item){
 function directoryActivity(item){
  const s=item.source;
  switch(item.kind){
+ case 'rail':{const c=railCarFor(s);return [directoryStatus(item),c?Math.round(c.part.mood.rail.travel*100)+' / '+Math.round(railFrame(s).length*100)+' cm · '+c.part.mood.rail.speed+' cm/s':s.parts.length/3+' tramos de tres Q-bits'];}
  case 'flight':{
   const f=flightSnapshot(s);
   return [s.status,(s.trip?'Punto '+Math.min(s.trip.index+1,s.trip.points.length)+' de '+s.trip.points.length+' · ':'')+s.modules.length+' '+(s.modules.length===1?'hélice':'hélices')+' · Altura '+f.height.toFixed(2)+' m · Carga '+formatWeight(f.load)+' u · '+Math.round(f.supply.storedJ)+' J'];
@@ -12712,6 +12756,9 @@ function directoryNavigate(action){
  }
  if(action==='tools'){directoryTools();mechanismDirectory.ui.focus('tool-kind');return;}
  if(!item)return;
+ if(action==='settings'&&item.kind==='rail'){
+  const car=railCarFor(item.source);if(car)railSettingsMenu(car);else railMenu(partPose(item.source,item.source.railCells[0]));return;
+ }
  if(action==='locate'){
   resetGameInputs();mechanismDirectory.observing=item.key;panel.dataset.observing='true';
   tabletEl('directory-observed').textContent=item.name;tabletEl('directory-observation').hidden=false;
@@ -13212,6 +13259,7 @@ function hydrateLabSnapshot(saved,owned=false){
    if(typeof mood!=='object'||Array.isArray(mood)||mood.name!==undefined&&typeof mood.name!=='string'||mood.energy!==undefined&&(!finite(mood.energy)||mood.energy<0||mood.energy>1))return invalid();
    if(mood.blend!==undefined)values(mood.blend,3);
    if(mood.cutter!==undefined&&(record.shape!=='cube'||!validCutterConfig(mood.cutter)||mood.gripper||mood.externalBattery||mood.trajectory||mood.workshop))return invalid();
+   if(mood.rail!==undefined&&(record.shape!=='cube'||!rails.valid(mood.rail)||mood.externalBattery||mood.gripper||mood.cutter||mood.trajectory))return invalid();
    if(mood.cutPasses!==undefined&&!validCutPasses(mood.cutPasses))return invalid();
    if(mood.assemblyPasses!==undefined&&!validAssemblerPasses(mood.assemblyPasses))return invalid();
    if(mood.assemblyJoint!==undefined){
@@ -13237,6 +13285,8 @@ function hydrateLabSnapshot(saved,owned=false){
   if(!Array.isArray(group?.parts)||!group.parts.length||group.parts.length>MAX_QUBITS)return invalid();live+=group.parts.length;
   for(const p of group.parts){part(p);p.p=vector(p.p);p.q=quaternion(p.q);}group.q=quaternion(group.q);group.v=vector(group.v);group.w=vector(group.w);
  }
+ const railGroups=data.groups.filter(g=>g.parts.some(p=>p.mood?.rail));
+ if(railGroups.length&&!railSavedLinksValid(railGroups))return invalid();
  for(const pending of data.disassembly||[]){if(!Array.isArray(pending?.parts))return invalid();live+=pending.parts.length;for(const p of pending.parts)part(p);}
  if(data.families!==undefined&&!Array.isArray(data.families))return invalid();
  const familyIds=new Set();for(const f of data.families||[]){if(!QBitsFamilies.validFamily(f)||familyIds.has(f.id))return invalid();familyIds.add(f.id);live+=QBitsFamilies.count(f.items);for(const p of familyParts(f.items))part(p);}
@@ -13591,9 +13641,9 @@ function normalizeMoodName(name){return name.replace(/^(?:Kiubit|Qubit) (\d+)$/,
 function newMood(id,saved=null){
  const personality=Math.abs(Math.sin(id*127.1)*43758.5453)%1;
  const m={name:'Q-bit '+id,strikes:0,severity:0,lastAnger:-1000,restTotal:0,energy:.8,state:'neutral',reason:'',agitation:0,restLeft:0,idle:0,fullTime:0,blocked:0,calm:0,boredOnce:false,personality,blend:[1,0,0]};
- if(saved)Object.assign(m,saved,{blend:[...(saved.blend||[1,0,0])],...(saved.assemblyPasses?{assemblyPasses:saved.assemblyPasses.map(r=>({...r}))}:{}),...(saved.assemblyJoint?{assemblyJoint:{...saved.assemblyJoint}}:{}),...(saved.externalBattery?{externalBattery:{...saved.externalBattery}}:{}),...(saved.gripper?{gripper:JSON.parse(JSON.stringify(saved.gripper))}:{}),...(saved.flight?{flight:QBitsPropellerPower.config(saved.flight)}:{}),...(saved.cutter?{cutter:{version:2,face:saved.cutter.face}}:{}),...(saved.cutPasses?{cutPasses:JSON.parse(JSON.stringify(saved.cutPasses))}:{}),...(saved.trajectory?{trajectory:{...saved.trajectory}}:{})});m.name=normalizeMoodName(m.name);return m;
+ if(saved)Object.assign(m,saved,{...(saved.rail?{rail:rails.copy(saved.rail)}:{}),blend:[...(saved.blend||[1,0,0])],...(saved.assemblyPasses?{assemblyPasses:saved.assemblyPasses.map(r=>({...r}))}:{}),...(saved.assemblyJoint?{assemblyJoint:{...saved.assemblyJoint}}:{}),...(saved.externalBattery?{externalBattery:{...saved.externalBattery}}:{}),...(saved.gripper?{gripper:JSON.parse(JSON.stringify(saved.gripper))}:{}),...(saved.flight?{flight:QBitsPropellerPower.config(saved.flight)}:{}),...(saved.cutter?{cutter:{version:2,face:saved.cutter.face}}:{}),...(saved.cutPasses?{cutPasses:JSON.parse(JSON.stringify(saved.cutPasses))}:{}),...(saved.trajectory?{trajectory:{...saved.trajectory}}:{})});m.name=normalizeMoodName(m.name);return m;
 }
-function copyMood(m){return m?{...m,blend:[...m.blend],...(m.assemblyPasses?{assemblyPasses:m.assemblyPasses.map(r=>({...r}))}:{}),...(m.assemblyJoint?{assemblyJoint:{...m.assemblyJoint}}:{}),...(m.externalBattery?{externalBattery:{...m.externalBattery}}:{}),...(Array.isArray(m.sensorMachine?.members)?{sensorMachine:{...m.sensorMachine,members:m.sensorMachine.members.map(pair=>({...pair}))}}:{}),...(m.sensorConfig?{sensorConfig:{...m.sensorConfig}}:{}),...(m.sensorLink?{sensorLink:{...m.sensorLink}}:{}),...(m.gripper?{gripper:JSON.parse(JSON.stringify(m.gripper))}:{}),...(m.flight?{flight:QBitsPropellerPower.config(m.flight)}:{}),...(m.cutter?{cutter:{version:2,face:m.cutter.face}}:{}),...(m.cutPasses?{cutPasses:JSON.parse(JSON.stringify(m.cutPasses))}:{}),...(m.trajectory?{trajectory:{...m.trajectory}}:{})}:null;}
+function copyMood(m){return m?{...m,...(m.rail?{rail:rails.copy(m.rail)}:{}),blend:[...m.blend],...(m.assemblyPasses?{assemblyPasses:m.assemblyPasses.map(r=>({...r}))}:{}),...(m.assemblyJoint?{assemblyJoint:{...m.assemblyJoint}}:{}),...(m.externalBattery?{externalBattery:{...m.externalBattery}}:{}),...(Array.isArray(m.sensorMachine?.members)?{sensorMachine:{...m.sensorMachine,members:m.sensorMachine.members.map(pair=>({...pair}))}}:{}),...(m.sensorConfig?{sensorConfig:{...m.sensorConfig}}:{}),...(m.sensorLink?{sensorLink:{...m.sensorLink}}:{}),...(m.gripper?{gripper:JSON.parse(JSON.stringify(m.gripper))}:{}),...(m.flight?{flight:QBitsPropellerPower.config(m.flight)}:{}),...(m.cutter?{cutter:{version:2,face:m.cutter.face}}:{}),...(m.cutPasses?{cutPasses:JSON.parse(JSON.stringify(m.cutPasses))}:{}),...(m.trajectory?{trajectory:{...m.trajectory}}:{})}:null;}
 function moodName(m){return m.state==='excited'?'Entusiasmado':m.state==='restless'?(m.severity>=3?'Alterado':'Inquieto'):'Neutro';}
 function moodColor(m){if(!cubeEmotions)return [.53,.60,.61];const colors=[[.53,.60,.61],[.38,.66,.56],[.76,.48,.38]],rgb=[0,0,0];for(let i=0;i<3;i++)for(let k=0;k<3;k++)rgb[k]+=colors[i][k]*m.blend[i];return rgb;}
 function moodCSS(m){return 'rgb('+moodColor(m).map(c=>Math.round(c*255)).join(',')+')';}
@@ -14093,22 +14143,24 @@ function storedConveyorsValid(record,keys,owners){
 }
 function savedMechanismValid(record){
  try{
-  if(!record||record.version!==1||!['rotor','coupler','battery','gripper','cutter'].includes(record.type)||typeof record.name!=='string'||!record.name.trim()||record.name.length>40||/[\u0000-\u001f]/.test(record.name))return false;
+  if(!record||record.version!==1||!['rotor','coupler','battery','gripper','cutter','rail'].includes(record.type)||typeof record.name!=='string'||!record.name.trim()||record.name.length>40||/[\u0000-\u001f]/.test(record.name))return false;
   if(!Array.isArray(record.groups)||record.groups.length<1||record.groups.length>MAX_QUBITS||!Array.isArray(record.joints)||record.joints.length>=record.groups.length)return false;
-  if(['coupler','battery','gripper','cutter'].includes(record.type)&&(record.groups.length!==1||record.joints.length!==0)||record.type==='rotor'&&(record.groups.length<2||!record.joints.length)||!storedRotorSetsValid(record))return false;
+  if(['coupler','battery','gripper','cutter','rail'].includes(record.type)&&(record.groups.length!==1||record.joints.length!==0)||record.type==='rotor'&&(record.groups.length<2||!record.joints.length)||!storedRotorSetsValid(record))return false;
   const keys=new Map(),owners=new Map();let count=0;
   for(const [groupIndex,group]of record.groups.entries()){
    if(!Array.isArray(group?.parts)||!group.parts.length)return false;
    for(const part of group.parts){
     if(++count>MAX_QUBITS||!part||!Number.isSafeInteger(part.key)||part.key<0||part.key>=MAX_QUBITS||keys.has(part.key)||!['cube','tetra','pyramid','coupler'].includes(part.shape))return false;
     if(!Number.isFinite(part.weight)||part.weight<(part.shape==='tetra'?.25/12:part.shape==='pyramid'?.25/6:.25)-1e-9||part.weight>3||!Array.isArray(part.p)||part.p.length!==3||!part.p.every(n=>Number.isFinite(n)&&Math.abs(n)<14)||!Array.isArray(part.q)||part.q.length!==4||!part.q.every(Number.isFinite)||Math.abs(Math.hypot(...part.q)-1)>.0001)return false;
+    if(part.rail!==undefined&&(!rails.validRecipe(part.rail)||part.shape!=='cube'||part.battery||part.cutter||part.gripper||part.flight))return false;
     if(part.cutter!==undefined&&(part.shape!=='cube'||part.battery!==undefined||part.gripper!==undefined||!validCutterConfig(part.cutter)))return false;
     if(part.flight!==undefined&&(part.shape!=='coupler'||!QBitsPropellerPower.validConfig(part.flight)))return false;
     if(part.gripper!==undefined&&(part.shape!=='cube'||part.battery!==undefined||!storedGripperConfigValid(part.gripper)))return false;
     keys.set(part.key,part);owners.set(part.key,groupIndex);
    }
   }
-  if(record.type==='cutter'?![...keys.values()].some(part=>part.cutter!==undefined):record.type==='battery'?![...keys.values()].some(part=>part.battery!==undefined):record.type==='gripper'?![...keys.values()].some(part=>part.gripper!==undefined):![...keys.values()].some(part=>part.shape==='coupler')&&!record.joints.some(j=>j?.servo))return false;
+  if(record.type==='rail'?![...keys.values()].some(p=>p.rail):record.type==='cutter'?![...keys.values()].some(part=>part.cutter!==undefined):record.type==='battery'?![...keys.values()].some(part=>part.battery!==undefined):record.type==='gripper'?![...keys.values()].some(part=>part.gripper!==undefined):![...keys.values()].some(part=>part.shape==='coupler')&&!record.joints.some(j=>j?.servo))return false;
+  for(const group of record.groups)if(group.parts.some(p=>p.rail==='guide')&&!railRecipeLine(group.parts))return false;
   if(!storedRobotArmValid(record,keys)||!storedConveyorsValid(record,keys,owners))return false;
   const powered=record.joints.filter(j=>j?.enabled===true);if(powered.length>1&&powered.some(j=>j.mount==='fixed'))return false;
   const attached=new Set(),graph=record.groups.map(()=>new Set()),parents=record.groups.map((_,i)=>i),root=i=>parents[i]===i?i:parents[i]=root(parents[i]);
@@ -14129,8 +14181,17 @@ function savedMechanismValid(record){
   return true;
  }catch{return false;}
 }
+function railRecipeLine(parts){
+ if(parts.length<3||parts.length%3||parts.some(p=>p.rail!=='guide'))return false;
+ const q=shelfQuaternion(parts[0].q),inverse=q.inverse(),origin=V(...parts[0].p),cells=[];
+ for(const p of parts){
+  if(qSimilarity(q,shelfQuaternion(p.q))<.99999)return false;
+  const local=inverse.vmult(sub(V(...p.p),origin));if(Math.hypot(local.y,local.z)>.00005)return false;cells.push(local.x);
+ }
+ cells.sort((a,b)=>a-b);return cells.every((x,i)=>Math.abs(x-cells[0]-i*CUBE_SIZE)<.00005);
+}
 function copySavedMechanism(record){
- return {version:1,type:record.type,name:record.name,groups:record.groups.map(g=>({parts:g.parts.map(p=>({key:p.key,shape:p.shape,weight:p.weight,p:[...p.p],q:[...p.q],...(p.battery?{battery:{pack:p.battery.pack,enabled:p.battery.enabled}}:{}),...(p.cutter?{cutter:{...p.cutter}}:{}),...(p.gripper?{gripper:{...p.gripper}}:{}),...(p.flight?{flight:QBitsPropellerPower.config(p.flight)}:{})}))})),joints:record.joints.map(j=>({a:j.a,b:j.b,rpm:j.rpm,direction:j.direction,moving:j.moving,...storedRotorDrive(j),enabled:j.enabled})),...(record.rotorSets?{rotorSets:record.rotorSets.map(set=>({name:set.name,joints:[...set.joints]}))}:{}),...(record.robotArm?{robotArm:JSON.parse(JSON.stringify(record.robotArm))}:{}),...(record.conveyors?{conveyors:JSON.parse(JSON.stringify(record.conveyors))}:{})};
+ return {version:1,type:record.type,name:record.name,groups:record.groups.map(g=>({parts:g.parts.map(p=>({key:p.key,shape:p.shape,weight:p.weight,p:[...p.p],q:[...p.q],...(p.rail?{rail:p.rail}:{}),...(p.battery?{battery:{pack:p.battery.pack,enabled:p.battery.enabled}}:{}),...(p.cutter?{cutter:{...p.cutter}}:{}),...(p.gripper?{gripper:{...p.gripper}}:{}),...(p.flight?{flight:QBitsPropellerPower.config(p.flight)}:{})}))})),joints:record.joints.map(j=>({a:j.a,b:j.b,rpm:j.rpm,direction:j.direction,moving:j.moving,...storedRotorDrive(j),enabled:j.enabled})),...(record.rotorSets?{rotorSets:record.rotorSets.map(set=>({name:set.name,joints:[...set.joints]}))}:{}),...(record.robotArm?{robotArm:JSON.parse(JSON.stringify(record.robotArm))}:{}),...(record.conveyors?{conveyors:JSON.parse(JSON.stringify(record.conveyors))}:{})};
 }
 function alignMechanismSnapshot(record){
  // A live hinge solver may leave millimetres of drift. Canonicalize only this
@@ -14160,14 +14221,14 @@ function alignMechanismSnapshot(record){
 }
 function mechanismSnapshot(subject,name=null){
  syncVirtualConveyors(0);
- const connected=mechanismGroups(subject);if(!connected.length||!connected.some(g=>g.parts.some(p=>p.shape==='coupler'||p.mood?.externalBattery||p.mood?.gripper||p.mood?.cutter))&&!rotors.some(r=>r.servo&&rotorGroups(r).some(g=>connected.includes(g))))return null;
+ const connected=mechanismGroups(subject);if(!connected.length||!connected.some(g=>g.parts.some(p=>p.shape==='coupler'||p.mood?.rail||p.mood?.externalBattery||p.mood?.gripper||p.mood?.cutter))&&!rotors.some(r=>r.servo&&rotorGroups(r).some(g=>connected.includes(g))))return null;
  if(connected.some(g=>g.parts.some(p=>p.mood?.externalBattery&&!isExternalBattery(p))))return null;
  const linked=rotors.filter(r=>rotorGroups(r).every(g=>connected.includes(g)));
- const hasBattery=connected.some(g=>g.parts.some(isExternalBattery)),hasGrip=connected.some(g=>g.parts.some(p=>p.mood?.gripper)),type=linked.length?'rotor':hasBattery?'battery':hasGrip?'gripper':connected.some(g=>g.parts.some(p=>p.mood.cutter))?'cutter':'coupler',commonSet=linked.length&&rotorSetFor(linked[0]),defaultName=commonSet&&linked.every(r=>commonSet.rotorIds.includes(r.id))?commonSet.name:linked.length?(hasGrip?'Brazo Q-bits':linked.length===1&&linked[0].servo?(linked[0].servo.kind==='pivot'?'Servo pivote':'Servo bisagra'):linked.some(r=>r.servo)?'Mecanismo articulado':'Rotor'):hasBattery?'Batería':hasGrip?'Cubo de agarre':type==='cutter'?'Láser de corte':'Enganche';
+ const hasBattery=connected.some(g=>g.parts.some(isExternalBattery)),hasGrip=connected.some(g=>g.parts.some(p=>p.mood?.gripper)),type=linked.length?'rotor':connected.some(g=>g.railParts)?'rail':hasBattery?'battery':hasGrip?'gripper':connected.some(g=>g.parts.some(p=>p.mood.cutter))?'cutter':'coupler',commonSet=linked.length&&rotorSetFor(linked[0]),defaultName=commonSet&&linked.every(r=>commonSet.rotorIds.includes(r.id))?commonSet.name:linked.length?(hasGrip?'Brazo Q-bits':linked.length===1&&linked[0].servo?(linked[0].servo.kind==='pivot'?'Servo pivote':'Servo bisagra'):linked.some(r=>r.servo)?'Mecanismo articulado':'Rotor'):hasBattery?'Batería':hasGrip?'Cubo de agarre':type==='cutter'?'Láser de corte':type==='rail'?'Riel lineal':'Enganche';
  const min=V(Infinity,Infinity,Infinity),max=V(-Infinity,-Infinity,-Infinity);
  for(const g of connected){const box=bounds(g);for(const axis of ['x','y','z']){min[axis]=Math.min(min[axis],box.min[axis]);max[axis]=Math.max(max[axis],box.max[axis]);}}
  const origin=V((min.x+max.x)/2,min.y,(min.z+max.z)/2),keys=new Map();let key=0;
- const record={version:1,type,name:String(name||(propellerModules(connected).length?'Dron Q-bits':defaultName)).replace(/[\u0000-\u001f]/g,'').trim().slice(0,40)||defaultName,groups:connected.map(g=>({parts:worldParts(g).map(p=>{const current=key++;keys.set(p.id,current);return {key:current,shape:p.shape,weight:p.weight,p:[p.p.x-origin.x,p.p.y-origin.y,p.p.z-origin.z].map(n=>+n.toFixed(8)),q:[p.q.x,p.q.y,p.q.z,p.q.w].map(n=>+n.toFixed(10)),...(p.mood?.cutter?{cutter:{...p.mood.cutter}}:{}),...(p.mood?.gripper?{gripper:{...p.mood.gripper}}:{}),...(p.mood?.flight?{flight:QBitsPropellerPower.config(p.mood.flight)}:{})};})})),joints:linked.map(r=>({a:keys.get(r.aId),b:keys.get(r.bId),rpm:r.rpm,direction:r.direction,moving:r.moving,...storedRotorDrive(r),enabled:r.enabled}))};
+ const record={version:1,type,name:String(name||(propellerModules(connected).length?'Dron Q-bits':defaultName)).replace(/[\u0000-\u001f]/g,'').trim().slice(0,40)||defaultName,groups:connected.map(g=>({parts:worldParts(g).map(p=>{const current=key++;keys.set(p.id,current);return {key:current,shape:p.shape,weight:p.weight,p:[p.p.x-origin.x,p.p.y-origin.y,p.p.z-origin.z].map(n=>+n.toFixed(8)),q:[p.q.x,p.q.y,p.q.z,p.q.w].map(n=>+n.toFixed(10)),...(p.mood?.rail?{rail:p.mood.rail.kind}:{}),...(p.mood?.cutter?{cutter:{...p.mood.cutter}}:{}),...(p.mood?.gripper?{gripper:{...p.mood.gripper}}:{}),...(p.mood?.flight?{flight:QBitsPropellerPower.config(p.mood.flight)}:{})};})})),joints:linked.map(r=>({a:keys.get(r.aId),b:keys.get(r.bId),rpm:r.rpm,direction:r.direction,moving:r.moving,...storedRotorDrive(r),enabled:r.enabled}))};
  // A chassis can still join two cells after their middle cell is removed.
  // Export each contiguous straight run as its own pack, without changing live
  // identities, switches or charge. Charge never enters the template.
@@ -14202,7 +14263,7 @@ function persistMechanisms(){
  try{window.localStorage.setItem('qbits.mechanisms.v1',JSON.stringify(savedMechanisms));return true;}catch{announce('Mecanismo guardado en esta sesión · expórtalo para conservarlo');return false;}
 }
 function saveMechanism(subject,name=null){
- if(mechanismGroups(subject).some(g=>g.parts.some(p=>QBitsWorkshop.hasAdaptation(p)&&!p.mood.cutter))){announce('Retira las adaptaciones antes de guardar el montaje. La investigación permanece disponible.');return null;}
+ if(mechanismGroups(subject).some(g=>g.parts.some(p=>QBitsWorkshop.hasAdaptation(p)&&!p.mood.cutter&&!p.mood.rail))){announce('Retira las adaptaciones antes de guardar el montaje. La investigación permanece disponible.');return null;}
 
  if(savedMechanisms.length>=64){announce('Hay 64 mecanismos guardados. Exporta o elimina uno antes de añadir otro.');return null;}
  const record=mechanismSnapshot(subject,name);if(!record){announce('No se puede guardar: revisa el encaje de las puntas del rotor.');return null;}
@@ -14224,7 +14285,7 @@ function spawnSavedMechanism(record,point,rotation=Q()){
  }
  try{
   for(const parts of data)for(const part of parts)ids.set(part.key,allocateUnitId());
-  for(const [i,parts]of data.entries()){const created=parts.map((part,j)=>{const id=ids.get(part.key),config=record.groups[i].parts[j].gripper,mood=part.battery?{...newMood(id),energy:0,externalBattery:{version:1,ownerId:id,packId:ids.get(part.battery.pack),enabled:part.battery.enabled}}:config?{...newMood(id),gripper:{...config}}:null;return {id,shape:part.shape,weight:part.weight,p:part.p,q:part.q,mood:record.groups[i].parts[j].cutter?{...(mood||newMood(id)),cutter:{...record.groups[i].parts[j].cutter}}:record.groups[i].parts[j].flight?{...(mood||newMood(id)),flight:QBitsPropellerPower.config(record.groups[i].parts[j].flight)}:mood};});made.push(makeGroup(created));}
+  for(const [i,parts]of data.entries()){const created=parts.map((part,j)=>{const id=ids.get(part.key),config=record.groups[i].parts[j].gripper,mood=part.battery?{...newMood(id),energy:0,externalBattery:{version:1,ownerId:id,packId:ids.get(part.battery.pack),enabled:part.battery.enabled}}:config?{...newMood(id),gripper:{...config}}:null;return {id,shape:part.shape,weight:part.weight,p:part.p,q:part.q,mood:record.groups[i].parts[j].rail?{...newMood(id),rail:rails.material(record.groups[i].parts[j].rail)}:record.groups[i].parts[j].cutter?{...(mood||newMood(id)),cutter:{...record.groups[i].parts[j].cutter}}:record.groups[i].parts[j].flight?{...(mood||newMood(id)),flight:QBitsPropellerPower.config(record.groups[i].parts[j].flight)}:mood};});made.push(makeGroup(created));}
   for(const joint of record.joints){const rotor=connectRotorTips(ids.get(joint.a),ids.get(joint.b),{...joint,...storedRotorDrive(joint),enabled:false});if(!rotor)throw new Error('Las puntas del mecanismo ya no encajan.');joints.push(rotor);}
   for(let i=0;i<joints.length;i++){const state=record.joints[i];configureRotor(joints[i],{...state,...storedRotorDrive(state),enabled:state.enabled&&!state.servo});}
   rememberSensorMachine(record.name,joints);
@@ -14242,7 +14303,7 @@ function spawnSavedMechanism(record,point,rotation=Q()){
  }
 }
 function duplicateMechanism(subject){
- if(mechanismGroups(subject).some(g=>g.parts.some(QBitsWorkshop.hasAdaptation))){announce('Retira las adaptaciones antes de duplicar el mecanismo.');return null;}
+ if(mechanismGroups(subject).some(g=>g.parts.some(p=>QBitsWorkshop.hasAdaptation(p)&&!p.mood.rail))){announce('Retira las adaptaciones antes de duplicar el mecanismo.');return null;}
 
  const record=mechanismSnapshot(subject);if(!record){announce('No se puede duplicar este mecanismo hasta ajustar sus puntas.');return null;}
  if(scenePartCount()+mechanismPartCount(record)>room.partLimit){announce('No caben más copias: límite de '+room.partLimit+' piezas.');return null;}
@@ -14367,6 +14428,7 @@ function completeMechanismBlueprint(bp,targets,stock=null){
   for(let i=0;i<rigid.length;i++){
    for(let j=0;j<rigid[i].length;j++){const p=rigid[i][j],recipe=record.groups[i].parts[j],storedJ=p.mood.energy*gameBatteryCapacity(p);
     if(recipe.battery){p.mood.externalBattery={version:1,ownerId:p.id,packId:ids.get(recipe.battery.pack),enabled:false};p.mood.energy=storedJ/(60*batterySceneScale());}
+    if(recipe.rail)p.mood.rail=rails.material(recipe.rail);
     if(recipe.cutter)p.mood.cutter={...recipe.cutter};
     if(recipe.gripper)p.mood.gripper={...recipe.gripper};if(recipe.flight)p.mood.flight=QBitsPropellerPower.config(recipe.flight);
    }
@@ -15037,7 +15099,7 @@ function resolvePlayerWalk(oldX,oldZ){
  position[0]=advance(oldX,x,v=>playerObstacle(v,oldZ));
  position[2]=advance(oldZ,z,v=>playerObstacle(position[0],v));
 }
-const equipmentFinishMeshes=new Map(),equipmentTopRotation=Q(),equipmentRearRotation=Q();
+const railMeshKeys=[],equipmentFinishMeshes=new Map(),equipmentTopRotation=Q(),equipmentRearRotation=Q();
 equipmentTopRotation.setFromAxisAngle(V(1,0,0),-Math.PI/2);
 equipmentRearRotation.setFromAxisAngle(V(0,1,0),Math.PI);
 function drawEquipmentFinish(kind,p,q,scale=V(1,1,1),ghost=null,material=5){
@@ -15055,7 +15117,7 @@ function drawEquipmentFinish(kind,p,q,scale=V(1,1,1),ghost=null,material=5){
 }
 function clearEquipmentFinishes(){
  for(const batches of equipmentFinishMeshes.values())for(const mesh of batches)deleteRenderBuffer(mesh.buffer);
- equipmentFinishMeshes.clear();boundGeometry=null;
+ equipmentFinishMeshes.clear();railMeshKeys.length=0;boundGeometry=null;
 }
 function drawStoryWorld(){
  if(traceCall)traceCall('drawStoryWorld');
@@ -16979,6 +17041,7 @@ function shelfSelectionPlan(shelf,cellIndex=0){
  const team=selectedRotors().length?selectedRotors().flatMap(rotorGroups):selectedTeam().length?selectedTeam():(held?.items||(held?[held]:[])).map(item=>item.g);if(!team.length)return fail('Selecciona las piezas o mecanismos que quieres guardar.');
  const components=[],seen=new Set();for(const g of team)if(!seen.has(g)){const component=rotorConnectedGroups([g]);components.push(component);component.forEach(x=>seen.add(x));}
  if(components.some(component=>component.some(g=>!groups.includes(g)||farmLocked(g)||g.route||g.haulJob||g.cooler||g.blueprintJob||g.pendingMoodOrder||g.parts.some(p=>p.mood.production))))return fail('Termina las rutas, enfriamiento o trabajos antes de guardar.');
+ if([...seen].some(railLocked))return fail('Desencaja el adaptador y suelta la fijación del riel antes de guardarlos.');
  if([...seen].some(g=>{const arm=robotArmForGroup(g);return arm&&(arm.running||arm.jogging);}))return fail('Detén la secuencia del brazo antes de guardarlo.');
  if(typeof conveyors!=='undefined'&&conveyors.some(c=>c.running&&seen.has(rotorPart(c.baseId)?.g)))return fail('Detén las cintas antes de guardar la línea.');
  if([...flightStates.values()].some(f=>f.enabled&&f.component?.some(g=>seen.has(g))))return fail('Aterriza y detén las hélices antes de guardar el dron.');
@@ -17280,6 +17343,424 @@ function drawDodecahedra(){
  }
  drawWideLines(frame.glints,frame.glintColor,1.4);gl.depthMask(true);gl.disable(gl.BLEND);
 }
+// The shoe owns its settings and the material ID at A. Welds can replace either
+// Cannon body; resolve the current owners instead of persisting body pointers.
+function railRegister(g){
+ const fitted=g.parts.filter(p=>p.mood.rail);if(!fitted.length)return;
+ g.railParts=fitted;
+ if(fitted.every(p=>p.mood.rail.kind==='guide')&&fitted.length===g.parts.length){
+  const axis=fitted[0].q.vmult(V(1,0,0));
+  g.railCells=fitted.slice().sort((a,b)=>a.offset.dot(axis)-b.offset.dot(axis));
+  railGuides.add(g);if(g.railCells[0].mood.rail.fixed)railBodyMode(g,true);
+ }else for(const p of fitted)if(p.mood.rail.kind==='car'){
+  railCars.set(p.id,g);
+  if(p.mood.rail.track)railBodyMode(g,true);
+ }
+}
+function railSavedLinksValid(groups){
+ const tracks=new Map(),assigned=new Set();
+ for(const g of groups){
+  if(!g.parts.some(p=>p.mood?.rail?.kind==='guide'))continue;
+  if(!railRecipeLine(g.parts.map(p=>({p:p.p.toArray(),q:p.q.toArray(),rail:p.mood?.rail?.kind}))))return false;
+  const axis=g.parts[0].q.vmult(V(1,0,0)),cells=g.parts.slice().sort((a,b)=>a.p.dot(axis)-b.p.dot(axis));
+  tracks.set(cells[0].id,{a:cells[0],axis,length:(cells.length-1)*CUBE_SIZE});
+ }
+ for(const g of groups){
+  let reference=null;
+  for(const p of g.parts){
+   const s=p.mood?.rail;if(!s?.track)continue;
+   const track=tracks.get(s.track);
+   if(!track||assigned.has(s.track)||!track.a.mood.rail.fixed||s.travel>track.length+.0001)return false;
+   if(reference&&(Math.abs(reference.track.length-track.length)>.001||reference.track.axis.dot(track.axis)<.9999||Math.abs(reference.state.travel-s.travel)>.002))return false;
+   const mount=add(track.a.p,track.a.q.vmult(V(s.travel,0,rails.offset*CUBE_SIZE)));
+   if(p.p.distanceTo(mount)>.007||qSimilarity(p.q,track.a.q)<.9999)return false;
+   reference={track,state:s};assigned.add(s.track);
+  }
+ }
+ return true;
+}
+function railBodyMode(g,locked){
+ const b=g.body;b.type=locked?CANNON.Body.KINEMATIC:CANNON.Body.DYNAMIC;
+ b.velocity.setZero();b.angularVelocity.setZero();b.force.setZero();b.torque.setZero();
+ b.updateMassProperties();b.aabbNeedsUpdate=true;b.wakeUp();world.broadphase.dirty=true;
+}
+function railForget(g){
+ railGuides.delete(g);
+ for(const p of g.railParts)if(p.mood.rail.kind==='car')railCars.delete(p.id);
+}
+function railLocked(g){return !!g?.railParts?.some(p=>p.mood.rail.track||p.mood.rail.fixed);}
+function railCarFor(track){
+ if(!track?.railCells)return null;
+ const id=track.railCells[0].id;
+ for(const [carId,g] of railCars){const p=g.railParts.find(p=>p.id===carId);if(p.mood.rail.track===id)return partPose(g,p);}
+ return null;
+}
+function railGuideFor(car){
+ const guide=car?.part.mood.rail.track&&mechanicalPartIndex().get(car.part.mood.rail.track)?.g;
+ return guide?.railCells?.[0].id===car?.part.mood.rail.track?guide:null;
+}
+function railFrame(guide){
+ const a=partPose(guide,guide.railCells[0]),axis=a.q.vmult(V(1,0,0));
+ return {a,axis,origin:add(a.p,a.q.vmult(V(0,0,CUBE_SIZE*rails.offset))),length:(guide.parts.length-1)*CUBE_SIZE};
+}
+function railFix(guide,fixed=true){
+ if(!guide?.railCells||!fixed&&railCarFor(guide))return false;
+ guide.railCells[0].mood.rail.fixed=fixed;railBodyMode(guide,fixed);noteSaveActivity();return true;
+}
+function railStand(guide,upright){
+ if(!guide?.railCells||railCarFor(guide)||cubeIsHeld(guide))return false;
+ const first=partPose(guide,guide.railCells[0]),front=first.q.vmult(V(0,0,1));
+ const yawAngle=Math.hypot(front.x,front.z)>.001?Math.atan2(front.x,front.z):0;
+ const q=Q(),tilt=Q();q.setFromAxisAngle(V(0,1,0),yawAngle);tilt.setFromAxisAngle(V(0,0,1),upright?Math.PI/2:0);
+ const desired=q.mult(tilt).mult(guide.railCells[0].q.inverse()),p=guide.body.position.clone();
+ p.y+=bounds(guide).min.y-bounds(guide,p,desired).min.y;
+ if(!validPose(guide,p,desired)){announce('Deja espacio libre para girar el riel.');return false;}
+ placeSnappedMechanism([{g:guide,p,q:desired}]);railFix(guide);redraw=true;return true;
+}
+function railNearby(guide,kind){
+ const end=partPose(guide,guide.railCells.at(-1)),frame=railFrame(guide),found=[];
+ if(kind==='guide')for(const other of railGuides){
+  if(other===guide||railCarFor(other)||cubeIsHeld(other))continue;
+  const first=partPose(other,other.railCells[0]),distance=Math.min(first.p.distanceTo(end.p),first.p.distanceTo(frame.a.p));
+  if(distance<=.85)found.push({distance,value:other});
+ }else for(const [id,g] of railCars){
+  const car=rotorPart(id);if(car.part.mood.rail.track||cubeIsHeld(g))continue;
+  const d=clamp(sub(car.p,frame.origin).dot(frame.axis),0,frame.length);
+  const distance=car.p.distanceTo(add(frame.origin,mul(frame.axis,d)));
+  if(distance<=.85)found.push({distance,value:car});
+ }
+ return found.sort((a,b)=>a.distance-b.distance)[0]?.value||null;
+}
+function railSnap(source,guide,limit){
+ if(!guide.railCells||railLocked(source))return null;
+ const frame=railFrame(guide),extending=!!source.railCells,occupied=railCarFor(guide);
+ if(occupied&&(!extending||occupied.part.mood.rail.phase!=='idle'||railPartners(occupied).length>1))return null;
+ const parts=extending?[source.railCells[0]]:(source.railParts||[]).filter(p=>p.mood.rail.kind==='car');
+ const center=extending?add(frame.a.p,mul(frame.axis,frame.length+CUBE_SIZE)):frame.origin;
+ let best=null;
+ for(const part of parts){
+  const distance=partPose(source,part).p.distanceTo(center);
+  if(distance>=limit)continue;
+  const quaternion=frame.a.q.mult(part.q.inverse()),position=sub(center,quaternion.vmult(part.offset));
+  const moves=mechanismSnapPoses(source,position,quaternion),ignore=moves.map(m=>m.g).concat(guide);
+  if(moves.some(m=>!validPose(m.g,m.p,m.q,ignore)))continue;
+  const normal=extending?frame.axis:frame.a.q.vmult(V(0,0,1));
+  best={source,target:guide,position,quaternion,score:distance,railOp:extending?'extend':'dock',carId:part.id,
+   face:{p:sub(center,mul(normal,HALF)),normal,q:frame.a.q,axis:extending?0:2}};limit=distance;
+ }
+ return best;
+}
+function railExtend(guide,other){
+ if(!guide?.railCells||!other?.railCells||other===guide||railCarFor(other)||cubeIsHeld(other)||cubeIsHeld(guide))return false;
+ const car=railCarFor(guide);if(car&&railPartners(car).length>1){announce('Suelta el segundo adaptador para cambiar la longitud de las guías.');return false;}if(car&&car.part.mood.rail.phase!=='idle'){announce('Detén el adaptador antes de alargar el riel.');return false;}
+ const end=partPose(guide,guide.railCells.at(-1)),start=other.railCells[0];
+ const q=end.q.mult(start.q.inverse()),p=sub(add(end.p,end.q.vmult(V(CUBE_SIZE,0,0))),q.vmult(start.offset));
+ if(!validPose(other,p,q,[guide])){announce('El extremo B necesita espacio libre para ese tramo.');return false;}
+ const fixed=guide.railCells[0].mood.rail.fixed,parts=worldParts(guide);
+ for(const o of poses(other,p,q))parts.push({id:o.part.id,shape:'cube',p:o.p,q:o.q,weight:o.part.weight,mood:{...copyMood(o.part.mood),rail:rails.material('guide')}});
+ const ref=guide.body.quaternion.clone();removeGroup(other);removeGroup(guide);
+ const joined=makeGroup(parts,ref);if(fixed)railFix(joined);
+ selected={g:joined,part:joined.railCells[0]};redraw=true;noteSaveActivity();return joined;
+}
+function railSplit(guide,index=guide?.parts.length-3){
+ if(!guide?.railCells||!Number.isInteger(index)||index<3||index%3||index>guide.railCells.length-3||cubeIsHeld(guide))return false;
+ const car=railCarFor(guide),s=car?.part.mood.rail;
+ if(car&&railPartners(car).length>1){announce('Suelta el segundo adaptador antes de dividir una guía compartida.');return false;}
+ if(s&&(s.phase!=='idle'||s.travel>(index-1)*CUBE_SIZE+1e-6&&s.travel<index*CUBE_SIZE-1e-6)){
+  announce('Detén el adaptador dentro de un tramo o retíralo antes de separar.');return false;
+ }
+ const ref=guide.body.quaternion.clone(),worldById=new Map(worldParts(guide).map(p=>[p.id,p]));
+ const sorted=guide.railCells.map(p=>worldById.get(p.id)),fixed=!!sorted[0].mood.rail.fixed;
+ sorted[index].mood.rail.fixed=fixed;
+ if(s&&s.travel>=index*CUBE_SIZE-1e-6){s.track=sorted[index].id;s.travel=Math.max(0,s.travel-index*CUBE_SIZE);}
+ removeGroup(guide);const left=makeGroup(sorted.slice(0,index),ref),right=makeGroup(sorted.slice(index),ref);
+ selected={g:right,part:right.railCells[0]};redraw=true;noteSaveActivity();return [left,right];
+}
+function railPartners(car){
+ return car.g.railParts.filter(p=>p.mood.rail.kind==='car'&&p.mood.rail.track).map(p=>partPose(car.g,p)).sort((a,b)=>a.part.id-b.part.id);
+}
+function railDock(guide,car){
+ if(!guide?.railCells||!car||car.part.mood.rail?.kind!=='car'||car.part.mood.rail.track||railCarFor(guide)||cubeIsHeld(guide)||cubeIsHeld(car.g))return false;
+ const frame=railFrame(guide),others=railPartners(car),s=car.part.mood.rail,peer=others[0],peerGuide=peer&&railGuideFor(peer);
+ let travel=0;
+ if(peer){
+  if(!peerGuide)return false;
+  const common=railFrame(peerGuide);travel=peer.part.mood.rail.travel;
+  if(peer.part.mood.rail.phase!=='idle'||Math.abs(frame.length-common.length)>.001||qSimilarity(car.q,common.a.q)<.9999){
+   announce('Detén la plataforma. Usa guías de igual largo y dos adaptadores orientados en el mismo sentido.');return false;
+  }
+  const socket=add(frame.origin,mul(frame.axis,travel));
+  if(car.p.distanceTo(socket)>.002||qSimilarity(car.q,frame.a.q)<.9999){
+   if(car.p.distanceTo(socket)>.30||frame.axis.dot(common.axis)<.96){announce('Acerca la segunda guía a su adaptador y ponla paralela a la primera.');return false;}
+   const q=car.q.mult(frame.a.part.q.inverse()),a=sub(sub(car.p,mul(common.axis,travel)),car.q.vmult(V(0,0,rails.offset*CUBE_SIZE))),p=sub(a,q.vmult(frame.a.part.offset));
+   if(!validPose(guide,p,q,[car.g])){announce('Despeja el espacio de la segunda guía.');return false;}
+   placeSnappedMechanism([{g:guide,p,q}]);
+  }
+ }else{
+  const q=frame.a.q.mult(car.part.q.inverse()),p=sub(frame.origin,q.vmult(car.part.offset)),moves=mechanismSnapPoses(car.g,p,q),ignore=moves.map(m=>m.g).concat(guide);
+  if(moves.some(m=>!validPose(m.g,m.p,m.q,ignore))){announce('Despeja el punto A para encajar el adaptador y su montaje.');return false;}
+  if(moves.some(m=>m.g.robotHeld||m.g.robotGrip||m.g.route||m.g.haulJob||m.g.blueprintJob||cubeIsHeld(m.g)))return false;
+  settleSnappedMechanisms(car.g,guide);placeSnappedMechanism(moves);
+ }
+ if(peer){const common=peer.part.mood.rail;Object.assign(s,{speed:common.speed,loop:common.loop,action:common.action,watch:common.watch,pieces:[...(common.pieces||[])]});}
+ mechanismDirectory.catalog=null;s.track=frame.a.part.id;s.travel=travel;s.phase='idle';s.settled=0;railFix(guide);railBodyMode(car.g,true);noteSaveActivity();redraw=true;return true;
+}
+function railUndock(car){
+ if(!car?.part.mood.rail.track)return false;
+ for(const c of railPartners(car))c.part.mood.rail.phase='idle';
+ mechanismDirectory.catalog=null;Object.assign(car.part.mood.rail,{track:null,travel:0,arrival:0,phase:'idle',settled:0,cycle:null});
+ railBodyMode(car.g,railPartners(car).length>0);noteSaveActivity();redraw=true;return true;
+}
+function railLoad(car){
+ const members=rotorConnectedGroups([car.g]),bodies=new Set(members.map(g=>g.body));
+ const payload=members.reduce((sum,g)=>sum+g.parts.reduce((n,p)=>n+(p.mood.rail?.kind==='car'?0:p.weight),0),0);
+ const supported=new Map(),ids=new Set(),riders=[];
+ // Ascend only load-bearing contacts. Side contact with a guide or a nearby
+ // box is not a delivery. A stack counts once even across several tray cells.
+ for(const c of world.contacts){
+  if(!c.enabled||Math.abs(c.ni.y)<.55)continue;
+  const below=c.ni.y>0?c.bi:c.bj,above=below===c.bi?c.bj:c.bi;
+  if(above.type!==CANNON.Body.DYNAMIC||!above.qubitGroup&&!above.cargoRef)continue;
+  if(!supported.has(below))supported.set(below,new Set());supported.get(below).add(above);
+ }
+ const queue=[...bodies];let weight=0,count=0;
+ for(let i=0;i<queue.length;i++){
+  const base=queue[i],contacts=supported.get(base)||new Set();
+  // Cannon drops resting manifolds once a rider sleeps. Probe a thin vertical
+  // band against the actual solids, including gaps between the tray's forks.
+  if(base.aabbNeedsUpdate)base.computeAABB();
+  const offset=V(0,.004,0),near=[];
+  world.broadphase.aabbQuery(world,new CANNON.AABB({lowerBound:base.aabb.lowerBound,upperBound:add(base.aabb.upperBound,offset)}),near);
+  let supports;
+  for(const b of near){
+   if(bodies.has(b)||contacts.has(b)||b.type!==CANNON.Body.DYNAMIC||!b.qubitGroup&&!b.cargoRef)continue;
+   const upper=b.qubitGroup?rigidCollisionParts(b.qubitGroup):[collisionEntry(cargoPose(b.cargoRef))];
+   supports||=base.qubitGroup?rigidCollisionParts(base.qubitGroup):[collisionEntry(cargoPose(base.cargoRef))];
+   const touches=upper.some(u=>supports.some(l=>Math.abs(u.min.y-l.max.y)<.004&&u.max.x>l.min.x+.001&&u.min.x<l.max.x-.001&&u.max.z>l.min.z+.001&&u.min.z<l.max.z-.001&&obbOverlap({...u.pose,p:sub(u.pose.p,offset)},l.pose,.0001)));
+   if(touches)contacts.add(b);
+  }
+  for(const b of contacts){
+  if(bodies.has(b))continue;bodies.add(b);const g=b.qubitGroup,c=b.cargoRef;
+  if(g&&(g.robotHeld||cubeIsHeld(g))||c&&(c.robotHeld||c===farmHand))continue;
+  queue.push(b);riders.push(g||c);
+  if(g){weight+=totalWeight(g);count+=g.parts.length;for(const p of g.parts)ids.add(p.id);}
+  else{weight+=c.required||1;count++;ids.add(-c.id);}
+  }
+ }
+ for(const grip of robotGrips.values())if(members.some(g=>g.robotGrip===grip.id)&&!bodies.has(grip.body)){weight+=grip.weight;riders.push(grip.g||grip.cargo);}
+ return {members,riders,weight,count,ids,total:payload+weight};
+}
+function railSet(car,patch){
+ if(!car||car.part.mood.rail?.kind!=='car')return false;
+ const state=car.part.mood.rail,next={...state,...patch};
+ if(!Object.keys(patch).every(k=>['speed','capacity','loop','action','watch','pieces'].includes(k))||!rails.valid(next))return false;
+ const partners=railPartners(car);
+ if('capacity' in patch)state.capacity=patch.capacity;
+ const program={...patch};delete program.capacity;
+ if(state.phase==='wait'&&['action','watch','pieces'].some(k=>k in patch)){
+  program.settled=0;program.arrival=railLoad(car).weight;
+  program.cycle=next.action==='robot'?(robotArms.find(a=>a.gripperId===next.watch)?.cycles??null):null;
+  if(next.action==='hold')program.phase='idle';
+ }
+ for(const peer of partners.length?partners:[car])Object.assign(peer.part.mood.rail,rails.copy(program));
+ noteSaveActivity();return true;
+}
+function railCommand(car,phase){
+ if(!railGuideFor(car)||!['out','back','idle'].includes(phase))return false;
+ const peers=railPartners(car),s=car.part.mood.rail;
+ if(phase==='out'&&(['signal','robot'].includes(s.action)&&!s.watch||s.action==='piece'&&!s.pieces?.length)){announce('Elige primero la pieza, el sensor o el brazo que debe esperar el riel.');return false;}
+ for(const peer of peers){peer.part.mood.rail.phase=phase;peer.part.mood.rail.settled=0;}
+ car.g.railStatus='';noteSaveActivity();return true;
+}
+function railTick(dt){
+ const driven=new Set();
+ for(const [id,g] of railCars){
+  if(driven.has(g))continue;
+  const part=g.railParts.find(p=>p.id===id);
+  if(!part.mood.rail.track)continue;
+  const car=partPose(g,part),guide=railGuideFor(car);
+  if(!guide){railUndock(car);continue;}
+  driven.add(g);
+  const peers=railPartners(car),s=peers[0].part.mood.rail,lead=peers[0],frame=railFrame(railGuideFor(lead));
+  const b=g.body;if(b.type!==CANNON.Body.KINEMATIC)railBodyMode(g,true);
+  b.velocity.setZero();b.angularVelocity.setZero();
+  const q=frame.a.q.mult(lead.part.q.inverse()),start=sub(frame.origin,q.vmult(lead.part.offset));
+  b.quaternion.copy(q);b.position.copy(add(start,mul(frame.axis,s.travel)));b.aabbNeedsUpdate=true;
+  if(s.phase==='idle')continue;
+  const load=railLoad(car),capacity=peers.reduce((sum,p)=>sum+p.part.mood.rail.capacity,0);
+  g.railStatus='';
+  if(s.phase==='wait'){
+   const target=s.watch&&rotorPart(s.watch),arm=s.action==='robot'&&robotArms.find(a=>a.gripperId===s.watch);
+   const signal=s.action==='signal'&&target&&QBitsWorkshop.hasSensor(target.part)&&sensorReading(target).active;
+   if(arm&&(s.cycle===null||arm.cycles<s.cycle))s.cycle=arm.cycles;
+   const ready=rails.condition(s,load,signal,arm?.cycles);
+   s.settled=ready?s.settled+dt:0;
+   if(ready&&(['signal','robot','back'].includes(s.action)||s.settled>=.12))s.phase='back';
+  }else if(load.total>capacity+.0001){g.railStatus='Sobrecarga · '+formatWeight(load.total)+' / '+capacity+' u';}
+  else{
+   const outward=s.phase==='out',end=outward?frame.length:0,distance=end-s.travel;
+   const advance=Math.sign(distance)*Math.min(Math.abs(distance),s.speed*.01*dt);
+   const delta=mul(frame.axis,advance),ignore=load.members.concat(load.riders,peers.map(p=>railGuideFor(p)));
+   // The next displacement is at most 1 cm at 60 Hz. Probe the whole mounted
+   // mechanism before advancing its base, including room limits and scenery.
+   if(advance&&[...load.members,...load.riders].some(m=>{
+    if(!m||m.virtualConveyor)return false;
+    // A mineral or cargo has a Cannon shape and no Q-bit group of its own.
+    const solid=m.parts?m:(m.railProbe||={body:m.body,parts:[{id:m.id,shape:'cube',offset:V(),q:Q()}],partShapes:new Map([[m.id,m.body.shapes[0]]]),materialShapeCount:m.body.shapes.length});
+    return !validPose(solid,add(m.body.position,delta),m.body.quaternion,ignore);
+   })){g.railStatus='Recorrido obstruido';continue;}
+   if(advance){
+    const cost=Math.abs(advance)*(.35+load.total*.25*(1+Math.max(0,frame.axis.y*Math.sign(advance))*settings.gravity));
+    if(!spendGripperEnergy(lead,cost)){g.railStatus='Sin energía · conecta una batería activa';continue;}
+    for(const rider of load.riders)rider?.body.wakeUp();
+    b.wakeUp();b.velocity.copy(mul(delta,1/dt));s.travel=clamp(s.travel+advance,0,frame.length);redraw=true;}
+   if(Math.abs(s.travel-end)<1e-8){
+    s.travel=end;s.settled=0;
+    if(outward){s.phase=s.action==='hold'?'idle':'wait';s.arrival=load.weight;s.cycle=s.action==='robot'?(robotArms.find(a=>a.gripperId===s.watch)?.cycles??null):null;}
+    else s.phase=s.loop?'out':'idle';
+   }
+  }
+  for(const other of peers.slice(1))Object.assign(other.part.mood.rail,{phase:s.phase,travel:s.travel,arrival:s.arrival,cycle:s.cycle,settled:s.settled});
+ }
+}
+function railMountCandidates(car){
+ const outward=car.q.vmult(V(0,0,1)),target=add(car.p,mul(outward,CUBE_SIZE)),attached=rotorConnectedGroups([car.g]),choices=[];
+ for(const g of groups){
+  if(attached.includes(g)||g.railParts||g.virtualConveyor||g.robotHeld||g.blueprintJob||cubeIsHeld(g)||g.body.type!==CANNON.Body.DYNAMIC)continue;
+  const arm=robotArmForGroup(g);if(arm&&(arm.running||arm.jogging||rotorPart(arm.baseId)?.g!==g))continue;
+  const component=rotorConnectedGroups([g]);
+  if(component.some(m=>m.railParts||m.robotHeld||m.robotGrip))continue;
+  let best=null;
+  for(const part of g.parts){
+   if(part.shape!=='cube'||isExternalBattery(part)||part.mood.production)continue;
+   const hit=partPose(g,part),front=hit.q.inverse().vmult(outward);
+   if(Math.max(Math.abs(front.x),Math.abs(front.y),Math.abs(front.z))<.995)continue;
+   const distance=hit.p.distanceTo(target);
+   if(distance>.85||best&&best.distance<distance)continue;
+   const position=add(g.body.position,sub(target,hit.p));
+   if(validSnapPose(g,position,g.body.quaternion,car.g))best={source:g,target:car.g,position,quaternion:g.body.quaternion.clone(),distance};
+  }
+  if(best)choices.push({...best,label:arm?'Base del brazo Q-bits':g.parts.length===1?g.parts[0].mood.name:'Montaje de '+g.parts.length+' cubos',id:g.parts[0].id});
+ }
+ return choices.sort((a,b)=>a.distance-b.distance);
+}
+function railDrawAt(p,q,kind,count=1){
+ const key='rail-'+kind+(kind==='car'?'':count);
+ let batches=equipmentFinishMeshes.get(key);
+ if(!batches){
+  const colors=new Map();
+  for(const b of rails.geometry(kind,count)){
+   if(!colors.has(b.color))colors.set(b.color,[]);
+   colors.get(b.color).push([mul(V(...b.p),CUBE_SIZE),mul(V(...b.size),CUBE_SIZE)]);
+  }
+  batches=Array.from(colors,([color,boxes])=>({...buildBoxAssembly(boxes),color}));
+  if(railMeshKeys.length>=24){const old=railMeshKeys.shift();for(const m of equipmentFinishMeshes.get(old))deleteRenderBuffer(m.buffer);equipmentFinishMeshes.delete(old);}
+  railMeshKeys.push(key);equipmentFinishMeshes.set(key,batches);boundGeometry=null;
+ }
+ for(const mesh of batches)drawAsset(mesh,p,q,V(1,1,1),mesh.color);
+}
+function railWorkshopPlan(id,choice){
+ const hit=rotorPart(id),count=hit?.g.parts.length||0,kit=choice==='kit',car=choice==='car';
+ const n=car?1:count-(kit?1:0);
+ if(car?count!==1:n<3||n%3)return {error:car?'Coloca un solo Q-bit sobre la mesa.':(kit?'Une tres cubos por tramo y suma uno para el adaptador.':'Une los cubos en múltiplos de tres y apóyalos sobre la mesa.')};
+ return workshopBodyPreview(id,{x:count,y:1,z:1},kit?n:null);
+}
+function railWorkshopModel(draft,model){
+ const kind=['guide','car','kit'].includes(draft.choice)?draft.choice:'guide',plan=railWorkshopPlan(model.targetId,kind);
+ const count=plan.parts?.length||({guide:3,car:1,kit:4})[kind];
+ Object.assign(model,{title:{guide:'Riel recto',car:'Adaptador móvil',kit:'Riel con adaptador'}[kind],intro:'Apoya los Q-bits unidos sobre la mesa y elige qué fabricar.',description:kind==='car'?'Una cara exterior queda libre para soldar la carga.':'Cada tramo contiene tres Q-bits y encaja por un extremo.',
+  options:[{id:'guide',title:'Riel recto',subtitle:'3 cubos por tramo'},{id:'car',title:'Adaptador',subtitle:'1 cubo'},{id:'kit',title:'Fabricar juntos',subtitle:'3 cubos por tramo + 1 adaptador'}],
+  facts:[['Materia',count+' Q-bits'],['Recorrido','De A hasta B']],preview:{kind:'rail',railKind:kind,size:[kind==='kit'?count-1:count,1,kind==='kit'?2:1],caption:'Calipso · inicio A     Ámbar · extremo B'},
+  help:'El Primordial · Fija el riel horizontal o vertical con clic derecho. Encaja el adaptador y suelda tu bandeja a su cara exterior. Dos guías paralelas comparten la carga de una misma plataforma.',
+  allowed:!!plan.ok,error:plan.error||'',applyLabel:'Fabricar',action:{kind:'rail',part:kind}});
+ return model;
+}
+function railWorkshopMake(id,kind){
+ const plan=railWorkshopPlan(id,kind);if(!plan.ok){announce(plan.error);return false;}
+ const parts=plan.parts,ref=workshopBench.q.clone(),kit=kind==='kit';
+ for(let i=0;i<parts.length;i++)parts[i].mood.rail=rails.material(kind==='car'||kit&&i===parts.length-1?'car':'guide');
+ removeGroup(plan.source);
+ const primary=makeGroup(kit?parts.slice(0,-1):parts,ref);
+ if(kit){
+  const cart=makeGroup(parts.slice(-1),ref),s=cart.parts[0].mood.rail;
+  s.track=primary.railCells[0].id;railFix(primary);railBodyMode(cart,true);
+ }
+ selected={g:primary,part:primary.parts[0]};multiSelection=[];automationIntervention();noteSaveActivity();redraw=true;updatePanel();
+ announce('Fabricación completa · '+parts.length+' Q-bits conservados');return true;
+}
+function railMenu(hit){
+ const guide=hit.g.railCells?hit.g:railGuideFor(hit),car=hit.g.railCells?railCarFor(guide):hit;
+ const s=car?.part.mood.rail,point=partPose(hit.g,hit.part).p,items=[];
+ const item=(label,fn,disabled=false)=>items.push({label,disabled,run:()=>{fn();captureMouse();}});
+ if(guide){
+  const next=railNearby(guide,'guide');
+  if(!car){
+   const near=railNearby(guide,'car');
+   item('Encajar adaptador cercano',()=>railDock(guide,near),!near);
+   item('Instalar en vertical',()=>railStand(guide,true));item('Instalar en horizontal',()=>railStand(guide,false));
+   item(railLocked(guide)?'Soltar fijación':'Fijar en esta posición',()=>railFix(guide,!railLocked(guide)));
+  }
+  item('Alargar en B con otro riel',()=>railExtend(guide,next),!next||!!car&&s.phase!=='idle');
+  if(guide.railCells.length>3){
+   const index=guide.railCells.indexOf(hit.part),cut=Math.max(3,index<0?guide.parts.length-3:Math.floor(index/3)*3);
+   item('Separar en '+cut+' + '+(guide.parts.length-cut)+' cubos',()=>railSplit(guide,cut),!!car&&s.phase!=='idle');
+  }
+ }else{
+  const candidates=[...railGuides].filter(g=>!railCarFor(g)&&railNearby(g,'car')?.part.id===car.part.id).sort((a,b)=>a.body.position.distanceTo(point)-b.body.position.distanceTo(point));
+  item('Encajar en el riel más cercano',()=>railDock(candidates[0],car),!candidates.length);
+ }
+ if(car){
+  items.push({label:'Configurar recorrido y carga…',run:()=>railSettingsMenu(car)});
+  if(guide){
+   item(s.phase==='idle'?'Ir a B':'Detener aquí',()=>railCommand(car,s.phase==='idle'?'out':'idle'));
+   item('Volver a A',()=>railCommand(car,'back'));item('Desencajar adaptador',()=>railUndock(car));
+  }
+  if(s.phase==='idle')items.push({label:'Montar bandeja o brazo…',run:()=>{
+   const choices=railMountCandidates(car).slice(0,8);
+   openCommandMenu(point,'Montar en la cara exterior',choices.map(c=>({label:c.label+' · #'+c.id,run:()=>{const fresh=railMountCandidates(car).find(o=>o.id===c.id);if(fresh)weld(fresh);captureMouse();}})).concat(!choices.length?[{label:'Acerca la base a la cara del adaptador',disabled:true}]:[],[{label:'Volver',run:()=>railMenu(hit)}]));
+  }});
+ }
+ items.push({label:'Cerrar',run:()=>captureMouse()});
+ openCommandMenu(point,guide?'Riel · '+guide.parts.length+' cubos'+(car?' · '+(car.g.railStatus||railPhaseLabel(s,guide)):''):'Adaptador de riel',items);
+}
+function railPhaseLabel(s,guide){
+ if(s.phase==='idle')return s.travel<.0001?'En A':s.travel>=railFrame(guide).length-.0001?'En B':'Detenido';
+ return {out:'Hacia B',back:'Hacia A',wait:rails.actions[s.action]}[s.phase];
+}
+function railPieceName(id){
+ if(id>0)return (rotorPart(id)?.part.mood.name||'Q-bit')+' #'+id;
+ const cargo=cargos.find(c=>c.id===-id);
+ return minerals.pocketName(cargo?.mineral||'cargo')+' #'+(-id);
+}
+function railSettingsMenu(car){
+ const live=rotorPart(car.part.id);if(!live||live.part.mood.rail?.kind!=='car')return;
+ const s=live.part.mood.rail,guide=railGuideFor(live),load=railLoad(live),peers=railPartners(live);
+ const choose=(label,field,values)=>({label,run:()=>openCommandMenu(live.p,label,values.map(([v,name])=>({label:(s[field]===v?'✓ ':'')+name,run:()=>{
+  railSet(live,field==='action'?{action:v,watch:null}:{[field]:v});railSettingsMenu(live);
+ }})).concat([{label:'Volver',run:()=>railSettingsMenu(live)}]))});
+ const items=[
+  choose('Velocidad · '+s.speed+' cm/s','speed',[3,6,12,24,40,60].map(n=>[n,n+' cm/s'])),
+  choose('Capacidad de este riel · '+s.capacity+' u','capacity',[1,4,8,16,32,64].map(n=>[n,n+' u'])),
+  {label:'Repetir al volver a A · '+(s.loop?'Sí':'No'),run:()=>{railSet(live,{loop:!s.loop,...(!s.loop&&s.action==='hold'?{action:'back'}:{})});railSettingsMenu(live);}},
+  choose('En B · '+rails.actions[s.action],'action',Object.entries(rails.actions))
+ ];
+ if(['piece','signal','robot'].includes(s.action)){
+  const values=s.action==='piece'?[...load.ids].map(id=>[id,railPieceName(id)]):s.action==='signal'?groups.flatMap(g=>g.parts.filter(QBitsWorkshop.hasSensor).map(p=>[p.id,p.mood.name])):robotArms.map(a=>[a.gripperId,'Brazo #'+a.gripperId]);
+  if(s.action==='piece'){
+   const chosen=new Set(s.pieces||[]);
+   const ids=[...new Set([...values.map(v=>v[0]),...chosen])];
+   items.push({label:'Piezas a retirar · '+chosen.size,run:()=>openCommandMenu(live.p,'Elegir piezas de la bandeja',
+    ids.map(id=>({label:(chosen.has(id)?'✓ ':'')+railPieceName(id),run:()=>{
+     if(chosen.has(id))chosen.delete(id);else chosen.add(id);
+     railSet(live,{pieces:[...chosen]});railSettingsMenu(live);
+    }})).concat([{label:'Volver',run:()=>railSettingsMenu(live)}]))});
+  }else items.push(choose('Elegir '+(s.action==='signal'?'sensor':'brazo')+(s.watch?' · #'+s.watch:''),'watch',values));
+  if(!values.length)items.push({label:s.action==='piece'?'Apoya el cubo en la bandeja':s.action==='signal'?'Instala un sensor en la sala':'Instala un brazo en la sala',disabled:true});
+ }
+ items.push({label:'Volver al riel',run:()=>railMenu(live)});
+ openCommandMenu(live.p,(guide?railPhaseLabel(s,guide)+' · ':'')+formatWeight(load.total)+' / '+(peers.length?peers.reduce((n,p)=>n+p.part.mood.rail.capacity,0):s.capacity)+' u',items);
+}
+
 function setupWorkshop(){
  if(story.scene!=='lab'||puzzle.active)return null;
  if(!workshopPlacement)return null;
@@ -17313,7 +17794,7 @@ function workshopTarget(){
 }
 // The body editor rearranges existing cubes; it never stretches a collider or
 // creates material. Preview and apply share validation to avoid stale UI plans.
-function workshopBodyPreview(id,dimensions={}){
+function workshopBodyPreview(id,dimensions={},kitLength=null){
  const dims={x:Number(dimensions.x),y:Number(dimensions.y),z:Number(dimensions.z)},count=dims.x*dims.y*dims.z;
  const fail=error=>({ok:false,error,dimensions:dims,count});
  if(story.scene!=='lab'||puzzle.active||!workshopBench)return fail('Los cuerpos se preparan en el taller del banco de pruebas.');
@@ -17327,10 +17808,14 @@ function workshopBodyPreview(id,dimensions={}){
  if((held?.items||(held?[held]:[])).some(item=>item.g===g)||g.route||g.pendingMoodOrder||g.haulJob||g.blueprintJob||g.cooler||g.body.velocity.norm()>.05||g.body.angularVelocity.norm()>.1)return fail('Detén el grupo, déjalo sobre la mesa y suéltalo.');
  const surface=workshopBench.surfaceHalf||V(.48,0,.32),origin=workshopBench.p,frame=workshopBench.q,inverse=frame.inverse(),source=bounds(g,inverse.vmult(sub(g.body.position,origin)),inverse.mult(g.body.quaternion)),margin=.002;
  if(source.min.y<-.015||source.min.y>.08||source.min.x< -surface.x-margin||source.max.x>surface.x+margin||source.min.z< -surface.z-margin||source.max.z>surface.z+margin)return fail('Coloca el grupo completo sobre la superficie de trabajo.');
- const size=V(dims.x*CUBE_SIZE,dims.y*CUBE_SIZE,dims.z*CUBE_SIZE);
+ const size=V((kitLength||dims.x)*CUBE_SIZE,dims.y*CUBE_SIZE,(kitLength?2:dims.z)*CUBE_SIZE);
  if(size.x>surface.x*2-margin||size.z>surface.z*2-margin)return fail('Ese cuerpo sobresale de la mesa. Reduce el largo o el ancho y aumenta otra medida.');
  const center=V(origin.x,origin.y+size.y/2+.004,origin.z),planned=worldParts(g);let i=0;
  for(let y=0;y<dims.y;y++)for(let z=0;z<dims.z;z++)for(let x=0;x<dims.x;x++)Object.assign(planned[i++],{p:add(center,frame.vmult(V((x-(dims.x-1)/2)*CUBE_SIZE,(y-(dims.y-1)/2)*CUBE_SIZE,(z-(dims.z-1)/2)*CUBE_SIZE))),q:frame.clone()});
+ if(kitLength)for(let j=0;j<count;j++){
+  const x=((j===kitLength?0:j)-(kitLength-1)/2)*CUBE_SIZE,z=(j===kitLength?.5:-.5)*rails.offset*CUBE_SIZE;
+  planned[j].p=add(center,frame.vmult(V(x,0,z)));
+ }
  const candidate={body:{position:center,quaternion:Q()},parts:planned.map(p=>({...p,offset:sub(p.p,center)}))};
  if(!validPose(candidate,center,candidate.body.quaternion,[g]))return fail('El resultado necesita espacio libre sobre la mesa. Retira las piezas que lo bloquean.');
  return {ok:true,error:'',dimensions:dims,count,size,parts:planned,source:g,center};
@@ -17438,6 +17923,7 @@ function workshopUpgradePreview(hit,patch){
 }
 function workshopPanelInspect(draft,snapshot=workshopPanelSnapshot()){
  const hit=snapshot.target&&rotorPart(snapshot.target.id),model={title:'Resultado',description:'',intro:'',options:[],fields:[],facts:[],preview:{kind:'piece',size:[1,1,1]},allowed:false,error:'',applyLabel:'Aplicar',action:null,targetId:hit?.part.id};
+ if(draft.tab==='rails')return railWorkshopModel(draft,model);
  if(draft.tab==='bodies'){
   const dimensions=draft.dimensions,plan=workshopBodyPreview(hit?.part.id,dimensions);model.title='Cuerpo de '+dimensions.x+' × '+dimensions.z+' × '+dimensions.y;model.intro='Redistribuye los cubos de la mesa. La cantidad de piezas se conserva.';model.description='Largo × ancho × alto';model.preview={kind:'body',size:[dimensions.x,dimensions.y,dimensions.z],caption:'Cada división corresponde a un cubo existente'};
   model.fields=[['x','Largo'],['z','Ancho'],['y','Alto']].map(([axis,label])=>({id:'dimension-'+axis,label,value:dimensions[axis],min:1,max:16}));
@@ -17472,7 +17958,8 @@ function workshopPanelInspect(draft,snapshot=workshopPanelSnapshot()){
 function workshopPanelApply(draft,model){
  let ok=false;const action=model.action;if(!action)return {ok:false,message:'Elige una operación disponible.'};
  if(!tabletNearBench())return {ok:false,message:'Acércate a la mesa para aplicar el cambio.'};
- if(action.kind==='body')ok=workshopBodyApply(model.targetId,action.dimensions);
+ if(action.kind==='rail')ok=railWorkshopMake(model.targetId,action.part);
+ else if(action.kind==='body')ok=workshopBodyApply(model.targetId,action.dimensions);
  else if(action.kind==='upgrade')ok=applyWorkshopUpgrade(model.targetId,action.patch);
  else if(action.kind==='restore-battery')ok=restoreExternalBattery(model.targetId);
  else if(action.kind==='battery')ok=createExternalBattery(model.targetId,action.count);
@@ -18873,7 +19360,7 @@ for(const [id,action]of [['culling-toggle',toggleCulling],['culling-observer',()
 // matches the frame presented. Input, HUD, simulation and its clocks keep ticking.
 let quietCanvas=null;
 function quietLab(){
- if(tubePlanner||tubeSurfaceMotion||tubeLines.length&&altDown())return false;
+ if(railCars.size||railGuides.size||tubePlanner||tubeSurfaceMotion||tubeLines.length&&altDown())return false;
  if(farmDraft||farmCinema||farmWork||farmHand||farmPickupFlights.length||mineralFarm&&farmBeds().some(f=>f.phase==='charging'||f.phase==='waiting'||!f.wall&&f.phase==='forming'||f.wall&&f.dropTime<1.25||f.tray&&f.tray.phase!=='loading')||dodecaFX.count)return false;
  return story.scene==='lab'&&story.mode==='playing'&&!story.transition&&!story.passage&&!story.firstCycle&&!story.campaign&&
   groups.length>=128&&groups.length<=MAX_QUBITS&&!awakeGroups.size&&!puzzle.active&&
@@ -20647,7 +21134,7 @@ function farmAtTray(c){return farmTrayContains(c.body.position);}
 function farmWorker(g,allowHeld=false){
  const p=g?.parts[0];
  return !!p&&g.parts.length===1&&p.shape==='cube'&&!missionGuideMember(g)&&!g.robotHeld&&!g.cooler&&!g.blueprintJob&&!g.haulJob&&(allowHeld||!cubeIsHeld(g))&&
-  !p.mood?.externalBattery&&p.mood?.automation?.role!=='product'&&!p.mood?.production&&!p.mood?.gripper&&!p.mood?.cutter&&!p.mood?.trajectory&&!rotorForGroup(g);
+  !p.mood?.rail&&!p.mood?.externalBattery&&p.mood?.automation?.role!=='product'&&!p.mood?.production&&!p.mood?.gripper&&!p.mood?.cutter&&!p.mood?.trajectory&&!rotorForGroup(g);
 }
 function farmLocked(g){return !!mineralFarm&&!!g&&(farmWork?.worker===g||farmInside(g.body.position)||farmBeds().some(f=>f.crew.includes(g.parts[0]?.id)));}
 function farmInform(message){farmHint=message;announce(message);farmUpdateHud();}
