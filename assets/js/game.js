@@ -17547,7 +17547,9 @@ function railLoad(car){
   else{weight+=c.required||1;count++;ids.add(-c.id);}
   }
  }
- for(const grip of robotGrips.values())if(members.some(g=>g.robotGrip===grip.id)&&!bodies.has(grip.body)){weight+=grip.weight;riders.push(grip.g||grip.cargo);}
+ // A carried gripper still loads the rail, including the instant it takes
+ // a cube touching the deck. Held bodies were excluded from loose riders.
+ for(const grip of robotGrips.values())if(members.some(g=>g.robotGrip===grip.id)){weight+=grip.weight;riders.push(grip.g||grip.cargo);}
  return {members,riders,weight,count,ids,total:payload+weight};
 }
 function railSet(car,patch){

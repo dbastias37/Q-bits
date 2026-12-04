@@ -182,3 +182,17 @@ test('an external gripper takes the last cube at B and the empty tray returns un
  assert(t.configureGripper(id,{mode:'piece',targetId:cargo.parts[0].id}));assert(t.gripperGrab(id));assert.equal(t.robotGrips.get(id)?.g,cargo);
  const atB=p.y;steps(140);assert.equal(s.phase,'idle');near(s.travel,0);near(cargo.body.position.y,atB,.005);
 });
+test('a gripper mounted above the deck keeps the picked-up mass on its own rail exactly once',()=>{
+ const game=bank(),{t,model,unit,steps}=game,guide=unit('guide',6);assert(t.railStand(guide,false));
+ // Two rows joined by a column. The gripper faces down over the deck.
+ const sites=[[0,0],[0,1],[0,2],[1,0],[2,0],[2,1],[2,2]];
+ const parts=sites.map(([y,z],i)=>({id:t.allocateUnitId(),weight:1,shape:'cube',q:t.Q(),p:t.V(0,S/2+y*S,.6+z*S),
+  mood:i===0?{rail:model.defaults()}:i===6?{gripper:t.copyGripperConfig()}:undefined}));
+ t.makeGroup(parts);const car=t.rotorPart(parts[0].id);assert(t.railDock(guide,car));
+ const tip=t.rotorPart(parts[6].id),loose=t.addQubit([tip.p.x,tip.p.y-S,tip.p.z],1);
+ steps(60,120);assert.equal(t.railLoad(car).total,7);assert.equal(t.railLoad(car).count,1);
+ assert(t.configureGripper(tip.part.id,{mode:'piece',targetId:loose.parts[0].id}));assert(t.gripperGrab(tip.part.id));
+ assert.equal(t.railLoad(car).total,7);assert.equal(t.railLoad(car).count,0);
+ t.railSet(car,{capacity:6,speed:24});t.railCommand(car,'out');steps(48);near(car.part.mood.rail.travel,0);assert.match(car.g.railStatus,/Sobrecarga/);
+ t.railSet(car,{capacity:8});steps(120);near(car.part.mood.rail.travel,.45);assert.equal(t.railLoad(car).total,7);
+});
