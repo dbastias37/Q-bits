@@ -5,12 +5,27 @@ const createGame=require('./game-harness.cjs');
 const C=require('../assets/js/crawler-track.js');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const near=(a,b,tolerance=1e-8)=>assert.ok(Math.abs(a-b)<=tolerance,`${a} vs ${b} (±${tolerance})`);
-function rig(){
+function rig(points=null,table=false){
  const {t,sandbox}=createGame({graphics:false});t.clearNarrativeScene();
  Object.assign(t.story,{ready:true,started:true,scene:'lab',mode:'playing',phase:'idle',progress:{level1:true}});
  sandbox.document.body.dataset.booting='false';
- assert.ok(t.spawnSavedMechanism(t.crawlerChassisRecipe(),t.V()));
+ const where=table?t.setupWorkshop().p:t.V();
+ const recipe=points?multiAxleRecipe(t,points):t.crawlerChassisRecipe();
+ assert.ok(t.spawnSavedMechanism(recipe,where));
+ for(const r of t.rotors)for(const id of [r.aId,r.bId])t.rotorPart(id).part.mood.energy=1;
  const base=t.rotorGroups(t.rotors[0])[0];return {t,base,plans:t.crawlerChoices(base),doc:sandbox.document};
+}
+function multiAxleRecipe(t,points){
+ const groups=Array.from({length:1+points.length*2},()=>({parts:[]})),joints=[];let key=0;
+ function cell(group,shape,x,y,z,side=0){
+  const q=t.Q();if(side){q.setFromVectors(t.V(0,1,0),t.V(0,0,side));q.normalize();}
+  const part={key:key++,shape,weight:1,p:[x*.09,(y+.5)*.09,z*.09+side*.09*5/56],q:q.toArray()};groups[group].parts.push(part);return part.key;
+ }
+ for(let x=points[0][0];x<=points.at(-1)[0];x++){cell(0,'cube',x,0,0);const wheel=points.find(p=>p[0]===x);if(wheel)for(let y=1;y<=wheel[1];y++)cell(0,'cube',x,y,0);}
+ for(const side of [1,-1])for(const [x,y] of points){
+  const a=cell(0,'coupler',x,y,side,side),b=cell(joints.length+1,'coupler',x,y,3*side,-side);joints.push({a,b,moving:'b',mount:'wheel',direction:side,rpm:30,maxTorque:3.2,capacity:256,enabled:false});
+ }
+ return {version:1,name:'Oruga multieje',type:'rotor',groups,joints};
 }
 function feed(t,count){
  const ids=[];for(let i=0;i<count;i++){
@@ -109,9 +124,9 @@ test('lab restore accepts a running circuit and a partial one; invalid ownership
  for(let i=0;i<200;i++)t.updateDisassembly(1/30);
  const floor=t.groups.flatMap(g=>g.parts).filter(p=>ids.includes(p.id));assert.equal(floor.length,4);assert.equal(new Set(floor.map(p=>p.id)).size,4);
 });
-test('shelf and complete family transfers keep the four original Q-bits and restore each drive only once',()=>{
- for(const where of ['shelf','family']){
-  const {t,base,plans}=rig();const track=mount(t,plans[0]),stock=plain(track.stock);
+test('shelf and complete family transfers keep every original Q-bit and restore each drive only once',()=>{
+ for(const [where,axles] of [['shelf',null],['family',null],['shelf',nine],['family',nine]]){
+  const {t,base,plans}=rig(axles);const track=mount(t,plans[0]),stock=plain(track.stock);
   const members=t.rotorConnectedGroups([base]);let stored;
   if(where==='shelf'){
    const shelf=t.createShelf({p:t.V(0,.4,-13.996),q:t.Q(),wall:'north'});
@@ -124,7 +139,7 @@ test('shelf and complete family transfers keep the four original Q-bits and rest
    assert.equal(t.crawlerTracks.length,0);assert(t.beginFamilyPlacement(family,'withdraw',1));
    assert(t.confirmFamilyPlacement({point:t.V(2,0,2),normal:t.V(0,1,0)}));
   }
-  assert.equal(stored.crawlerTracks[0].stock.length,4);assert.equal(t.crawlerTracks.length,1);assert.equal(t.world.constraints.length,5);
+  assert.equal(stored.crawlerTracks[0].stock.length,stock.length);assert.equal(t.crawlerTracks.length,1);assert.equal(t.world.constraints.length,t.rotors.length+1);assert.equal(t.crawlerTracks[0].plan.wheels.length,axles?.length||2);
   t.crawlerRelease(t.crawlerTracks[0]);assert.deepEqual(plain(t.getPocket().qbits),stock);
  }
 });
@@ -151,4 +166,99 @@ test('separating into pieces returns indivisible material sections as their orig
  const items=families.flatMap(f=>f.items),parts=items.flatMap(item=>item.groups.flatMap(g=>g.parts));
  assert(!items.some(i=>i.crawlerTracks?.length));assert.equal(t.crawlerTracks.length,0);assert.equal(t.getPocket().qbits.length,0);
  assert.equal(parts.length,18);for(const piece of stock){const matches=parts.filter(p=>p.id===piece.id);assert.equal(matches.length,1);near(matches[0].mood.energy,piece.mood.energy);}
+});
+
+const three=[[-3,0],[0,0],[3,0]],nine=Array.from({length:9},(_,i)=>[i-4,0]);
+test('a middle wheel selects the complete lane, including an elevated third axle and matching hinge vertices',()=>{
+ const {t,plans}=rig([[-3,0],[0,2],[3,0]]);
+ assert.equal(plans.length,2);
+ for(const p of plans){
+  assert(p.ok);assert.equal(p.wheels.length,3);assert.equal(p.edges.length,3);
+  const middle=p.wheels[2],choices=t.crawlerChoices(middle.g,[middle.rotor]);
+  assert.equal(choices.length,1);assert.deepEqual(choices[0].wheels.map(w=>w.rotor),p.wheels.map(w=>w.rotor));
+  assert.equal(p.faces,4*p.count);near(p.length,p.edges.reduce((s,e)=>s+e.length,0)+2*Math.PI*p.radius);
+  for(let i=0;i<100;i++){const s=i*p.length/100;const a=C.sample(p,s),b=C.sample(p,s+p.length);near(a[0],b[0]);near(a[1],b[1]);}
+  const track=mount(t,p),mesh=C.mesh(p.faces),vertices=new Float32Array(p.faces*24*12);
+  C.poseMesh(p,mesh,vertices,0,p.faces,.023,false);assert(vertices.every(Number.isFinite));
+  for(let f=0;f<p.faces;f++){
+   const end=(f*24+1)*12,start=((f+1)%p.faces)*24*12;
+   for(let j=0;j<3;j++)near(vertices[end+j],vertices[start+j],1e-6);
+  }
+  assert.equal(track.coupling.equations.length,2);
+ }
+ const gl=t.canvas.getContext('webgl'),draws=[];let uploads=0;gl.drawArrays=(m,s,n)=>draws.push(n);gl.bufferSubData=()=>uploads++;
+ t.drawCrawlerTracks();t.drawCrawlerTracks();assert.equal(draws.length,4);assert.equal(uploads,2);
+ assert.equal(C.contour([[0,0],{}],.1,.09),null);
+});
+test('two-axle saves can expand through the editor without losing a Q-bit or double-claiming an axle',()=>{
+ const {t,base,plans,doc}=rig(three),lane=plans[0];
+ const short=t.crawlerLayout(lane.first,lane.wheels[2].rotor);assert(short.ok,short.error);
+ const before=mount(t,short);const ids=plain(before.stock.map(p=>p.id));
+ assert.equal(plain(t.saveLab()).crawlerTracks[0].axles,undefined);
+ reload(t);
+ const track=t.crawlerTracks[0],p=t.crawlerChoices(track.plan.base,[]).find(p=>p.extendsTrack===track);
+ assert(p?.ok);feed(t,p.count-ids.length);assert(t.openCrawlerEditor(p));
+ doc.getElementById('crawler-expand').click();assert(!track.closed);assert.deepEqual(plain(track.stock.map(p=>p.id)),ids);
+ for(let i=ids.length;i<p.count;i++)doc.getElementById('crawler-action').click();
+ doc.getElementById('crawler-action').click();assert(track.closed);assert.equal(track.plan.wheels.length,3);assert.equal(t.crawlerTracks.length,1);
+ const snap=plain(t.saveLab()),bad=plain(snap);bad.crawlerTracks[0].axles[2]=bad.crawlerTracks[0].axles[0];assert.throws(()=>t.hydrateLabSnapshot(bad));
+ t.closeCrawlerEditor(false);reload(t);assert.equal(t.crawlerTracks[0].plan.wheels.length,3);assert.deepEqual(plain(t.crawlerTracks[0].stock.slice(0,ids.length).map(p=>p.id)),ids);
+});
+test('the mechanism controls reverse both nine-axle tracks once, from any wheel, preserving the saved motor settings',()=>{
+ const {t,base,plans}=rig(nine),bodies=t.world.bodies.length,constraints=t.world.constraints.length;
+ const tracks=plans.map(p=>mount(t,p));assert.equal(t.world.bodies.length,bodies);assert.equal(t.world.constraints.length,constraints+2);
+ for(const p of plans){assert.equal(p.wheels.length,9);assert.equal(p.count,6);assert(!p.pieces);}
+ plans[1].first.rpm=24;const prefs=plain(t.rotors.map(r=>[r.direction,r.rpm]));
+ const idlers=tracks.map(c=>c.plan.wheels[4].rotor),set={rotorIds:idlers.map(r=>r.id)};
+ assert(t.configureRotorSet(set,{enabled:true}));const x=base.body.position.x;
+ drive(t,null,2,120);assert(base.body.position.x-x>.35);assert(Math.abs(base.body.position.z)<.012);
+ assert.equal(tracks.filter(c=>c.plan.first.enabled).length,2);assert.equal(t.rotors.filter(r=>r.enabled).length,2);assert(t.mechanismPowerScope(idlers[1]).active);
+ near(Math.abs(plans[0].first.actualRpm),24,1);near(Math.abs(plans[1].first.actualRpm),24,1);
+ assert(t.configureRotorSet(set,{invert:true}));const turn=base.body.position.x;
+ drive(t,null,2,120);assert(turn-base.body.position.x>.25);const oldManual=tracks.map(c=>c.manual);
+ reload(t);assert.deepEqual(t.crawlerTracks.map(c=>c.manual),oldManual);
+ const active=t.crawlerTracks;assert(active.every(c=>c.plan.first.enabled&&c.plan.first.crawlerDrive));assert.deepEqual(plain(t.rotors.map(r=>[r.direction,r.rpm])),prefs);
+ const live=active[0].plan.base,mid=live.body.position.x;drive(t,null,1,120);assert(mid-live.body.position.x>.1);
+ t.crawlerRelease(active[0]);assert.equal(t.rotors.filter(r=>r.enabled).length,0);
+});
+for(const table of [false,true])test('the visible lower skin rests level and clears the '+(table?'workbench':'floor')+' while running and reversing',()=>{
+ const {t,base,plans}=rig(three,table),surface=table?.6:0;
+ drive(t,null,2,120);const bare=base.body.position.y;drive(t,null,1,120);near(base.body.position.y,bare,.0005);
+ const tracks=plans.map(p=>mount(t,p));let low=Infinity,high=-Infinity;
+ function read(){
+  for(const t of tracks){
+   const p=t.plan,axis=p.base.body.vectorToWorldFrame(p.localAxis);
+   const drop=Math.sqrt(1-axis.y**2)*(p.radius+C.skin/2)+Math.abs(axis.y)*p.width/2;
+   const clearance=Math.min(...p.wheels.map(w=>base.body.pointToWorldFrame(w.socket).y))+(p.drawLift||0)-surface-drop;
+   low=Math.min(low,clearance);high=Math.max(high,clearance);
+  }
+ }
+ drive(t,null,1,120);
+ for(let i=0;i<120;i++){t.stepPhysics(1/120);read();}
+ assert(low>=-1e-7&&high<.0015,[low,high]);assert(high-low<.0007,[low,high]);
+ for(const action of ['start','reverse']){assert(t.crawlerCommand(tracks[1],action));for(let i=0;i<60;i++){t.stepPhysics(1/120);read();}}
+ assert(low>=-1e-7&&high<.0025,[low,high]);
+});
+for(const [positions,hz] of [[[[-2.5,0],[2.5,0]],120],[three,60],[[[-3,0],[0,2],[3,0]],120],[nine,60],[nine,120],[nine,240]])test('tracked QR path takes both bends, stops and backs up with '+positions.length+' axles per side'+(positions.some(p=>p[1])?' including an elevated axle':'')+' at '+hz+' Hz',()=>{
+ const {t,base,plans}=rig(positions);plans.forEach(p=>mount(t,p));drive(t,null,.5,hz);
+ const prefs=plain(t.rotors.map(r=>[r.direction,r.rpm])),origin=base.body.position.clone();
+ // Charge three existing chassis cubes as a connected battery for this long course.
+ const cells=base.parts.filter(p=>p.shape==='cube').slice(0,3);
+ for(const cell of cells){cell.mood.externalBattery={version:1,ownerId:cell.id,packId:cells[0].id,enabled:true};cell.mood.energy=1;}
+ const route={id:'tracked',revision:1,mode:'ground',valid:true,loop:false,
+  points:[[0,0],[.46,0],[.46,-.45],[.93,-.45],[.53,-.45]].map(([x,z],i)=>({x:x+origin.x,y:.012,z:z+origin.z,action:i===3?'wait':'pass',wait:i===3?.2:0}))};
+ const launch=t.startTrajectoryFollower({g:base,part:base.parts[0]},route);assert(launch.ok,launch.message);
+ const controller=launch.drive;assert.equal(controller.description.motors.length,2);
+ let result,waitPosition,firstBack,positive=false,negative=false;
+ for(let i=0;i<hz*22;i++){
+  result=t.stepTrajectoryFollower(controller,route,1/hz);t.stepPhysics(1/hz);
+  positive||=base.body.angularVelocity.y>.4;negative||=base.body.angularVelocity.y<-.4;
+  if(controller.phase==='wait')waitPosition=base.body.position.clone();
+  if(controller.travelSign===-1&&!firstBack)firstBack=base.body.quaternion.clone();
+  if(result.done||result.error)break;
+ }
+ assert(result.done,result.message);assert(positive&&negative);assert(waitPosition&&firstBack);
+ assert(waitPosition.x-base.body.position.x>.29);near(base.body.position.z,origin.z-.45,.035);
+ const before=firstBack.vmult(t.V(1,0,0)),after=base.body.quaternion.vmult(t.V(1,0,0));assert(before.dot(after)>.94);
+ assert(t.rotors.every(r=>!r.enabled&&!r.trajectoryDrive));assert.deepEqual(plain(t.rotors.map(r=>[r.direction,r.rpm])),prefs);
 });

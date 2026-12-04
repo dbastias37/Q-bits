@@ -235,7 +235,9 @@ const vertexSource = `
     vec3 dimensions = uUseInstances ? aInstanceDimensions : uDimensions;
     vec3 world, surfaceNormal = aNormal;
     bool strokeVisible = true;
-    if(uKind>29.5){
+    if(uKind>30.5){
+      world=center+rotate(aPosition,rotation);
+    } else if(uKind>29.5){
       float face=aPosition.x, pitch=uCrawlerPath.z;
       float stepSign=sign(uCrawlerDisplay.z);
       float start=(uCrawlerDisplay.y+stepSign*face)*pitch+uCrawlerPath.w;
@@ -2111,6 +2113,38 @@ function installCompoundNarrowphase(physicsWorld){
  const nativeFriction=narrowphase.createFrictionEquationsFromContact,same=Object.is;
  let batchingFriction=false,previousContact=null,tangentA=null,tangentB=null,previousMaterial=null;
  narrowphase.createFrictionEquationsFromContact=function(contact,result){
+  // A continuous tread rolls in its longitudinal direction and can scrub
+  // sideways during a differential turn. Change only real support contacts.
+  const belt=contact.bi.crawlerWheel||contact.bj.crawlerWheel;
+  if(belt&&Math.abs(contact.ni.y)>.85&&(contact.bi.type===CANNON.Body.STATIC||contact.bj.type===CANNON.Body.STATIC)){
+   contact.restitution=0;previousContact=null;
+   const added=nativeFriction.call(this,contact,result);
+   if(added){
+    const rolling=result[result.length-2],lateral=result[result.length-1];
+    const chassis=belt.plan.base.body,axle=belt.axis;
+    if(Math.abs(contact.ni.dot(axle))>.995)return added;
+    contact.ni.cross(axle,rolling.t);rolling.t.normalize();rolling.t.cross(contact.ni,lateral.t);
+    // The longitudinal equation drives the wheel. The continuous footprint
+    // transmits lateral friction to the chassis. Keep a tenth of the end
+    // moment arm for scrub, so two end wheels can pivot as well as nine.
+    const wheelIsA=!!contact.bi.crawlerWheel,wheel=wheelIsA?contact.bi:contact.bj,arm=wheelIsA?lateral.ri:lateral.rj;
+    wheel.position.vadd(arm,arm);arm.vsub(chassis.position,arm);
+    const offset=.9*arm.dot(rolling.t);
+    arm.x-=offset*rolling.t.x;arm.y-=offset*rolling.t.y;arm.z-=offset*rolling.t.z;
+    if(wheelIsA)lateral.bi=chassis;else lateral.bj=chassis;
+    lateral.maxForce*=.7;lateral.minForce=-lateral.maxForce;
+   }
+   return added;
+  }
+  // A bare, stopped wheel should settle on a level surface with its original
+  // square collider. Leave driven wheels, walls and hard impacts alone.
+  if(!belt&&contact.restitution>0&&Math.abs(contact.ni.y)>.995&&rotors.length){
+   const body=contact.bi.type===CANNON.Body.STATIC?contact.bj:contact.bj.type===CANNON.Body.STATIC?contact.bi:null;
+   if(body?.qubitGroup&&Math.abs(body.velocity.y)<.65){
+    const rotor=rotorForGroup(body.qubitGroup);
+    if(rotor&&!rotor.enabled&&!rotor.servo&&rotor.mount==='wheel')contact.restitution=0;
+   }
+  }
   if(!batchingFriction)return nativeFriction.call(this,contact,result);
   // Points clipped on one face share their normal, materials, and body pair.
   // Copy the first pair's exact tangents, limits and SPOOK coefficients; keep
@@ -2136,6 +2170,14 @@ function installCompoundNarrowphase(physicsWorld){
  narrowphase.getContacts=function(pairsA,pairsB,world,result,oldContacts,frictionResult,frictionPool){
   if(traceCall)traceCall('narrowphase.getContacts');
   batchingFriction=true;previousContact=null;
+  if(crawlerTracks.length){
+   let keep=0;
+   for(let i=0;i<pairsA.length;i++){
+    const a=pairsA[i],b=pairsB[i];if(a.crawlerWheel&&a.crawlerWheel===b.crawlerWheel)continue;
+    pairsA[keep]=a;pairsB[keep++]=b;
+   }
+   pairsA.length=pairsB.length=keep;
+  }
   let needsIndex=false;
   for(let i=0;i<pairsA.length;i++)if(pairsA[i].shapes.length*pairsB[i].shapes.length>=1024){needsIndex=true;break;}
   if(!needsIndex){
@@ -2630,6 +2672,10 @@ function physicalCollisionParts(g,includeVirtual=true){
 function physicalGroupPoses(g,pos=g.body.position,quat=g.body.quaternion){return g.family?poses(g,pos,quat):poses(g,pos,quat).concat(conveyorGroupSurfaces(g,pos,quat));}
 function physicalGroupBounds(g,pos=g.body.position,quat=g.body.quaternion){
  if(g.family)return bounds(g,pos,quat);
+ if(g.body.crawlerWheel){
+  const r=g.body.shapes[0].radius,center=add(pos,quat.vmult(g.body.shapeOffsets[0])),extent=V(r,r,r);
+  return {min:sub(center,extent),max:add(center,extent),center,size:mul(extent,2)};
+ }
  const modules=conveyors.filter(c=>c.surfaceBody===g.body&&c.surfaces?.length);if(!modules.length)return bounds(g,pos,quat);
  let cache=g.physicalBoundsCache;
  if(!cache||cache.parts!==g.parts||cache.sources.length!==modules.length||modules.some((c,i)=>cache.sources[i]!==c.surfaces))cache=g.physicalBoundsCache={parts:g.parts,sources:modules.map(c=>c.surfaces),entries:[]};
@@ -4488,7 +4534,7 @@ function confirmFamilyPlacement(hit){
   for(const item of draft.items)for(const saved of item.joints){
    const r=shelfRestoreJoint(saved);if(!r)throw Error('No se pudo recuperar la articulación.');joints.push(r);
   }
-  if(!crawlerRestore(draft.items.flatMap(i=>crawlerUnpack(i).records)))throw Error('La oruga guardada no encaja.');
+  if(!crawlerRestore(draft.items.flatMap(i=>crawlerUnpack(i).records),true))throw Error('La oruga guardada no encaja.');
   const arms=draft.items.flatMap(i=>i.robotArms||[]),belts=draft.items.flatMap(i=>i.conveyors||[]);restoreRobotArms(arms);restoreConveyors(belts);
   if(arms.some(a=>!robotArms.some(r=>r.gripperId===a.gripperId))||belts.some(b=>!conveyors.some(c=>c.baseId===b.baseId)))throw Error('No se pudo recuperar el controlador del mecanismo.');
   if((joints.length||belts.length)&&made.some(g=>!validPose(g,g.body.position,g.body.quaternion,made)))throw Error('No hay espacio para recuperar este contenido.');
@@ -6812,6 +6858,7 @@ function mechanismRun(g){
 }
 function commandRunning(command){
  const {kind,target}=command;
+ if(kind==='crawler')return crawlerTracks.includes(target)&&crawlerRunning(target);
  if(kind==='march')return !!servoMarchFor(target);
  if(kind==='route')return !!(target.route||target.pendingMoodOrder);
  return !!(target.enabled||target.running);
@@ -6917,6 +6964,7 @@ function restartMechanism(g,run=mechanismRun(g)||neutralWalkerRun(g)){
   for(const {kind,target,goal} of run.commands){
    if(kind==='march')ok=startServoMarch(target);
    else if(kind==='servo')ok=startServo(target);
+   else if(kind==='crawler')ok=crawlerTracks.includes(target)&&crawlerCommand(target,'start');
    else if(kind==='rotor')ok=configureRotor(target,{enabled:true},true);
    else if(kind==='belt')ok=startConveyor(target);
    else if(kind==='arm'){target.cycles=0;ok=startRobotArm(target);}
@@ -7166,6 +7214,18 @@ function configureRotorSet(set,patch={}){
  const requested=[...new Set(set.rotorIds)];refreshRotors();
  const members=rotorSetMembers({rotorIds:requested});if(members.some(r=>r.servo)&&patch.enabled===true){announce('Configura e inicia cada servo desde su panel.');return false;}if(!members.length||members.length!==requested.length){announce('Revisa los rotores del conjunto.');return false;}
  if(['rpm','maxTorque','capacity'].some(key=>patch[key]!==undefined&&!Number.isFinite(patch[key]))||patch.enabled!==undefined&&typeof patch.enabled!=='boolean'||patch.invert!==undefined&&typeof patch.invert!=='boolean')return false;
+ const action=patch.invert?'reverse':patch.enabled===true?'start':patch.enabled===false?'stop':null;
+ if(action&&Object.keys(patch).length===1&&members.some(r=>crawlerOwners.get(r)?.closed)){
+  const visited=new Set(),vehicles=[],ordinary=[];
+  for(const r of members){
+   const t=crawlerOwners.get(r);
+   if(!t?.closed){ordinary.push(r);continue;}
+   if(!visited.has(t)){vehicles.push(t);for(const c of crawlerVehicle(t))visited.add(c);}
+  }
+  if(action!=='stop'&&vehicles.some(t=>crawlerVehicle(t).some(c=>!checkRotorPower(c.plan.first))))return false;
+  if(ordinary.length&&!configureRotorSet({rotorIds:ordinary.map(r=>r.id)},patch))return false;
+  return vehicles.every(t=>crawlerCommand(t,action));
+ }
  const belts=conveyors.filter(c=>c.joints.some(j=>members.some(r=>r.aId===j.aId&&r.bId===j.bId)));if(belts.length&&patch.enabled===true){announce('Usa Iniciar cinta en Mecanismos.');return false;}for(const belt of belts)if(belt.running)stopConveyor(belt,'Detenida para ajustar');
  const arms=robotArms.filter(arm=>arm.joints.some(j=>members.some(r=>r.aId===j.aId&&r.bId===j.bId)));
  // Sets are a public control surface too: their automatic internal apply must
@@ -7295,9 +7355,10 @@ function configureRotor(rotor,patch={},automatic=false){
  if(patch.capacity!==undefined)rotor.capacity=clamp(patch.capacity,2,QBitsRotorPower.LIMITS.capacity[1]);
  if(patch.enabled&&typeof checkRotorPower==='function'&&!checkRotorPower(rotor))return false;
  if(patch.enabled!==undefined){rotor.enabled=!!patch.enabled;rotor.stopReason=null;}
- if(tread?.closed&&rotor.enabled){
-  const drive=tread.plan.wheels.find(w=>w.rotor===rotor),other=tread.plan.wheels.find(w=>w!==drive);
-  if(other.rotor.enabled){other.rotor.rpm=rotor.rpm;other.rotor.direction=rotor.direction*Math.sign(drive.normal.dot(other.normal));}
+ if(tread?.closed&&!automatic){
+  crawlerClearDrive(tread);tread.manual=0;
+  const drive=tread.plan.wheels.find(w=>w.rotor===rotor);
+  if(rotor.enabled)for(const w of tread.plan.wheels)if(w!==drive&&w.rotor.enabled){w.rotor.rpm=rotor.rpm;w.rotor.direction=rotor.direction*Math.sign(drive.normal.dot(w.normal));}
  }
  if(rotor.enabled)for(const other of rotors)if(other!==rotor&&(rotor.mount==='fixed'||other.mount==='fixed')&&rotorGroups(other).some(g=>connected.includes(g))){other.enabled=false;other.constraint?.disableMotor();unpinRotor(other);}
  if(!rotor.enabled){if(patch.enabled===false)rotor.actualRpm=0;rotor.constraint?.disableMotor();unpinRotor(rotor);for(const g of rotorGroups(rotor))if(g){g.body.angularVelocity.set(0,0,0);g.body.wakeUp();}}
@@ -7787,17 +7848,24 @@ function updateVirtualConveyorMotor(rotor,dt=0){
 }
 function updateRotorMotors(dt=0){
  if(traceCall)traceCall('updateRotorMotors');
+ for(const t of crawlerTracks){
+  t.powered=t.closed&&t.plan.wheels.some(w=>w.rotor.enabled);
+  if(t.coupling)t.plan.base.body.vectorToWorldFrame(t.plan.localAxis,t.axis);
+  // A sleeping idler has zero solver mass and would lock the entire gear
+  // when a trajectory restarts after a stop.
+  if(t.powered)for(const w of t.plan.wheels)if(w.g.body.sleepState!==CANNON.Body.AWAKE)w.g.body.wakeUp();
+ }
  for(const rotor of rotors){
   if(rotor.virtualConveyor?.virtual){updateVirtualConveyorMotor(rotor,dt);continue;}
   const pair=rotorGroups(rotor),constraint=rotor.constraint;if(!constraint||pair.some(g=>!g))continue;
   const moving=pair[rotor.moving==='a'?0:1],base=pair[rotor.moving==='a'?1:0],b=base.body,frame=rotorMovingFrame(rotor,moving);
   // Respect the simulation's 6 m/s travel ceiling at the outermost point,
   // rather than clipping only the center velocity and stretching a long arm.
-  const routeDrive=rotor.trajectoryDrive,requestedRpm=routeDrive?clamp(routeDrive.rpm,0,rotor.rpm):rotor.rpm,requestedDirection=routeDrive?.direction??rotor.direction;
+  const routeDrive=rotor.trajectoryDrive||rotor.crawlerDrive,requestedRpm=routeDrive?clamp(routeDrive.rpm,0,rotor.rpm):rotor.rpm,requestedDirection=routeDrive?.direction??rotor.direction;
   rotor.effectiveRpm=Math.min(requestedRpm,5/frame.radius*60/(2*Math.PI));rotor.speedLimited=rotor.effectiveRpm<requestedRpm-.01;
   if(dt>0)rotor.beforeStep=pair.map(g=>({p:g.body.position.clone(),q:g.body.quaternion.clone()}));
   const tread=crawlerOwners.get(rotor);
-  setRotorBrake(rotor,!rotor.enabled&&!(tread?.closed&&tread.plan.wheels.some(w=>w.rotor.enabled)));
+  setRotorBrake(rotor,!rotor.enabled&&!tread?.powered);
   if(!rotor.enabled){constraint.collideConnected=false;constraint.disableMotor();unpinRotor(rotor);rotor.driveVelocity=0;rotor.stalled=false;rotor.obstructed=false;rotor.stallTime=0;rotor.actualTorque=0;continue;}
   // Coincident apex contact has no stable surface normal. While driven, the
   // exact sweep/stall guard below handles mutual solid contact; ordinary
@@ -9294,8 +9362,9 @@ function mechanismPowerScope(subject){
  const arms=robotArms.filter(a=>members.has(rotorPart(a.baseId)?.g));
  const flights=[...new Set(component.map(flightForGroup).filter(Boolean))];
  const cutters=component.flatMap(g=>g.parts.filter(p=>validCutterConfig(p.mood.cutter)));
- const ordinary=motors.filter(r=>!robotArmForRotor(r)&&!sensorBelt(r));
- const controllerStates=[...ordinary.map(r=>r.enabled),...belts.map(c=>c.running),...arms.map(a=>a.running||a.jogging),...flights.map(f=>f.enabled),...cutters.map(p=>!!cutterRuns.get(p.id)?.enabled)];
+ const tracks=new Set(motors.map(r=>crawlerOwners.get(r)).filter(t=>t?.closed));
+ const ordinary=motors.filter(r=>!robotArmForRotor(r)&&!sensorBelt(r)&&!crawlerOwners.get(r)?.closed);
+ const controllerStates=[...Array.from(tracks,t=>t.plan.wheels.some(w=>w.rotor.enabled)),...ordinary.map(r=>r.enabled),...belts.map(c=>c.running),...arms.map(a=>a.running||a.jogging),...flights.map(f=>f.enabled),...cutters.map(p=>!!cutterRuns.get(p.id)?.enabled)];
  const batteryStates=batteries.map(p=>externalBatteryState(p).enabled),states=[...controllerStates,...batteryStates];
  return {groups:component,batteries,motors,belts,arms,flights,cutters,controllerStates,
   active:states.length>0&&states.every(Boolean),batteriesActive:batteryStates.length>0&&batteryStates.every(Boolean),
@@ -9426,6 +9495,7 @@ function checkRotorPower(rotor){
  rotor.stopReason=power.stopReason;announce('Rotor · '+rotorStopLabel(power.stopReason)+(power.stopReason==='overload'?' · reduce la carga o ajusta el límite en Mecanismos.':power.external?' · apaga la batería y encájala en el rack de carga.':' · déjalo descansar para recargar.'));return false;
 }
 function stopRotorForPower(rotor,reason){
+ const belt=crawlerOwners.get(rotor);if(belt?.manual&&rotor.crawlerDrive)crawlerCommand(belt,'stop');
  configureRotor(rotor,{enabled:false},true);rotor.stopReason=reason;
  announce('Rotor detenido · '+rotorStopLabel(reason));
 }
@@ -10221,38 +10291,53 @@ function crawlerChassisRecipe(){
  }
  return {version:1,type:'rotor',name:'Chasis para orugas',groups,joints};
 }
+function crawlerSameLane(a,b){
+ return Math.abs(a.normal.dot(b.normal))>=.999&&Math.abs(a.radius-b.radius)<=.002&&Math.abs(sub(b.center,a.center).dot(a.normal))<=.003;
+}
 function crawlerChoices(group,preferred=selectedRotors()){
  if(story.scene!=='lab'||puzzle.active||!group||!rotorForGroup(group))return [];
- const members=mechanicalComponentGroups(group),pairs=[];
- const wheels=rotors.filter(r=>!r.servo&&!r.virtualConveyor&&!robotArmForRotor(r)&&members.includes(rotorGroups(r)[0]));
- const focus=preferred.filter(r=>wheels.includes(r));
- for(let i=0;i<wheels.length;i++)for(let j=i+1;j<wheels.length;j++){
-  let a=wheels[i],b=wheels[j];
-  if(focus.length&&(focus.length>1?!focus.includes(a)||!focus.includes(b):!focus.includes(a)&&!focus.includes(b)))continue;
-  const existing=crawlerOwners.get(a)||crawlerOwners.get(b);
-  if(existing){if(![a,b].every(r=>crawlerOwners.get(r)===existing))continue;pairs.push(existing.plan);continue;}
-  if(focus.length===1&&focus[0]===b)[a,b]=[b,a];
-  const p=crawlerLayout(a,b);if(p.base)pairs.push(p);
+ const members=new Set(mechanicalComponentGroups(group)),lanes=new Map(),plans=[],seen=new Set();
+ const topology=mechanicalTopologyIndex(),focus=new Set(preferred);
+ for(const r of rotors){
+  const pair=rotorGroups(r);if(!members.has(pair[0])||r.servo||r.virtualConveyor)continue;
+  const base=pair.find(g=>(topology.edges.get(g)?.length||0)>1);if(!base)continue;
+  const wheel=crawlerWheel(r,base);if(!wheel)continue;
+  let list=lanes.get(base);if(!list)lanes.set(base,list=[]);
+  let lane=list.find(l=>crawlerSameLane(l[0],wheel));if(!lane)list.push(lane=[]);lane.push(wheel);
  }
- return pairs;
+ for(const [base,list] of lanes)for(const lane of list){
+  if(lane.length<2||focus.size&&!lane.some(w=>focus.has(w.rotor)))continue;
+  const owned=new Set(lane.map(w=>crawlerOwners.get(w.rotor)).filter(Boolean));
+  for(const t of owned){if(!seen.has(t)){plans.push(t.plan);seen.add(t);}}
+  const existing=owned.size===1?[...owned][0]:null;
+  if(owned.size>1||existing&&existing.plan.wheels.length===lane.length)continue;
+  // Choose end axles in chassis coordinates. Clicking an intermediate wheel
+  // must produce the same complete lane, even after the vehicle has turned.
+  const local=lane.map(w=>base.body.pointToLocalFrame(w.center)),span=k=>Math.max(...local.map(p=>p[k]))-Math.min(...local.map(p=>p[k]));
+  const axis=['x','y','z'].sort((a,b)=>span(b)-span(a))[0];
+  const sorted=lane.map((wheel,i)=>({wheel,at:local[i][axis]})).sort((a,b)=>a.at-b.at||a.wheel.rotor.aId-b.wheel.rotor.aId).map(v=>v.wheel);
+  const wheels=[sorted[0],sorted[sorted.length-1],...sorted.slice(1,-1)],plan=crawlerPlan(wheels,base);
+  if(plan.base){if(existing)plan.extendsTrack=existing;plans.push(plan);}
+ }
+ return plans;
 }
 function crawlerMenuItem(group){
  if(!group||story.scene!=='lab'||puzzle.active||!rotorForGroup(group))return null;
- const selectedPair=selectedRotors(),direct=selected?.g===group&&rotorForPart(selected.part?.id);
+ const selectedAxles=selectedRotors(),direct=selected?.g===group&&rotorForPart(selected.part?.id);
  return {path:'build',label:'Calcular cinta de oruga',run:()=>{
-  const options=crawlerChoices(group,selectedPair.length?selectedPair:direct?[direct]:[]);
-  if(!options.length){const pair=selectedPair.length===2?crawlerLayout(...selectedPair):null;announce(pair?.error||'Monta dos rotores paralelos del mismo tamaño en un costado del chasis.');captureMouse();return;}
+  const options=crawlerChoices(group,selectedAxles.length?selectedAxles:direct?[direct]:[]);
+  if(!options.length){const pair=selectedAxles.length===2?crawlerLayout(...selectedAxles):null;announce(pair?.error||'Monta dos rotores paralelos del mismo tamaño en un costado del chasis.');captureMouse();return;}
   const valid=options.filter(p=>p.ok),list=valid.length?valid:options;
   if(list.length===1){openCrawlerEditor(list[0]);return;}
-  openCommandMenu(group.body.position,'Elige las ruedas de la oruga',list.map(p=>({label:'Rotores '+p.first.id+' y '+p.second.id+' · '+(p.distance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm',run:()=>openCrawlerEditor(p)})));
+  openCommandMenu(group.body.position,'Elige las ruedas de la oruga',list.map(p=>({label:(p.extendsTrack?'Ampliar a ':crawlerOwners.has(p.first)?'Oruga instalada · ':'Montar oruga · ')+p.wheels.length+' rotores · '+(p.distance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm',run:()=>openCrawlerEditor(p)})));
  }};
 }
 function crawlerView(p){
  const frame=crawlerFrame(p),along=frame.q.vmult(V(1,0,0)),up=frame.q.vmult(V(0,1,0));
  // The exposed side of the first moving coupler faces away from its tip.
  const outside=mul(p.wheels[0].g.body.vectorToWorldFrame(p.wheels[0].axis),-1);
- const target=add(frame.p,mul(along,p.distance/2)),aspect=(canvas.clientWidth||1)/(canvas.clientHeight||1);
- const range=Math.max(.45,(p.distance+2*p.radius)*heldFocus.focal/(1.25*Math.min(aspect,1.9)),p.radius*heldFocus.focal*3.2);
+ const target=add(frame.p,frame.q.vmult(V(...p.mid,0))),aspect=(canvas.clientWidth||1)/(canvas.clientHeight||1);
+ const range=Math.max(.45,(2*p.extent+2*p.radius)*heldFocus.focal/(1.25*Math.min(aspect,1.9)),p.radius*heldFocus.focal*3.2);
  const eye=add(target,mul(add(outside,add(mul(along,-.38),mul(up,.58))).unit(),range));
  // Leave the lower portion of the screen available for the controls.
  const dir=sub(sub(target,mul(up,range*.11/heldFocus.focal)),eye).unit(),y=Math.atan2(-dir.x,-dir.z),pitch=Math.asin(dir.y);
@@ -10261,14 +10346,14 @@ function crawlerView(p){
 function openCrawlerEditor(plan){
  if(!liveGroups.has(plan.base)||missionBlocked('montar una oruga'))return false;
  closeCommandMenu(false);pause();resetGameInputs();
- const track=crawlerOwners.get(plan.first);
+ const track=plan.extendsTrack||crawlerOwners.get(plan.first);
  crawlerEditor={plan,track,view:crawlerView(plan),anchored:!!track,back:false,feed:0,message:''};
  document.body.dataset.crawlerEditing='true';document.getElementById('crawler-editor').hidden=false;
  crawlerEditorUI();document.getElementById('crawler-action').focus();redraw=true;return true;
 }
 function closeCrawlerEditor(capture=true){
  if(!crawlerEditor)return;
- crawlerEditor=null;document.getElementById('crawler-editor').hidden=true;delete document.body.dataset.crawlerEditing;
+ crawlerFreeMesh(crawlerEditor);crawlerEditor=null;document.getElementById('crawler-editor').hidden=true;delete document.body.dataset.crawlerEditing;
  resetGameInputs();resetSimulationClock();redraw=true;if(capture)captureMouse();
 }
 function crawlerEditorUI(){
@@ -10276,25 +10361,27 @@ function crawlerEditorUI(){
  e.view=crawlerView(e.plan);
  const p=e.plan,t=e.track,n=t?.stock.length||0,stock=crawlerMaterials().length;
  const node=id=>document.getElementById('crawler-'+id),full=n===p.count,closed=!!t?.closed;
- node('budget').textContent=(p.distance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm entre ejes · '+p.count+' Q-bits · '+p.faces+' caras';
- node('status').textContent=e.message||p.error||(closed?'Circuito cerrado · Alt en la sala muestra el avance.':
+ node('budget').textContent=p.wheels.length+' rotores · '+(p.distance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm entre ejes · '+p.count+' Q-bits · '+p.faces+' caras';
+ node('status').textContent=e.message||p.error||(closed?'Circuito cerrado · Marcha e inversión controlan todos los costados. Alt muestra el avance.':
   !e.anchored?'«Cada Q-bit aporta cuatro caras. Fija la primera punta bajo esta rueda». — Primordial':full?'Las dos puntas coinciden. Cierra la unión para transmitir el giro.':
   'Arrastra la punta por el contorno o usa Tender. Cada tramo une las cuatro caras de un Q-bit.');
  node('stock').textContent=n+' / '+p.count+' tramos acoplados · '+stock+' Q-bits en la mochila';
- node('feed-row').hidden=!p.ok||!e.anchored||full;
+ node('feed-row').hidden=!p.ok||!e.anchored||full||!!p.extendsTrack;
  node('feed').value=String(e.feed);node('end').textContent=e.back?'Punta izquierda':'Punta derecha';
- node('action').hidden=closed||!p.ok;node('action').disabled=p.wheels.some(w=>w.rotor.enabled)||e.anchored&&!full&&(!stock||scenePartCount()>=room.partLimit);
+ node('action').hidden=closed||!p.ok||!!p.extendsTrack;node('action').disabled=p.wheels.some(w=>w.rotor.enabled)||e.anchored&&!full&&(!stock||scenePartCount()>=room.partLimit);
+ node('expand').hidden=!p.extendsTrack||!p.ok;
+ if(p.extendsTrack&&p.ok)node('status').textContent='Conserva los '+n+' tramos y amplía la cinta a todos los rotores del costado.';
  if(!closed&&p.ok&&p.wheels.some(w=>w.rotor.enabled))node('status').textContent='Detén los rotores antes de tender la cinta.';
  if(p.ok&&e.anchored&&!full&&!stock)node('status').textContent='Recoge Q-bits sueltos con Ctrl y vuelve para continuar desde esta punta.';
  node('action').textContent=!e.anchored?'Fijar primera punta':full?'Cerrar oruga':'Unir tramo · 1 Q-bit';
  node('remove').hidden=!t;node('drop').hidden=!t;node('run').hidden=!closed;node('reverse').hidden=!closed;
- node('run').textContent=p.wheels.some(w=>w.rotor.enabled)?'Detener oruga':'Iniciar marcha';
+ node('run').textContent=t&&crawlerRunning(t)?'Detener marcha':'Iniciar marcha';
  redraw=true;
 }
 // Match the hand to the same arc-length path the shader uses. A section is
 // debited only at its fourth face, even if pointermove repeats or is cancelled.
 function crawlerDrag(event,begin=false){
- const e=crawlerEditor;if(!e?.plan.ok||e.track?.closed||e.plan.wheels.some(w=>w.rotor.enabled))return;
+ const e=crawlerEditor;if(!e?.plan.ok||e.plan.extendsTrack||e.track?.closed||e.plan.wheels.some(w=>w.rotor.enabled))return;
  if(!begin&&e.pointer!==event.pointerId||begin&&event.button!==0)return;
  const view=e.view,p=e.plan,t=e.track,n=t?.stock.length||0,back=t?.back||0;
  if(n>=p.count)return;
@@ -10326,42 +10413,91 @@ document.getElementById('crawler-end').addEventListener('click',()=>{if(crawlerE
 document.getElementById('crawler-feed').addEventListener('input',event=>{if(crawlerEditor){crawlerEditor.feed=clamp(Number(event.target.value)||0,0,1);redraw=true;}});
 document.getElementById('crawler-remove').addEventListener('click',()=>{if(crawlerEditor?.track){crawlerRelease(crawlerEditor.track);closeCrawlerEditor();announce('Oruga desmontada · Q-bits recuperados.');}});
 document.getElementById('crawler-drop').addEventListener('click',()=>{if(crawlerEditor?.track){crawlerRelease(crawlerEditor.track,'floor');closeCrawlerEditor();announce('Oruga desmontada · los Q-bits vuelven al suelo.');}});
+document.getElementById('crawler-expand').addEventListener('click',()=>{
+ const e=crawlerEditor;if(!e?.plan.extendsTrack||!crawlerExpand(e.track,e.plan))return;
+ e.feed=0;e.anchored=true;e.message='Oruga abierta en el nuevo contorno. Completa los tramos y cierra la unión.';crawlerEditorUI();
+});
 document.getElementById('crawler-run').addEventListener('click',()=>crawlerRun());
 document.getElementById('crawler-reverse').addEventListener('click',()=>crawlerRun(true));
 function crawlerAction(){
  const e=crawlerEditor;if(!e)return;
  if(!e.anchored){e.anchored=true;e.message='';}
  else if(e.track?.stock.length===e.plan.count){
-  if(!crawlerClose(e.track))e.message='Comprueba el montaje y detén los ejes para cerrar.';
+  e.message=crawlerClose(e.track)?'':'Comprueba el montaje y detén los ejes para cerrar.';
  }else{
   const t=crawlerAdd(e.plan,e.back);if(t){e.track=t;e.feed=0;e.message='';}
   else e.message='Comprueba los Q-bits disponibles y la capacidad de la sala.';
  }
  crawlerEditorUI();
 }
+function crawlerVehicle(t){
+ const members=mechanicalComponentGroups(t.plan.base);
+ return members?crawlerTracks.filter(c=>c.closed&&members.includes(c.plan.base)):[];
+}
+function crawlerForward(t){
+ const plan=t.plan,axis=plan.base.body.vectorToWorldFrame(plan.localAxis);
+ return V(-axis.z*plan.side,0,axis.x*plan.side).unit();
+}
+function crawlerClearDrive(t){
+ for(const w of t.plan.wheels)delete w.rotor.crawlerDrive;
+}
+function crawlerManualSpeeds(tracks){
+ const speed=Math.min(...tracks.map(t=>t.plan.first.rpm*t.plan.contactRadius));
+ for(const t of tracks)if(t.manual&&t.plan.first.enabled)t.plan.first.crawlerDrive={direction:t.manual,rpm:speed/t.plan.contactRadius};
+}
+function crawlerRunning(t){return crawlerVehicle(t).some(c=>c.plan.wheels.some(w=>w.rotor.enabled));}
+function crawlerCommand(track,action,axisDirection=null){
+ const tracks=crawlerVehicle(track).sort((a,b)=>a.plan.first.aId-b.plan.first.aId);
+ if(!tracks.length)return false;
+ const reference=tracks[0],forward=crawlerForward(reference);
+ const baseSign=axisDirection===null?(reference.manual||reference.plan.first.direction):axisDirection*Math.sign(crawlerForward(track).dot(forward));
+ const signs=tracks.map(t=>Math.sign(crawlerForward(t).dot(forward))*baseSign*(action==='reverse'?-1:1));
+ const component=mechanicalComponentGroups(track.plan.base);
+ if(action!=='stop'&&((held?.items||[]).some(i=>component.includes(i.g))||tracks.some((t,i)=>!signs[i]||!checkRotorPower(t.plan.first)))){
+  if(crawlerRunning(track))crawlerCommand(track,'stop');
+  return false;
+ }
+ trajectoryStopForGroups(component);automationIntervention('Control manual de las orugas.');
+ for(const t of tracks){crawlerClearDrive(t);for(const w of t.plan.wheels)if(w.rotor.enabled&&(action==='stop'||w.rotor!==t.plan.first))configureRotor(w.rotor,{enabled:false},true);}
+ if(action!=='stop'){
+  for(const [i,t] of tracks.entries()){
+   if(!configureRotor(t.plan.first,{enabled:true},true)){
+    for(const other of tracks){crawlerClearDrive(other);if(other.plan.first.enabled)configureRotor(other.plan.first,{enabled:false},true);}return false;
+   }
+   t.manual=signs[i];t.driveSign=t.plan.side*signs[i];
+  }
+  crawlerManualSpeeds(tracks);rememberMechanismRun(reference.plan.base,'crawler',reference);
+ }
+ crawlerChanged();return true;
+}
 function crawlerRun(reverse=false){
  const e=crawlerEditor;if(!e?.track?.closed)return;
- const [drive,idler]=e.plan.wheels.map(w=>w.rotor),running=drive.enabled||idler.enabled;
- if(idler.enabled)configureRotor(idler,{enabled:false});
- const direction=reverse?-drive.direction:drive.direction;
- const enable=reverse?true:!running;
- if(configureRotor(drive,{direction,enabled:enable})){
-  if(enable)e.track.driveSign=e.plan.side*direction;
-  closeCrawlerEditor();
- }else{e.message=rotorPowerDescription(drive,true);crawlerEditorUI();}
+ const running=crawlerRunning(e.track);
+ if(crawlerCommand(e.track,reverse?'reverse':running?'stop':'start'))closeCrawlerEditor();
+ else{e.message='Revisa energía, carga y orientación de los ejes del mecanismo.';crawlerEditorUI();}
+}
+function crawlerExpand(t,plan){
+ if(!t||!plan.ok||plan.extendsTrack!==t||plan.count<t.stock.length||plan.wheels.some(w=>crawlerOwners.has(w.rotor)&&crawlerOwners.get(w.rotor)!==t))return false;
+ if(t.closed)crawlerCommand(t,'stop');
+ crawlerDetachPhysics(t);crawlerClearDrive(t);
+ for(const w of t.plan.wheels)crawlerOwners.delete(w.rotor);
+ delete plan.extendsTrack;t.plan=plan;t.closed=false;t.phase=0;t.manual=0;
+ for(const w of plan.wheels)crawlerOwners.set(w.rotor,t);
+ crawlerChanged();return true;
 }
 function crawlerEditorDraw(){
  const e=crawlerEditor,p=e.plan,t=e.track;
  for(const g of rotorConnectedGroups([p.base]))drawGroupSolid(g);
  // A second track already mounted on the far side stays visible in this view.
  drawCrawlerTracks(new Set([p.base]));
- if(!p.ok||t?.closed)return;
+ if(!p.ok||t?.closed&&!p.extendsTrack)return;
  const n=t?.stock.length||0,back=t?.back||0,forward=n-back;
+ if(p.extendsTrack){crawlerDraw(p,0,p.faces,0,2,true,false,e);return;}
  if(!e.anchored||n<p.count){
   const amount=e.anchored?4*e.feed:.26;
   if(amount>0){
    const start=e.back?-4*back:4*forward;
-   crawlerDraw(p,start,amount,0,e.back?-2:2,true,e.back);
+   crawlerDraw(p,start,amount,0,e.back?-2:2,true,e.back,e);
   }
  }
  const {p:origin,q}=crawlerFrame(p);
@@ -10375,7 +10511,12 @@ function crawlerWheel(rotor,base){
     (mechanicalTopologyIndex().edges.get(g)||[]).length!==1||g.parts.some(p=>!['cube','coupler'].includes(p.shape)))return null;
  const end=rotorPart(index===0?rotor.aId:rotor.bId),axis=end.part.q.vmult(V(0,1,0)),pivot=end.part.offset;
  const {center:local,radius}=crawlerWheelProfile(poses(g,V(),Q()),pivot,axis);
- return {rotor,g,side:index===0?'a':'b',axis,local,radius,center:g.body.pointToWorldFrame(local),normal:g.body.vectorToWorldFrame(axis)};
+ // Read the axles from their rigid sockets, independent of the tiny hinge
+ // errors and wheel spin accumulated by the physics solver.
+ const fixed=rotorPart(index===0?rotor.bId:rotor.aId),socket=rotorEndpoint(fixed,null,index===0?'b':'a');
+ const normal=mul(socket.axis,-1),tip=rotorEndpoint(end,null,index===0?'a':'b');
+ const inset=sub(g.body.pointToWorldFrame(local),tip.point).dot(g.body.vectorToWorldFrame(axis));
+ return {rotor,g,side:index===0?'a':'b',axis,local,radius,center:add(socket.point,mul(normal,inset)),normal};
 }
 function crawlerWheelProfile(parts,pivot,axis){
  let radius=0,outer=Infinity;
@@ -10391,14 +10532,15 @@ function crawlerWheelProfile(parts,pivot,axis){
  }
  return {center:add(pivot,mul(axis,outer)),normal:axis,radius};
 }
-function crawlerWheelFit(a,b){
- if(Math.abs(a.normal.dot(b.normal))<.999||Math.abs(a.radius-b.radius)>.002)return {error:'Alinea dos ruedas paralelas del mismo tamaño.'};
- const delta=sub(b.center,a.center),offset=delta.dot(a.normal);
- if(Math.abs(offset)>.003)return {error:'Desplaza la rueda hasta alinear ambas en el mismo costado.'};
- const along=sub(delta,mul(a.normal,offset)),distance=along.normalize();
- const fit=QBitsCrawler.fit(distance,Math.max(a.radius,b.radius),CUBE_SIZE);
- if(!fit)return {error:'Separa los centros de las dos ruedas.'};
- return {...fit,along};
+function crawlerWheelFit(wheels,side){
+ const [a,b]=wheels;
+ if(wheels.some(w=>!crawlerSameLane(a,w)))return {error:'Alinea los rotores del mismo tamaño en el mismo plano del chasis.'};
+ const delta=sub(b.center,a.center),along=sub(delta,mul(a.normal,delta.dot(a.normal))),distance=along.normalize();
+ if(distance<.001)return {error:'Separa los centros de las ruedas extremas.'};
+ side??=a.normal.cross(along).y<0?-1:1;
+ const across=mul(a.normal,side),up=across.cross(along),centers=wheels.map(w=>{const d=sub(w.center,a.center);return [d.dot(along),d.dot(up)];});
+ const fit=QBitsCrawler.contour(centers,Math.max(...wheels.map(w=>w.radius)),CUBE_SIZE);
+ return fit?{...fit,distance,along,across,side}:{error:'Separa los centros de las ruedas.'};
 }
 function crawlerTurn(along,across){
  const first=Q();first.setFromVectors(V(1,0,0),along);first.normalize();
@@ -10406,41 +10548,46 @@ function crawlerTurn(along,across){
  twist.setFromAxisAngle(along,Math.atan2(along.dot(old.cross(across)),old.dot(across)));
  const q=twist.mult(first);q.normalize();return q;
 }
-function crawlerLayout(first,second,side=null){
- const fail=error=>({ok:false,error});
- if(!first||!second||first===second)return fail('Elige dos rotores distintos.');
- const endpoints=rotorGroups(second),base=rotorGroups(first).find(g=>g&&endpoints.includes(g));
- if(!base)return fail('Monta los dos rotores sobre el mismo chasis rígido.');
- const a=crawlerWheel(first,base),b=crawlerWheel(second,base);
- if(!a||!b)return fail('Cada rueda necesita un eje libre y un lado móvil independiente.');
- const fit=crawlerWheelFit(a,b);
- if(fit.error)return fail(fit.error);
- const {along,distance}=fit;
- side??=a.normal.cross(along).y<0?-1:1;
- const across=mul(a.normal,side),rotation=crawlerTurn(along,across),inv=base.body.quaternion.inverse();
- const plan={...fit,first,second,base,wheels:[a,b],side,width:CUBE_SIZE*.98,
-  origin:base.body.pointToLocalFrame(a.center),rotation:inv.mult(rotation),localAxis:base.body.vectorToLocalFrame(across)};
- if(!fit.ok)return {...plan,error:'Ajusta la distancia entre centros a '+(fit.idealDistance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm para cerrar con '+fit.idealCount+' Q-bits.'};
- // Check the occupied lane only. Parts inside the loop or on the other side
- // of the chassis may stay. Test at build time, never once per link per step.
- const turn=rotation.inverse(),margin=.001;
+function crawlerLayout(first,second,side=null,others=[]){
+ if(!first||!second||first===second)return {ok:false,error:'Elige dos rotores distintos.'};
+ const axles=[first,second,...others],base=rotorGroups(first).find(g=>g&&axles.every(r=>r&&rotorGroups(r).includes(g)));
+ if(!base)return {ok:false,error:'Monta todos los rotores sobre el mismo chasis rígido.'};
+ const wheels=axles.map(r=>crawlerWheel(r,base));
+ if(wheels.some(w=>!w))return {ok:false,error:'Cada rueda necesita un eje libre y un lado móvil independiente.'};
+ return crawlerPlan(wheels,base,side);
+}
+function crawlerPlan(wheels,base,side=null){
+ const [a,b]=wheels,fit=crawlerWheelFit(wheels,side);
+ if(fit.error)return {ok:false,error:fit.error};
+ const rotation=crawlerTurn(fit.along,fit.across),turn=rotation.inverse(),margin=.001;
+ const plan={...fit,first:a.rotor,second:b.rotor,base,wheels,width:CUBE_SIZE*.98,origin:base.body.pointToLocalFrame(a.center),
+  contactRadius:fit.radius+QBitsCrawler.skin/2+.00045,rotation:base.body.quaternion.inverse().mult(rotation),localAxis:base.body.vectorToLocalFrame(fit.across)};
+ if(!fit.ok)return {...plan,error:fit.edges?'Ajusta la separación entre ruedas para completar un tramo de cuatro caras.':'Ajusta la distancia entre centros a '+(fit.idealDistance*100).toLocaleString('es-CL',{maximumFractionDigits:1})+' cm para cerrar con '+fit.idealCount+' Q-bits.'};
+ for(const w of wheels)w.socket=base.body.pointToLocalFrame(w.center);
+ const rollers=new Set(wheels.map(w=>w.g));
  for(const g of rotorConnectedGroups([base])){
-  if(g===a.g||g===b.g)continue;
+  if(rollers.has(g))continue;
   for(const pose of poses(g)){
    const pts=corners(pose).map(p=>turn.vmult(sub(p,a.center)));
    const low=k=>Math.min(...pts.map(v=>v[k])),high=k=>Math.max(...pts.map(v=>v[k]));
    if(low('z')>=plan.width/2-margin||high('z')<=-plan.width/2+margin)continue;
    const x0=low('x'),x1=high('x'),y0=low('y'),y1=high('y');
-   const near=Math.hypot(Math.max(0,-x1,x0-distance),Math.max(0,-y1,y0));
-   const far=Math.hypot(Math.max(0,-x0,x1-distance),Math.max(Math.abs(y0),Math.abs(y1)));
+   let near,far;
+   if(plan.edges){
+    const half=Math.hypot(x1-x0,y1-y0)/2,d=QBitsCrawler.hullDistance(plan.edges,(x0+x1)/2,(y0+y1)/2);
+    near=d-half;far=d+half;
+   }else{
+    near=Math.hypot(Math.max(0,-x1,x0-plan.distance),Math.max(0,-y1,y0));
+    far=Math.hypot(Math.max(0,-x0,x1-plan.distance),Math.max(Math.abs(y0),Math.abs(y1)));
+   }
    if(near<=fit.radius+margin&&far>=fit.envelope+margin)return {...plan,ok:false,error:'Una pieza del chasis ocupa el paso de la cinta. Despeja el costado.'};
   }
  }
  return plan;
 }
 function crawlerFrame(plan){
- const body=plan.base.body,q=body.quaternion.mult(plan.rotation);
- return {p:body.pointToWorldFrame(plan.origin),q};
+ const body=plan.base.body,q=body.quaternion.mult(plan.rotation),p=body.pointToWorldFrame(plan.origin);
+ p.y+=plan.drawLift||0;return {p,q};
 }
 function crawlerClaim(plan){
  const t={plan,stock:[],back:0,phase:0,closed:false,driveSign:plan.side*plan.first.direction,axis:V()};
@@ -10461,23 +10608,32 @@ function crawlerDetachPhysics(t){
 function crawlerAttachPhysics(t,lift){
  const p=t.plan;
  if(t.coupling)return;
+ p.base.body.vectorToWorldFrame(p.localAxis,t.axis);
  for(const w of p.wheels){
   const b=w.g.body;
   w.original={shapes:b.shapes,offsets:b.shapeOffsets,orientations:b.shapeOrientations,mass:b.mass};
-  const wheel=new CANNON.Cylinder(p.radius+QBitsCrawler.skin/2,p.radius+QBitsCrawler.skin/2,p.width,24);
-  const q=Q();q.setFromVectors(V(0,0,1),w.axis);q.normalize();
+  const wheel=new CANNON.Sphere(p.contactRadius),q=Q();
+  wheel.body=b;
   b.shapes=[wheel];b.shapeOffsets=[w.local.clone()];b.shapeOrientations=[q];b.crawlerWheel=t;
-  w.g.crawlerLoad=t.stock.length/2;b.mass+=w.g.crawlerLoad*.25;
+  w.g.crawlerLoad=t.stock.length/p.wheels.length;b.mass+=w.g.crawlerLoad*.25;
   conveyorUpdateBodyProperties(b);b.wakeUp();w.rotor.restPose=null;
  }
- const [a,b]=p.wheels.map(w=>w.g.body),link=new CANNON.Constraint(a,b,{collideConnected:false});
- const gear=new CANNON.RotationalMotorEquation(a,b,1000);
- link.equations.push(gear);
- link.update=()=>{p.base.body.vectorToWorldFrame(p.localAxis,gear.axisA);gear.axisB.copy(gear.axisA);};
+ const a=p.wheels[0].g.body,link=new CANNON.Constraint(a,p.wheels[1].g.body,{collideConnected:false}),axis=V();
+ for(const w of p.wheels.slice(1))link.equations.push(new CANNON.RotationalMotorEquation(a,w.g.body,1000));
+ link.update=()=>{p.base.body.vectorToWorldFrame(p.localAxis,axis);for(const gear of link.equations){gear.axisA.copy(axis);gear.axisB.copy(axis);}};
  t.coupling=link;world.addConstraint(link);world.broadphase.dirty=true;
- if(lift&&floor.world===world){
-  const needed=Math.max(0,...p.wheels.map(w=>p.radius+.002+floor.position.y-w.g.body.pointToWorldFrame(w.local).y));
-  if(needed>0)for(const g of rotorConnectedGroups([p.base])){g.body.position.y+=needed;g.body.aabbNeedsUpdate=true;g.body.wakeUp();}
+ if(lift){
+  let needed=0;
+  for(const w of p.wheels){
+   const center=w.g.body.pointToWorldFrame(w.local),to=V(center.x,center.y-p.contactRadius-.002,center.z);
+   world.raycastAll(center,to,{skipBackfaces:true},hit=>{
+    if(hit.body.type===CANNON.Body.STATIC&&hit.body.collisionResponse&&hit.hitNormalWorld.y>.98)
+     needed=Math.max(needed,hit.hitPointWorld.y+p.contactRadius-center.y);
+   });
+  }
+  if(needed>0)for(const g of rotorConnectedGroups([p.base])){
+   const b=g.body;b.position.y+=needed;b.previousPosition.y+=needed;b.interpolatedPosition.y+=needed;b.aabbNeedsUpdate=true;b.wakeUp();
+  }
  }
 }
 function crawlerChanged(){quietCanvas=null;redraw=true;noteSaveActivity();}
@@ -10487,7 +10643,7 @@ function crawlerMaterials(){
 function crawlerAdd(plan,back=false){
  if(!plan.ok||!liveGroups.has(plan.base)||missionBlocked('tender la oruga'))return null;
  let t=crawlerOwners.get(plan.first);
- if(t&&(t.plan.second!==plan.second||t.closed||t.stock.length>=t.plan.count)||crawlerOwners.get(plan.second)!==t)return null;
+ if(plan.extendsTrack||t&&(t.plan!==plan||t.closed||t.stock.length>=t.plan.count)||plan.wheels.some(w=>crawlerOwners.get(w.rotor)!==t))return null;
  if(plan.wheels.some(w=>w.rotor.enabled)||scenePartCount()>=room.partLimit)return null;
  const material=crawlerMaterials()[0];if(!material)return null;
  t||=crawlerClaim(plan);t.stock.push(material);if(back)t.back++;
@@ -10508,6 +10664,8 @@ function crawlerLooseParts(t){
 function crawlerRelease(t,recover=true){
  if(!t||!crawlerTracks.includes(t))return;
  const plan=t.plan,pos=plan.base.body.pointToWorldFrame(plan.origin);
+ if(recover&&t.closed&&crawlerRunning(t))crawlerCommand(t,'stop');
+ crawlerFreeMesh(t);crawlerClearDrive(t);
  crawlerDetachPhysics(t);crawlerTracks.splice(crawlerTracks.indexOf(t),1);
  for(const w of plan.wheels)if(crawlerOwners.get(w.rotor)===t)crawlerOwners.delete(w.rotor);
  if(!recover)return;
@@ -10522,32 +10680,82 @@ function crawlerRebind(){
   const p=t.plan;
   if(liveGroups.has(p.base)&&p.wheels.every(w=>liveGroups.has(w.g)&&topology.edges.get(w.g)?.length===1))continue;
   crawlerDetachPhysics(t);
-  const replacement=crawlerLayout(p.first,p.second,p.side);
+  const replacement=crawlerLayout(p.first,p.second,p.side,p.wheels.slice(2).map(w=>w.rotor));
   if(!replacement.ok||replacement.count!==p.count){crawlerRelease(t);continue;}
   t.plan=replacement;if(t.closed)crawlerAttachPhysics(t,false);
  }
 }
+function crawlerSupportCorrection(t,axis){
+ const p=t.plan,body=p.base.body,center=t.center||(t.center=V()),desk=workshopBench;
+ let correction=0;
+ const skin=p.radius+QBitsCrawler.skin/2,drop=Math.sqrt(Math.max(0,1-axis.y*axis.y))*skin+Math.abs(axis.y)*p.width/2;
+ const floorActive=floor.world===world&&floor.collisionResponse&&floor.shapes[0]?.collisionResponse!==false&&floor.shapes[0] instanceof CANNON.Plane;
+ let floorY=-Infinity;
+ if(floorActive){
+  const normal=floor.quaternion.mult(floor.shapeOrientations[0]).vmult(V(0,0,1));
+  if(normal.y>1-1e-8)floorY=floor.position.y+floor.quaternion.vmult(floor.shapeOffsets[0]).y;
+ }
+ const deskActive=desk&&desk.wall.body.world===world&&desk.wall.body.collisionResponse;
+ let deskInverse;
+ for(const w of p.wheels){
+  const b=w.g.body;if(!b.collisionResponse)continue;
+  body.pointToWorldFrame(w.socket,center);
+  let support=-Infinity;
+  if((b.collisionFilterMask&floor.collisionFilterGroup)&&(floor.collisionFilterMask&b.collisionFilterGroup))support=floorY;
+  if(deskActive&&center.y>desk.p.y+.02&&center.y<desk.p.y+drop+.004){
+   deskInverse||=desk.q.conjugate();const local=deskInverse.vmult(sub(center,desk.p));
+   if(Math.abs(local.x)<desk.surfaceHalf.x&&Math.abs(local.z)<desk.surfaceHalf.z)support=Math.max(support,desk.p.y);
+  }
+  // The physics radius extends 0.45 mm past the visible skin. Correct only
+  // a penetrating visual plane; the sphere still supports real contact.
+  if(center.y-drop<support)correction=Math.max(correction,support+.00006-(center.y-drop));
+ }
+ return correction;
+}
 function crawlerStep(dt){
  for(const t of crawlerTracks){
   if(!t.coupling)continue;
-  const {base,localAxis,wheels,radius,length}=t.plan;
-  if(base.body.sleepState===CANNON.Body.SLEEPING&&wheels[0].g.body.sleepState===CANNON.Body.SLEEPING&&wheels[1].g.body.sleepState===CANNON.Body.SLEEPING)continue;
+  const {base,localAxis,wheels,length}=t.plan;
+  if(base.body.sleepState===CANNON.Body.SLEEPING&&wheels.every(w=>w.g.body.sleepState===CANNON.Body.SLEEPING))continue;
   const axis=t.axis;base.body.vectorToWorldFrame(localAxis,axis);
-  const omega=(wheels[0].g.body.angularVelocity.dot(axis)+wheels[1].g.body.angularVelocity.dot(axis))/2-base.body.angularVelocity.dot(axis);
-  t.phase=QBitsCrawler.wrap(t.phase+omega*(radius+QBitsCrawler.skin/2)*dt,length);
+  t.plan.drawLift=crawlerSupportCorrection(t,axis);
+  let sum=0;for(const w of wheels)sum+=w.g.body.angularVelocity.dot(axis);
+  const omega=sum/wheels.length-base.body.angularVelocity.dot(axis);
+  t.phase=QBitsCrawler.wrap(t.phase+omega*t.plan.contactRadius*dt,length);
   if(Math.abs(omega)>.05)t.driveSign=Math.sign(omega);
  }
+
 }
-function crawlerDraw(plan,start,faces,phase,sign,preview=false,backward=false){
+function crawlerFreeMesh(owner){
+ if(owner?.curveMesh){deleteRenderBuffer(owner.curveMesh.buffer);delete owner.curveMesh;boundGeometry=null;}
+}
+function crawlerBindCurve(owner,plan,start,faces,phase,backward){
+ const n=Math.ceil(faces);
+ if(!owner.curveMesh||owner.curveMesh.capacity<n){
+  crawlerFreeMesh(owner);const capacity=2**Math.ceil(Math.log2(n));
+  owner.curveMesh={capacity,buffer:gl.createBuffer(),data:new Float32Array(capacity*24*12),template:QBitsCrawler.mesh(capacity)};
+  gl.bindBuffer(gl.ARRAY_BUFFER,owner.curveMesh.buffer);gl.bufferData(gl.ARRAY_BUFFER,owner.curveMesh.data.byteLength,gl.DYNAMIC_DRAW);boundGeometry=null;
+ }
+ const mesh=owner.curveMesh;
+ if(mesh.plan!==plan||mesh.start!==start||mesh.faces!==faces||mesh.phase!==phase||mesh.backward!==backward){
+  QBitsCrawler.poseMesh(plan,mesh.template,mesh.data,start,faces,phase,backward);
+  gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,mesh.data.subarray(0,n*24*12));
+  Object.assign(mesh,{plan,start,faces,phase,backward});
+ }
+ bindGeometry(mesh.buffer,true);
+}
+function crawlerDraw(plan,start,faces,phase,sign,preview=false,backward=false,owner){
  if(faces<=0)return;
  const {p,q}=crawlerFrame(plan);
- if(!renderSphereVisible(add(p,q.vmult(V(plan.distance/2,0,0))),plan.distance/2+plan.radius+plan.width))return;
+ if(!renderSphereVisible(add(p,q.vmult(V(...plan.mid,0))),plan.extent+plan.radius+plan.width))return;
  const n=Math.ceil(faces);
- if(!crawlerStream||crawlerStream.faces<n){
+ if(plan.pieces)crawlerBindCurve(owner,plan,start,faces,phase,backward);
+ else{if(!crawlerStream||crawlerStream.faces<n){
   if(crawlerStream)deleteRenderBuffer(crawlerStream.buffer);
   const size=2**Math.ceil(Math.log2(n));crawlerStream={faces:size,buffer:buffer(QBitsCrawler.mesh(size))};boundGeometry=null;
  }
- bindGeometry(crawlerStream.buffer);gl.uniform1f(uniforms.uKind,30);setPose(p,q,V(1,1,1));
+ bindGeometry(crawlerStream.buffer);}
+ gl.uniform1f(uniforms.uKind,plan.pieces?31:30);setPose(p,q,V(1,1,1));
  gl.uniform4f(uniforms.uCrawlerPath,plan.distance,plan.radius,plan.pitch,phase);
  gl.uniform4f(uniforms.uCrawlerDisplay,plan.width,start,backward?-faces:faces,sign);
  if(preview)tint(.08,.62,.73,.6);else tint(1,1,1,1);
@@ -10557,7 +10765,7 @@ function drawCrawlerTracks(filter=null){
  for(const t of crawlerTracks){
   if(filter&&!filter.has(t.plan.base))continue;
   const count=t.stock.length*4;
-  crawlerDraw(t.plan,-4*t.back,count,t.phase,t.driveSign*(altDown()||crawlerEditor?2:1));
+  crawlerDraw(t.plan,-4*t.back,count,t.phase,t.driveSign*(altDown()||crawlerEditor?2:1),false,false,t);
  }
 }
 // Packed material occupies ordinary inventory entries. Its original identity,
@@ -10566,8 +10774,8 @@ function drawCrawlerTracks(filter=null){
 function crawlerPack(item){
  if(!crawlerTracks.length)return;
  for(const t of crawlerTracks){
-  const {first,second}=t.plan;
-  if(![first,second].every(r=>item.joints.some(j=>j.aId===r.aId&&j.bId===r.bId)))continue;
+  const {first}=t.plan;
+  if(!t.plan.wheels.map(w=>w.rotor).every(r=>item.joints.some(j=>j.aId===r.aId&&j.bId===r.bId)))continue;
   const anchorId=t.plan.wheels[0].side==='b'?first.aId:first.bId;
   const group=item.groups.find(g=>g.parts.some(p=>p.id===anchorId)),anchor=group.parts.find(p=>p.id===anchorId);
   const record=crawlerRecord(t);
@@ -10588,7 +10796,7 @@ function crawlerTransferOut(members){
  for(const t of [...crawlerTracks])if(members.has(t.plan.base)&&t.plan.wheels.every(w=>members.has(w.g)))crawlerRelease(t,false);
 }
 function crawlerRecord(t){
- return {first:t.plan.first.aId,second:t.plan.second.aId,side:t.plan.side,phase:t.phase,closed:t.closed,back:t.back,driveSign:t.driveSign,stock:shelfClone(t.stock)};
+ return {first:t.plan.first.aId,second:t.plan.second.aId,...(t.plan.wheels.length>2?{axles:t.plan.wheels.map(w=>w.rotor.aId)}:{}),...(t.manual?{manual:t.manual}:{}),side:t.plan.side,phase:t.phase,closed:t.closed,back:t.back,driveSign:t.driveSign,stock:shelfClone(t.stock)};
 }
 // Validate the geometry before replacing a room or spending an inventory entry.
 // Saved groups use world poses in a room and item-relative poses on a shelf.
@@ -10605,28 +10813,37 @@ function crawlerSavedFit(records,groups,joints){
   if(!group||group===base||degree.get(group)!==1||group.parts.some(p=>p.shape!=='cube'&&p.shape!=='coupler'))return null;
   const parts=group.parts.map(part=>({part,p:Array.isArray(part.p)?V(...part.p):part.p,q:Array.isArray(part.q)?shelfQuaternion(part.q):part.q}));
   const pivot=parts.find(p=>p.part.id===id);
-  return {...crawlerWheelProfile(parts,pivot.p,pivot.q.vmult(V(0,1,0))),moving};
+  const axis=pivot.q.vmult(V(0,1,0)),profile=crawlerWheelProfile(parts,pivot.p,axis);
+  const fixed=base.parts.find(p=>p.id===(moving==='a'?joint.bId:joint.aId));
+  const socket=rotorEndpoint({part:fixed,p:Array.isArray(fixed.p)?V(...fixed.p):fixed.p,q:Array.isArray(fixed.q)?shelfQuaternion(fixed.q):fixed.q},null,moving==='a'?'b':'a');
+  const inset=sub(profile.center,rotorEndpoint(pivot,null,moving).point).dot(axis),normal=mul(socket.axis,-1);
+  return {...profile,center:add(socket.point,mul(normal,inset)),normal,moving};
  };
  return records.every(record=>{
-  const a=byJoint.get(record.first),b=byJoint.get(record.second);if(!a||!b)return false;
-  const base=[byPart.get(a.aId),byPart.get(a.bId)].find(g=>g&&(g===byPart.get(b.aId)||g===byPart.get(b.bId)));
+  const axles=(record.axles||[record.first,record.second]).map(id=>byJoint.get(id));
+  if(axles.some(j=>!j))return false;
+  const first=axles[0],base=[byPart.get(first.aId),byPart.get(first.bId)].find(g=>g&&axles.every(j=>byPart.get(j.aId)===g||byPart.get(j.bId)===g));
   if(!base)return false;
-  const wa=wheel(a,base),wb=wheel(b,base);if(!wa||!wb)return false;
-  const fit=crawlerWheelFit(wa,wb);
+  const wheels=axles.map(j=>wheel(j,base));if(wheels.some(w=>!w))return false;
+  const fit=crawlerWheelFit(wheels,record.side);
   if(!fit.ok||record.stock.length>fit.count)return false;
-  return record.closed?record.stock.length===fit.count&&a.moving===wa.moving&&b.moving===wb.moving&&a.mount==='wheel'&&b.mount==='wheel':!a.enabled&&!b.enabled;
+  return record.closed?record.stock.length===fit.count&&axles.every((j,i)=>j.moving===wheels[i].moving&&j.mount==='wheel'):axles.every(j=>!j.enabled);
  });
 }
-function crawlerRestore(records){
+function crawlerRestore(records,placeOnSurface=false){
  const plans=[],taken=new Set();
  for(const record of records||[]){
-  const a=rotorForPart(record.first),b=rotorForPart(record.second),plan=crawlerLayout(a,b,record.side);
-  if(!plan.ok||[a,b].some(r=>taken.has(r)||crawlerOwners.has(r))||record.stock.length>plan.count||record.closed&&record.stock.length!==plan.count)return false;
-  taken.add(a);taken.add(b);plans.push({plan,record});
+  const axles=(record.axles||[record.first,record.second]).map(rotorForPart),[a,b]=axles,plan=crawlerLayout(a,b,record.side,axles.slice(2));
+  if(!plan.ok||axles.some(r=>taken.has(r)||crawlerOwners.has(r))||record.stock.length>plan.count||record.closed&&record.stock.length!==plan.count)return false;
+  axles.forEach(r=>taken.add(r));plans.push({plan,record});
  }
  for(const {plan,record} of plans){
-  const t=crawlerClaim(plan);Object.assign(t,{stock:shelfClone(record.stock),back:record.back,closed:record.closed,phase:QBitsCrawler.wrap(record.phase,plan.length),driveSign:record.driveSign??t.driveSign});
-  reserveStoredUnitIds(t.stock);if(t.closed)crawlerAttachPhysics(t,false);
+  const t=crawlerClaim(plan);Object.assign(t,{stock:shelfClone(record.stock),back:record.back,closed:record.closed,phase:QBitsCrawler.wrap(record.phase,plan.length),driveSign:record.driveSign??t.driveSign,manual:record.manual||0});
+  reserveStoredUnitIds(t.stock);if(t.closed)crawlerAttachPhysics(t,placeOnSurface);
+ }
+ const synced=new Set();for(const {plan} of plans){
+  const t=crawlerOwners.get(plan.first);if(!t.manual||synced.has(t))continue;
+  const tracks=crawlerVehicle(t);crawlerManualSpeeds(tracks);tracks.forEach(c=>synced.add(c));
  }
  return true;
 }
@@ -11914,7 +12131,15 @@ function connectMenu(element,point){
  menuConnector={element,point:point.clone(),started:simTime};updateMenuConnector();
 }
 function openCommandMenu(point,title,items,restartGroup=null,subjectGroup=restartGroup){
- const crawlerItem=crawlerMenuItem(subjectGroup);if(crawlerItem)items.unshift(crawlerItem);
+ const crawlerItem=crawlerMenuItem(subjectGroup);if(crawlerItem){
+  items.unshift(crawlerItem);
+  const track=crawlerTracks.find(t=>t.closed&&(t.plan.base===subjectGroup||t.plan.wheels.some(w=>w.g===subjectGroup)));
+  if(track){
+   const running=crawlerRunning(track);
+   items.unshift({path:'configure',label:running?'Detener mecanismo de orugas':'Iniciar mecanismo de orugas',run:()=>crawlerCommand(track,running?'stop':'start')},
+    {path:'configure',label:'Invertir mecanismo de orugas',run:()=>crawlerCommand(track,'reverse')});
+  }
+ }
  const mount=subjectGroup&&directoryFolderFor(subjectGroup);
  if(mount){
   const at=items.findIndex(i=>i.label==='Cerrar');
@@ -12308,12 +12533,18 @@ function showRotorSetMenu(){
 function rotorSideItems(rotor,point){
  return ['a','b'].map(side=>({label:(rotor.moving===side?'✓ ':'')+'Girar lado '+side.toUpperCase(),run:()=>{configureRotor(rotor,{moving:side});showRotorRotation(rotor,point);}}));
 }
+function rotorDirectionCommand(rotor,direction){
+ const track=crawlerOwners.get(rotor);
+ if(!track?.closed)return configureRotor(rotor,{direction,enabled:true});
+ const wheel=track.plan.wheels.find(w=>w.rotor===rotor);
+ return crawlerCommand(track,'start',direction*Math.sign(track.plan.wheels[0].normal.dot(wheel.normal)));
+}
 function rotorRotationItems(rotor,point){
- const run=direction=>{const started=configureRotor(rotor,{direction,enabled:true});captureMouse();if(started)announce('Rotor · '+(direction===1?'horario':'antihorario')+' · '+rotor.rpm+' rpm · gira lado '+rotor.moving.toUpperCase());};
+ const run=direction=>{const started=rotorDirectionCommand(rotor,direction);captureMouse();if(started)announce('Rotor · '+(direction===1?'horario':'antihorario')+' · '+rotor.rpm+' rpm · gira lado '+rotor.moving.toUpperCase());};
  return [
   {label:'Sentido horario',run:()=>run(1)},
   {label:'Sentido antihorario',run:()=>run(-1)},
-  {label:'Detener rotación',run:()=>{configureRotor(rotor,{enabled:false});captureMouse();}},
+  {label:'Detener rotación',run:()=>{const t=crawlerOwners.get(rotor);if(t?.closed)crawlerCommand(t,'stop');else configureRotor(rotor,{enabled:false});captureMouse();}},
   {label:'Elegir lado que gira…',children:()=>rotorSideItems(rotor,point),run:()=>showRotorSide(rotor,point)},
   {label:'Motor · velocidad, fuerza y energía…',run:()=>{const g=rotorGroups(rotor)[rotor.moving==='a'?0:1],id=rotor.moving==='a'?rotor.aId:rotor.bId;selected={g,part:g.parts.find(p=>p.id===id)};openRotorControls();}},
   {label:'Guardar mecanismo · Rotor',run:()=>{saveMechanism(rotor);captureMouse();}}
@@ -12690,7 +12921,7 @@ function updateMechanismPanel(){
  document.querySelector('#rotor-save').disabled=!sameMechanism||!rotor&&!selected?.g?.parts.some(part=>unitShape(part)==='coupler'||isExternalBattery(part)||part.mood.gripper);
  document.querySelector('#rotor-save-note').textContent=sameMechanism?'Guardar mecanismo conserva su nombre y conjuntos en la plantilla.':'Para guardar una plantilla, selecciona rotores de un solo montaje conectado. Este conjunto sigue disponible en la sala.';
  for(const id of ['rotor-rpm','rotor-clockwise','rotor-counterclockwise','rotor-side','rotor-mount','rotor-start','rotor-invert'])if(rotor?.servo)document.querySelector('#'+id).disabled=true;
- const powered=targets.some(r=>r.enabled);
+ const powered=targets.some(r=>{const t=crawlerOwners.get(r);return t?.closed?crawlerRunning(t):r.enabled;});
  for(const id of ['force','capacity','torque'])document.querySelector('#rotor-'+id).disabled=powered;
  if(powered)for(const id of ['side','mount','disconnect','clockwise','counterclockwise','start'])document.querySelector('#rotor-'+id).disabled=true;
  document.querySelector('#rotor-rpm').disabled=powered||!!rotor?.servo;
@@ -12711,7 +12942,7 @@ document.querySelector('#rotor-force').addEventListener('input',event=>{const va
 document.querySelector('#rotor-side').addEventListener('change',event=>{if(!['a','b'].includes(event.target.value)||controlRotors().length>1)return;mechanismDefaults.moving=event.target.value;const rotor=individualControlRotor();if(rotor)configureRotor(rotor,{moving:mechanismDefaults.moving});updateMechanismPanel();});
 document.querySelector('#rotor-mount').addEventListener('change',event=>{if(!['wheel','fixed'].includes(event.target.value)||controlRotors().length>1)return;mechanismDefaults.mount=event.target.value;const rotor=individualControlRotor();if(rotor)configureRotor(rotor,{mount:mechanismDefaults.mount});updateMechanismPanel();});
 for(const [id,field,min,max]of [['rotor-torque','maxTorque',.02,32],['rotor-capacity','capacity',2,QBitsRotorPower.LIMITS.capacity[1]]])document.querySelector('#'+id).addEventListener('input',event=>{const value=Number(event.target.value);if(!Number.isFinite(value))return;mechanismDefaults[field]=clamp(field==='capacity'?Math.round(value):value,min,max);if(controlRotors().length)runRotorControls({[field]:mechanismDefaults[field]});updateMechanismPanel();});
-for(const [id,direction] of [['rotor-clockwise',1],['rotor-counterclockwise',-1]])document.querySelector('#'+id).addEventListener('click',()=>{const rotor=individualControlRotor();if(rotor){mechanismDefaults.direction=direction;configureRotor(rotor,{direction,enabled:true});updateMechanismPanel();}});
+for(const [id,direction] of [['rotor-clockwise',1],['rotor-counterclockwise',-1]])document.querySelector('#'+id).addEventListener('click',()=>{const rotor=individualControlRotor();if(rotor){mechanismDefaults.direction=direction;rotorDirectionCommand(rotor,direction);updateMechanismPanel();}});
 document.querySelector('#rotor-start').addEventListener('click',()=>{runRotorControls({enabled:true});updateMechanismPanel();});
 document.querySelector('#rotor-invert').addEventListener('click',()=>{runRotorControls({invert:true});updateMechanismPanel();});
 document.querySelector('#rotor-stop').addEventListener('click',()=>{runRotorControls({enabled:false});updateMechanismPanel();});
@@ -13964,7 +14195,7 @@ function groundTrajectoryController(){
   march:component=>[...servoMarches].find(m=>m.members.some(r=>rotorGroups(r).some(g=>component.includes(g))))||null,
   startMarch:g=>{const r=rotors.find(r=>r.servo&&rotorGroups(r).includes(g));return !!r&&startServoMarch(r);},
   configureRotor:(r,patch)=>configureRotor(r,patch,true),stopMarch:stopServoMarch,
-  describeOptions:{groupsOf:rotorGroups,partOf:rotorPart,endpoint:rotorEndpoint,boundsOf:physicalGroupBounds,radiusOf:(r,g)=>rotorMovingFrame(r,g).radius},
+  describeOptions:{trackOf:r=>crawlerOwners.get(r),groupsOf:rotorGroups,partOf:rotorPart,endpoint:rotorEndpoint,boundsOf:physicalGroupBounds,radiusOf:(r,g)=>rotorMovingFrame(r,g).radius},
   forward:n=>partPose(n.g,n.part).q.vmult(V(1,0,0)),validGroup:g=>groups.includes(g),held:g=>cubeIsHeld(g)||!!g.robotHeld||!!g.blueprintJob,
   blocked:trajectoryObstacle,drop:trajectoryDrop,topologyVersion:()=>mechanicalTopologyIndex()
  });return trajectoryGroundController;
@@ -18114,7 +18345,7 @@ function withdrawShelf(shelf,cellIndex=0,count=1){
   for(const record of crawlerUnpack(item).groups){const parts=record.parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:add(V(...p.p),offset),q:shelfQuaternion(p.q),mood:shelfClone(p.mood)})),g=makeGroup(parts,shelfQuaternion(record.q));made.push(g);}
   for(const joint of item.joints){const r=shelfRestoreJoint(joint);if(!r)return rollback();madeRotors.push(r);}
  }
- if(made.some(g=>!validPose(g,g.body.position,g.body.quaternion))||!crawlerRestore(items.flatMap(i=>crawlerUnpack(i).records)))return rollback();
+ if(made.some(g=>!validPose(g,g.body.position,g.body.quaternion))||!crawlerRestore(items.flatMap(i=>crawlerUnpack(i).records),true))return rollback();
  for(const item of items)for(const saved of item.sets||[]){const members=(saved.members||[]).map(m=>madeRotors.find(r=>r.aId===m.aId&&r.bId===m.bId)).filter(Boolean);if(members.length)createRotorSet(saved.name,members);}
  restoreContactState({sensors:[...oldContacts.sensors,...items.flatMap(item=>item.contacts?.sensors||[])],rotors:[...oldContacts.rotors,...items.flatMap(item=>item.contacts?.rotors||[])]});
  restoreRobotArms(items.flatMap(item=>item.robotArms||[]));
@@ -19401,7 +19632,7 @@ function sensorGroupCommand(target,action){
   else if(r.servo)servos.add(r);
   else motors.push(r);
  }
- if(action==='reverse'&&(arms.size||servos.size||!target.members.some(r=>r.enabled)))return false;
+ if(action==='reverse'&&(arms.size||servos.size||!target.members.some(r=>r.enabled||crawlerOwners.get(r)?.closed&&crawlerRunning(crawlerOwners.get(r)))))return false;
  const ids=list=>({rotorIds:list.map(r=>r.id)});
  if(action==='stop'){
   for(const arm of arms)stopRobotArm(arm);
@@ -19440,6 +19671,8 @@ function sensorGroupCommand(target,action){
 }
 function sensorCommand(r,action){
  if(r.members)return sensorGroupCommand(r,action);
+ const tread=crawlerOwners.get(r);
+ if(tread?.closed)return action==='reverse'&&!crawlerRunning(tread)?false:crawlerCommand(tread,action);
  const arm=robotArmForRotor(r),belt=sensorBelt(r);
  if(action==='reverse'){
   if(!r.enabled||arm||r.servo)return false;
