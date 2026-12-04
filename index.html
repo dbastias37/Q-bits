@@ -339,6 +339,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
 <link rel="stylesheet" href="assets/css/inventory.css?v=20261203-contenedores">
 <link rel="stylesheet" href="assets/css/tablet-store.css?v=20261203-tienda">
 <link rel="stylesheet" href="assets/css/tube-planner.css?v=2">
+  <link rel="stylesheet" href="assets/css/factory-plant.css?v=20261204-planta-1">
 <link rel="stylesheet" href="assets/css/context-menu.css?v=20261204-carpetas">
 </head>
 <body data-game-mode="boot" data-game-scene="lab" data-booting="true">
@@ -369,7 +370,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <section id="main-screen" class="game-screen" hidden aria-label="Menú principal">
     <button id="title-qbit" class="title-emblem" aria-label="Saludar al Q-bit"><div class="portrait-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div></button><div id="title-greeting" hidden role="status"></div>
     <p class="eyebrow">CADA PIEZA CUENTA</p><h1 aria-label="Q-bits" class="game-title">Q-bits</h1><p class="menu-subtitle">Todo comienza con un encuentro.</p>
-    <div class="menu-actions"><button id="main-play" class="primary">Campaña <span class="menu-arrow" aria-hidden="true"></span></button><button id="main-continue" hidden>Continuar</button><button id="main-levels">Seleccionar nivel</button><button id="main-missions" type="button">Misiones A · C</button><button id="main-lab">Banco de pruebas</button><button id="main-benchmark" type="button">Benchmark</button><button id="main-saves" type="button">Partidas guardadas</button><button id="main-codex">Archivo de materia</button><button id="main-settings">Configuración</button></div>
+    <div class="menu-actions"><button id="main-play" class="primary">Campaña <span class="menu-arrow" aria-hidden="true"></span></button><button id="main-continue" hidden>Continuar</button><button id="main-levels">Seleccionar nivel</button><button id="main-missions" type="button">Misiones A · C</button><button id="main-lab">Banco de pruebas</button><button id="main-plant" type="button">Demo · Planta autónoma</button><button id="main-benchmark" type="button">Benchmark</button><button id="main-saves" type="button">Partidas guardadas</button><button id="main-codex">Archivo de materia</button><button id="main-settings">Configuración</button></div>
     <small class="menu-foot">Versión de pruebas · Teclado y mouse<br>P abre las herramientas · º ir a Despertar</small>
   </section>
   <section id="pause-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-label="Pausa">
@@ -433,6 +434,11 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   </section>
   <section id="levels-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-label="Seleccionar nivel"><div class="levels-content"><p class="eyebrow">EL RECORRIDO</p><h2>Seleccionar nivel</h2><p class="menu-subtitle">Tres bloques · quince niveles y un prólogo.</p><div id="level-list"></div><button id="levels-back" class="back-button">← Volver</button></div></section>
   <div id="chapter-label" hidden><span id="chapter-number"></span><strong id="chapter-name"></strong></div>
+  <section id="plant-panel" hidden aria-labelledby="plant-title">
+    <h2 id="plant-title">Planta autónoma</h2>
+    <p id="plant-summary"></p><p id="plant-stations"></p>
+    <div><button id="plant-play" type="button">▶ Play</button><button id="plant-pause" type="button" hidden>Pausa</button><button id="plant-tube" type="button" aria-pressed="false">Ver túnel</button><button id="plant-restart" type="button" hidden>Reiniciar planta</button><button id="plant-exit" type="button">Volver al menú</button></div>
+  </section>
   <button id="pause-button" hidden aria-label="Pausar" title="Pausa · Esc">Ⅱ</button>
   <div id="story-objective" hidden></div><div id="world-label" hidden aria-hidden="true"></div><div id="campaign-labels" hidden aria-hidden="true"></div>
   <section id="story-dialogue" hidden aria-label="Diálogo del Q-bit"><div class="dialogue-portrait" aria-hidden="true"><div class="portrait-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="dialogue-content"><div class="dialogue-header"><span id="story-speaker">Q-BIT</span><span id="dialogue-hint">Continuar</span></div><p id="story-text"></p><div id="story-choices" hidden></div><div id="cooling-track" hidden><i></i><span></span></div></div></section>
@@ -1127,6 +1133,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <button type="button" id="tube-place">Colocar entrada</button></div>
     </section>
   </dialog>
-  <script src="assets/js/boot.js?v=20261204-carpetas" defer></script>
+  <script src="assets/js/boot.js?v=20261204-planta-carpetas" defer></script>
 </body>
 </html>

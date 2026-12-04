@@ -1,0 +1,48 @@
+#plant-panel {
+  position: fixed;
+  top: max(1rem, env(safe-area-inset-top));
+  left: max(1rem, env(safe-area-inset-left));
+  z-index: 36;
+  max-width: min(25rem, 75vw);
+  padding: .7rem .85rem;
+  color: #223c3a;
+  background: #f7f9f5ef;
+  border: 1px solid #b4ccc4;
+  border-radius: 8px;
+  box-shadow: 0 6px 25px #17323220;
+  pointer-events: none;
+}
+#plant-panel[hidden], #plant-panel [hidden], #plant-stations:empty { display: none; }
+#plant-panel h2 { margin: 0; font-size: .95rem; }
+#plant-panel p { margin: .27rem 0 0; font: .88rem/1.35 system-ui, sans-serif; }
+#plant-stations { color: #526960; }
+#plant-panel[data-expanded=true] {
+  top: 52%; left: 50%; transform: translate(-50%, -50%);
+  width: min(27rem, 88vw); max-width: 92vw; padding: 1.35rem;
+  text-align: center; pointer-events: auto;
+}
+#plant-panel[data-expanded=true] h2 { font-size: 1.35rem; }
+#plant-panel button {
+  margin: .7rem .15rem 0; padding: .58rem .8rem;
+  border: 1px solid #91aaa0; border-radius: 4px;
+  background: white; color: #254e49; cursor: pointer; font: inherit; pointer-events: auto;
+}
+#plant-panel:not([data-expanded=true]) button { margin: .35rem .2rem 0 0; padding: .3rem .55rem; font: .75rem/1.2 system-ui, sans-serif; }
+#plant-panel #plant-play { color: white; background: #216961; border-color: #216961; }
+#plant-panel button[aria-pressed=true] { background: #d5efe6; }
+body[data-factory-plant=true] :is(#tools, #alpha-census, #farm-hud, #pocket-hud, #unit-quick-hud, #puzzle-status, #farm-pocket, #dodeca-wallet, #radial-trigger, #callout, #target, #selection-hud, #notice) { display: none !important; }
+@media (max-width: 650px), (max-height: 480px) {
+  #plant-panel:not([data-expanded=true]) { top: max(.35rem, env(safe-area-inset-top)); left: max(.35rem, env(safe-area-inset-left)); max-width: calc(100vw - 6rem); padding: .4rem .65rem; }
+  #plant-panel:not([data-expanded=true]) p { font-size: .74rem; }
+  #plant-panel[data-expanded=true] { padding: .8rem; }
+}
+@media (max-height: 680px) {
+  #main-screen:not(.cube-menu) { justify-content: safe center; }
+  #main-screen:not(.cube-menu) .menu-foot { position: static; margin-top: .75rem; }
+}
+@media (min-width: 560px) and (max-height: 500px) {
+  #main-screen:not(.cube-menu) { padding: .75rem 1rem; }
+  #main-screen:not(.cube-menu) h1 { font-size: 2.6rem; }
+  #main-screen:not(.cube-menu) .menu-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: min(31rem,90vw); }
+  #main-screen:not(.cube-menu) .menu-actions button { padding: .5rem .8rem; }
+}

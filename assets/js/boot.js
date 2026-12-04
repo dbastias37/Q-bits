@@ -76,7 +76,7 @@
   function loadScript(path) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = path + '?v=20261204-carpetas';
+      script.src = path + '?v=20261204-planta-carpetas';
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);
@@ -212,6 +212,9 @@
     if(failed)return;
     QBitsGame.applyPreferences?.();
     ready = true;
+    if(typeof location!=='undefined'&&/(?:^\?|&)demo=planta(?:&|$)/.test(location.search||'')&&QBitsGame.factory.open()){
+      openingStarted=true;opening.dispose();screen.hidden=true;document.body.dataset.booting='false';return;
+    }
     if(quickRequested&&jumpToWake())return;
     update('scene', 1);
     if(presentationDone)play.focus({preventScroll:true});

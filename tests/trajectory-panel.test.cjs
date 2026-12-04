@@ -156,3 +156,12 @@ test('missing selection disables commands and dispose removes nodes and all subs
  const p=fixture(route());p.ui.open(4);p.setState(null);p.ui.refresh();assert.match(p.get('status').textContent,/ya no está disponible/);p.click('start-route');assert.equal(p.calls.length,0);assert(p.get('start-route').disabled);
  p.ui.dispose();assert.equal(p.ui.isOpen,false);assert.equal(p.get('screen'),undefined);assert.equal(p.countListeners(),0);assert.equal(p.ui.open(4),false);p.ui.dispose();
 });
+
+test('only an airborne point offers to pick up a real load',()=>{
+ const p=fixture(route());p.ui.open(3);
+ p.change('point-action','pick');p.click('point-save');
+ assert.equal(p.calls[0].payload.patch.action,'pick');
+ p.setState({...route(),mode:'ground'});p.ui.open(3);
+ const pick=p.get('point-action').children.find(o=>o.value==='pick');
+ assert(pick.hidden&&pick.disabled);p.change('point-action','pick');p.click('point-save');assert.equal(p.calls.length,1);
+});

@@ -8,6 +8,14 @@ Empieza con una máquina y un cubo. P muestra los ajustes mientras la simulació
 
 Para alimentar máquinas separadas desde un depósito grande, consulta [Cables y depósito de energía](CABLES_ENERGIA_QBITS.md): creación con Q → Equipo, tendido, extensión, inspección y recuperación del material.
 
+## Planta autónoma
+
+Desde el menú principal, abre **Planta autónoma** y pulsa **Play**. En computador, camina con WASD y arrastra la vista con el ratón. En una pantalla táctil, camina con la palanca y arrastra el lado libre para mirar. **Ver túnel** muestra el conducto bajo el piso y las piezas que lo recorren. **Pausa** detiene la simulación y permite continuar, reiniciar o salir.
+
+Sigue una pieza desde la toma hasta la boca neumática. El brazo del riel la recoge a la salida y la lleva a una de las dos cintas de entrada del acoplador. Una segunda toma aporta la otra pieza. El dron de carga espera el paquete en la salida, lo toma con su pinza y lo suelta sobre la cinta elevada. El HUB valida y consume cada par. Abona dos dodecaedros por pareja y doce adicionales al completar tres bandejas. El saldo pertenece a esa visita. El condensador de la pared produce minerales en paralelo.
+
+La cinta final empieza con una batería al 10 %. Un segundo dron retira esa batería, la devuelve al rack conectado al depósito y lleva una cargada a la cara superior de la base de la cinta. Para montar este mismo servicio en el banco, deja libre el espacio de vuelo entre el rack y la cinta, instala una pinza inferior y una batería en el dron y elige **Asignar dron de baterías a una cinta** desde el menú del rack. El servicio usa baterías de nivel I, busca un repuesto con al menos 85 % y reserva una bahía libre para devolver la usada cuando su carga baja al 14 %. En el editor de rutas aéreas, **Tomar carga** espera a que la pinza agarre físicamente un objeto y **Soltar carga** lo libera en el destino.
+
 ## Riel lineal
 
 1. En **Tienda → Mecanismos** elige **Riel recto** y **Adaptador de riel**. Ambos son gratis en el banco. También puedes apoyar Q-bits unidos sobre la mesa, pulsar **E → Rieles** y elegir **Fabricar**. Cada tramo usa tres cubos y el adaptador usa uno. **Fabricar juntos** convierte cuatro cubos en un riel de tres con su adaptador. Con siete cubos obtienes una guía de seis con su adaptador.
