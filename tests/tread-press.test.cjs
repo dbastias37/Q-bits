@@ -166,3 +166,17 @@ test('a strip follows the same centred ray and wheel as loose objects, including
  scroll(100);t.onCanvasMouseUp(primary);assert(!t.getHeldWinch());assert.equal(t.looseWinches.length,1);
  assert(!t.crawlerTracks.length);assert(!t.getPocket().strips.length);
 });
+
+test('press audio follows each real job, including automatic handoff and restored output',()=>{
+ const {t,sandbox}=lab(),p=install(t);
+ const events=[];sandbox.QBitsPressAudio={sync:(key,job,done,point)=>events.push({key,time:job?.time,done,point}),reset:()=>events.push({reset:true})};
+ fill(t,p,2);t.farmTick(.2);assert.deepEqual(events,[]);
+ assert(t.pressControl(p,'auto'));t.farmTick(.1);
+ assert.equal(events[0].key,p);assert.equal(events[0].done,false);assert.equal(events[0].time,.1);
+ assert.equal(events[0].point.x,p.u+rules.axisX);assert(events[0].point.z<-t.room.length/2);
+ t.farmTick(3.6);assert(p.job);assert.equal(events.filter(e=>e.done).length,1);
+ const resumed=reload(t);events.length=0;t.farmTick(.2);
+ assert.equal(events[0].key,resumed);assert.equal(events[0].done,false);assert(events[0].time>.2);
+ t.farmTick(4);assert.equal(events.filter(e=>e.done).length,1);assert.equal(events.at(-1).time,undefined);
+ reload(t);events.length=0;t.farmTick(5);assert.deepEqual(events,[]);
+});

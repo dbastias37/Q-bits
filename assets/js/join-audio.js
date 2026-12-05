@@ -51,15 +51,17 @@
    let i=Math.floor(random()*(buffers.length-(buffers.length>1&&last>=0?1:0)));
    if(buffers.length>1&&last>=0&&i>=last)i++;
    const buffer=buffers[i],rate=Math.pow(2,((random()*2-1)*.25)/12),duration=Math.min(.8,buffer.duration/rate),now=context.currentTime;
-   const source=context.createBufferSource(),envelope=context.createGain(),gain=context.createGain(),pan=context.createStereoPanner?.();
+   const source=context.createBufferSource(),envelope=context.createGain(),gain=context.createGain();
+   const panner=host.QBitsSpatialAudio?.createPanner(context,point,0),pan=panner?null:context.createStereoPanner?.();
+   const output=panner||pan;
    source.buffer=buffer;source.playbackRate.value=rate;
    envelope.gain.setValueAtTime(0,now);envelope.gain.linearRampToValueAtTime(1,now+.003);
    envelope.gain.setValueAtTime(1,now+Math.max(.003,duration-.02));envelope.gain.linearRampToValueAtTime(0,now+duration);
    gain.gain.value=sound.gain*.32;source.connect(envelope);envelope.connect(gain);
-   if(pan){pan.pan.value=sound.pan;gain.connect(pan);pan.connect(master);}else gain.connect(master);
+   if(pan)pan.pan.value=sound.pan;gain.connect(output||master);output?.connect(master);
    // The seam is a snapshot: deleting/welding either original body cannot move it.
    const voice={source,envelope,gain,pan,point:{x:point.x,y:point.y,z:point.z},stopping:false};live.add(voice);
-   source.onended=()=>{if(!live.delete(voice))return;source.disconnect();envelope.disconnect();gain.disconnect();pan?.disconnect();};
+   source.onended=()=>{if(!live.delete(voice))return;source.disconnect();envelope.disconnect();gain.disconnect();output?.disconnect();};
    source.start(now);source.stop(now+duration);last=i;nextAt=now+.04;return true;
   }
   function update(listener,yaw,dt){

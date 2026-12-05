@@ -192,7 +192,7 @@ const dependencies=[
   'furniture-models.js','tablet-model.js','tablet-view.js','context-menu.js','mechanism-directory.js','lab-room.js','ceiling-feeder.js','delivery-hub.js','dodecahedron-fx.js','diagnostics.js','play-benchmark.js','touch-navigation.js','charging-rack.js','linear-rail.js','crawler-track.js','tread-press.js','organizers.js','families.js',
   'workshop-panel.js','robot-arm-panel.js','conveyor-panel.js','assembler.js','battery-liquid.js',
   'reservoir-model.js','contact-sensors.js','controls.js','subtitles.js','dialogue-timing.js',
-  'guide-audio.js','footsteps.js','join-audio.js','selection-hud.js','preferences.js',
+  'guide-audio.js','footsteps.js','join-audio.js','press-audio.js','selection-hud.js','preferences.js',
   'graphics.js','culling.js','glass.js','settings.js','campaign-supply.js','factory-passage.js','save-games.js',
   'route-geometry.js','trajectory-model.js','trajectory-drive.js','trajectory-controller.js',
   'trajectory-runtime.js','trajectory-panel.js','mentor-tutorial.js','automation-missions.js','mission-workshop.js','mission-workshop-panel.js','tablet-store.js','mineral-farm.js','pneumatic-tubes.js','tube-planner.js','inventory-view.js'

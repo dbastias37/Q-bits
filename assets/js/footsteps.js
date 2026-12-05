@@ -56,10 +56,11 @@
    else{const current=param.value;param.cancelScheduledValues(now);param.setValueAtTime(current,now);}
    param.setTargetAtTime(value,now,tau);
   }
-  function newChannel(){
-   const gain=context.createGain(),pan=context.createStereoPanner?.();gain.gain.value=0;
-   if(pan){gain.connect(pan);pan.connect(master);}else gain.connect(master);
-   const channel={gain,pan,key:null,position:null,wanted:false,voices:0,nextAt:0,releaseAt:0,target:0,panning:0};
+  function newChannel(point){
+   const gain=context.createGain(),panner=host.QBitsSpatialAudio?.createPanner(context,point,0);
+   const pan=panner?null:context.createStereoPanner?.(),output=panner||pan;
+   gain.gain.value=0;gain.connect(output||master);output?.connect(master);
+   const channel={gain,pan,panner,key:null,position:null,wanted:false,voices:0,nextAt:0,releaseAt:0,target:0,panning:0};
    channels.push(channel);return channel;
   }
   function update(point,angle,candidates,dt=.05){
@@ -82,13 +83,14 @@
    for(const item of nearest){
     let c=channels.find(c=>c.key===item.key);
     if(!c){
-     c=channels.find(c=>!c.key&&!c.voices)||(channels.length<MAX_GROUPS*2?newChannel():null);
+     c=channels.find(c=>!c.key&&!c.voices)||(channels.length<MAX_GROUPS*2?newChannel(item.position):null);
      if(!c)continue;
      c.key=item.key;c.nextAt=0;c.gain.gain.cancelScheduledValues(now);c.gain.gain.setValueAtTime(0,now);
      if(c.pan){c.pan.pan.cancelScheduledValues(now);c.pan.pan.setValueAtTime(spatial(item.position,listener,yaw).pan,now);}
     }
     c.position=item.position;c.wanted=true;c.releaseAt=0;
     const sound=spatial(c.position,listener,yaw);c.target=sound.gain*.32;c.panning=sound.pan;
+    if(c.panner)host.QBitsSpatialAudio.move(c.panner,c.position);
     ramp(c.gain.gain,c.target);if(c.pan)ramp(c.pan.pan,sound.pan,.025);
    }
   }

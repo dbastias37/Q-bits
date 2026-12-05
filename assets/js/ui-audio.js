@@ -61,12 +61,12 @@
       source.stop(now + .004);
     }
 
-    function play(id) {
+    function play(id, point) {
       const buffer = buffers.get(recordingFor.get(id) || id);
       if (!unlocked || !enabled || !volume || doc.hidden || doc.hasFocus?.() === false || !buffer) return;
       if (context.state !== 'running') {
         // A first tap may finish unlocking just after click. Never replay an old gesture.
-        if (resuming && !quietInput.has(id)) pending = { id, at: host.performance.now() };
+        if (resuming && !quietInput.has(id)) pending = { id, point: point && { x: point.x, y: point.y, z: point.z }, at: host.performance.now() };
         return;
       }
       if (!quietInput.has(id)) cancelHover();
@@ -78,12 +78,15 @@
       const source = context.createBufferSource(), gain = context.createGain();
       source.buffer = buffer;
       source.connect(gain);
-      gain.connect(master);
+      const pan = point && host.QBitsSpatialAudio?.createPanner(context, point);
+      gain.connect(pan || master);
+      if (pan) pan.connect(master);
       voice = { id, source, gain, protectUntil: now + Math.min(source.buffer.duration, .16) };
       source.onended = () => {
         if (voice?.source === source) voice = null;
         source.disconnect();
         gain.disconnect();
+        pan?.disconnect();
       };
       source.start(now);
       nextLightCue = now + .085;
@@ -102,7 +105,7 @@
       resuming = context.resume().then(() => {
         const first = pending;
         pending = null;
-        if (first && host.performance.now() - first.at < 200) play(first.id);
+        if (first && host.performance.now() - first.at < 200) play(first.id, first.point);
       }).catch(() => { pending = null; }).finally(() => { resuming = null; });
     }
 
@@ -126,8 +129,8 @@
       queueMicrotask(() => { if (forwarded === el) forwarded = null; });
     }
 
-    function feedback(event, id) {
-      if (event?.isTrusted || event?.source === 'gamepad' || (forwarded && event?.target === forwarded)) play(id);
+    function feedback(event, id, point) {
+      if (event?.isTrusted || event?.source === 'gamepad' || (forwarded && event?.target === forwarded)) play(id, point);
     }
 
     function activation(el) {

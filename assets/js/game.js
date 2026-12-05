@@ -82,8 +82,8 @@ const uiAudio=window.QBitsUIAudio;
 uiAudio?.init(savedPreferences);
 // During a world press, the action that actually succeeds owns its sound.
 let pendingCanvasClick=null;
-function playQbitCue(id){
- if(pendingCanvasClick)uiAudio?.feedback(pendingCanvasClick,id);else uiAudio?.play(id);
+function playQbitCue(id,point){
+ if(pendingCanvasClick)uiAudio?.feedback(pendingCanvasClick,id,point);else uiAudio?.play(id,point);
  pendingCanvasClick=null;
 }
 let selectionHud=null;
@@ -991,7 +991,7 @@ function lockFailed() {
 }
 
 function pause(release=true) {
-  window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);
+  window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);window.QBitsPressAudio?.setPaused(true);
   resetAssemblyShake();
   resetMouseCaptureRequest();
   closeUnitRadial(false);
@@ -1138,6 +1138,7 @@ canvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
   closeUnitRadial(false);
   running = false;
+  window.QBitsPressAudio?.setPaused(true);
   if(playBenchmark?.active)playBenchmark.interrupt();
   releaseQubit();
   keys.clear();
@@ -3481,7 +3482,7 @@ function grabQubit(hitOverride=null){
    // Selection taps briefly create the same constraint as a real drag.
    held.pickupPress={event:pendingCanvasClick,since:performance.now(),yaw,pitch};
    pendingCanvasClick=null;
-  }else playQbitCue('qbit-pickup');
+  }else playQbitCue('qbit-pickup',hit.point);
  }
  if(shiftDown())beginHeldRotation();
  storyOnGrab(hit.g);
@@ -3506,8 +3507,8 @@ function releaseQubit(join=false,manual=false){
  held=null;snap=null;tryDockCampaign(g,dock);
  if(audible){
   if(joined)pendingCanvasClick=null;
-  else if(pickupPress&&!gripWasDragged(pickupPress))uiAudio.feedback(pickupPress.event,'game-click-primary');
-  else playQbitCue('qbit-drop');
+  else if(pickupPress&&!gripWasDragged(pickupPress))uiAudio.feedback(pickupPress.event,'game-click-primary',g.body.position);
+  else playQbitCue('qbit-drop',g.body.position);
  }
 }
 // Propellers reuse one rigid body and the existing material identities. The two
@@ -10713,7 +10714,7 @@ function crawlerRelease(t,recover=true){
  if(!recover)return;
  for(const w of plan.wheels){w.rotor.enabled=false;w.rotor.driveVelocity=0;w.rotor.actualRpm=0;w.rotor.constraint?.disableMotor();w.g.body.wakeUp();}
  const dropped=crawlerLooseParts(t).filter((p,i)=>recover==='floor'||!farmPocketReceiveQbit(t.stock[i]));
- if(dropped.length<t.stock.length)playQbitCue('qbit-stow');
+ if(dropped.length<t.stock.length)playQbitCue('qbit-stow',pos);
  if(dropped.length)disassemblyJobs.push({parts:dropped,cursor:0,origin:pos.clone(),active:[],search:0});
  crawlerChanged();
 }
@@ -12241,7 +12242,10 @@ function onCanvasMouseDown(event){
  pendingCanvasClick=audible?event:null;
  try{
   handleCanvasMouseDown(event);
-  if(pendingCanvasClick)uiAudio?.feedback(event,event.button===0?'game-click-primary':'game-click-secondary');
+  if(pendingCanvasClick&&uiAudio){
+   const at=menuConnector?.point||add(V(...camera),mul(direction(),.45));
+   uiAudio.feedback(event,event.button===0?'game-click-primary':'game-click-secondary',at);
+  }
  }finally{pendingCanvasClick=previous;}
 }
 function handleCanvasMouseDown(event){
@@ -12386,7 +12390,7 @@ function gripLookMoved(grip){return Math.abs(yaw-grip.yaw)+Math.abs(pitch-grip.p
 function gripWasDragged(grip){return grip.dragged||gripLookMoved(grip)||performance.now()-grip.since>=180;}
 function updateQbitPickupCue(){
  if(!gripWasDragged(held.pickupPress))return;
- uiAudio.feedback(held.pickupPress.event,'qbit-pickup');
+ uiAudio.feedback(held.pickupPress.event,'qbit-pickup',held.g.body.position);
  held.pickupPress=null;
 }
 function releaseAfterDrag(grip){
@@ -16293,7 +16297,7 @@ function gameMode(mode){
   else cancelSaveTimer();
  }
  if(sceneAuthoringActive&&(mode==='levels'||mode==='saves')){sceneAuthoringActive=false;clearNarrativeScene();story.lab=null;saveSession.labActive=false;saveSession.campaignActive=false;gameScene('intro');story.started=false;}
- if(story.mode!==mode)resetSimulationClock();if(mode!=='playing'){window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);}if(mode!=='playing')closeUnitRadial(false);story.mode=mode;if(mode==='playing'&&saveActivity)armSaveTimer();if(mode!=='playing'){cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.lastFrame=null;}updateCullingHud(true);window.QBitsMusic?.setPaused(!['playing','menu','levels','codex','settings','saves'].includes(mode));document.body.dataset.gameMode=mode;for(const [key,el] of [['menu',ui.main],['pause',ui.pause],['levels',ui.levels],['complete',ui.complete],['codex',document.querySelector('#codex-screen')],['saves',document.querySelector('#saves-screen')]])el.hidden=mode!==key;document.querySelector('#pause-button').hidden=mode!=='playing';hint.hidden=true;redraw=true;}
+ if(story.mode!==mode)resetSimulationClock();if(mode!=='playing'){window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);window.QBitsPressAudio?.setPaused(true);}if(mode!=='playing')closeUnitRadial(false);story.mode=mode;if(mode==='playing'&&saveActivity)armSaveTimer();if(mode!=='playing'){cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.lastFrame=null;}updateCullingHud(true);window.QBitsMusic?.setPaused(!['playing','menu','levels','codex','settings','saves'].includes(mode));document.body.dataset.gameMode=mode;for(const [key,el] of [['menu',ui.main],['pause',ui.pause],['levels',ui.levels],['complete',ui.complete],['codex',document.querySelector('#codex-screen')],['saves',document.querySelector('#saves-screen')]])el.hidden=mode!==key;document.querySelector('#pause-button').hidden=mode!=='playing';hint.hidden=true;redraw=true;}
 function gameScene(scene){if(scene!==story.scene){cancelSaveTimer();saveActivity=false;awaitingSaveGesture=false;frozenSaveMode=null;}story.scene=scene;syncCubeEmotions();document.body.dataset.gameScene=scene;const label=document.querySelector('#chapter-label');label.hidden=scene==='lab';document.querySelector('#chapter-number').textContent=scene==='intro'?'PRÓLOGO / 00':'NIVEL / '+String(story.level||1).padStart(2,'0');document.querySelector('#chapter-name').textContent=scene==='intro'?'El primer encuentro':chapters[story.level||1][1];}
 // Context menus release input capture, but their machines and the world stay live.
 function storySuspended(){return !!story.dialogue?.modal||!!trajectoryPanel?.isOpen||!!familyGroupingJob||!!familyUi?.isOpen()||radialOpen()||story.ready&&(story.mode!=='playing'||document.hidden);}
@@ -16344,7 +16348,7 @@ function showWakeButton(){
 }
 function wakeUp(){
  if(story.scene!=='intro'||story.mode!=='playing'||story.phase!=='asleep'||story.phaseTime<6.7||story.transition||!panel.hidden||document.hidden)return;
- window.QBitsMusic?.start();window.QBitsGuideAudio?.unlock();window.QBitsFootsteps?.unlock();window.QBitsJoinAudio?.unlock();
+ window.QBitsMusic?.start();window.QBitsGuideAudio?.unlock();window.QBitsFootsteps?.unlock();window.QBitsJoinAudio?.unlock();window.QBitsPressAudio?.unlock();
  document.querySelector('#wake-screen').hidden=true;story.phase='opening';story.phaseTime=0;hideStoryDialogue();captureMouse();
 }
 // Shortcut only for startup/menu and the opening narration; never resets active play.
@@ -20614,7 +20618,7 @@ function applyPreferences(next){
  window.qbitsSelectionHud?.setHint?.('Mantén '+inputLabel('hud')+' para elegir · Ctrl + clic para quitar');
  uiAudio?.configure(savedPreferences);
  window.QBitsSubtitles?.apply(savedPreferences);
- window.QBitsGuideAudio?.configure(savedPreferences);window.QBitsFootsteps?.configure(savedPreferences);window.QBitsJoinAudio?.configure(savedPreferences);
+ window.QBitsGuideAudio?.configure(savedPreferences);window.QBitsFootsteps?.configure(savedPreferences);window.QBitsJoinAudio?.configure(savedPreferences);window.QBitsPressAudio?.configure(savedPreferences);
  for(const b of encounterBubbles)b.size=null;
  for(const slot of speech.slots)slot.sizeDirty=true;
  window.QBitsMusic?.setVolume(savedPreferences.volume/100);window.QBitsMusic?.setMuted(!savedPreferences.music);
@@ -21158,6 +21162,7 @@ function frame(time=performance.now()) {
   const nextFrame=playBenchmark?.measuring?measuredBenchmarkFrame:frame;
   if(diagnostics.visible&&!document.hidden)diagnostics.refresh(time);
   if(traceCall)traceCall('frame');
+  window.QBitsPressAudio?.setPaused(simulationSuspended()||!farmSceneActive());
   if(cullingLab.benchmark){advanceCullingBenchmark(time);requestAnimationFrame(nextFrame);return;}
   const rawDt=previousTime===null?0:Math.max((time-previousTime)/1000,0);
   const dt=Number.isFinite(rawDt)?Math.min(rawDt,MAX_FRAME_DT):0;
@@ -21231,6 +21236,7 @@ function frame(time=performance.now()) {
   camera[0] = Math.max(-cameraLimitX, Math.min(cameraLimitX, position[0] + Math.cos(yaw) * bobSide));
   camera[1] = openingFloorHeight() + posture.height + bobHeight;
   camera[2] = Math.max(-cameraLimitZ, Math.min(cameraLimitZ, position[2] - Math.sin(yaw) * bobSide));
+  window.QBitsSpatialAudio?.updateListener(camera,yaw,pitch);
   updateHeldFocus(dt,active);
   if(shelfPreview&&!frozen){updateShelfPlacement(wallAim());redraw=true;}
   if(creationPreview&&!frozen){updateCreationPlacement();redraw=true;}
@@ -21873,6 +21879,8 @@ function transferStorage(direction,key,whole=false,destination=null){
   if(target&&(!Number.isInteger(destination.index)||destination.index<0||destination.index>=target.length||
     target[destination.index]&&target[destination.index]!==key))return fail('Elige una casilla vacía o la pila del mismo material.');
   if(!oldSlot&&!gap)return fail('Libera una casilla de la mochila o de la barra.');
+  // A family accessed inside the backpack has no emitter in the room.
+  const pickupPoint=unit&&(ctx.shelf?shelfCellPoint(ctx.shelf,ctx.index,true):!pocketHasFamily(f)&&f?.body?.position);
   let addedKey=key;
   if(isKnown){
    const list=pocketRecords(key),existing=unit?list:playerPocket.ores.concat(playerPocket.cargos);
@@ -21900,7 +21908,7 @@ function transferStorage(direction,key,whole=false,destination=null){
    else{cell.items=cell.items.filter(i=>!spent.has(i));if(!cell.items.length)cell.category=null;}
   }
   if(target)minerals.movePocketStack(playerPocket,addedKey,destination.area,destination.index);
-  if(unit)playQbitCue('qbit-stow');
+  if(unit)playQbitCue('qbit-stow',pickupPoint);
  }else return false;
  if(cell&&ctx.shelf)shelfPreviewMesh(ctx.shelf,ctx.index,null);
  storageChanged();return true;
@@ -22122,7 +22130,7 @@ function pocketStowUnit(target,contextual,sweeping){
  pendingPickup=null;quietCanvas=null;redraw=true;
  farmPickupCounts.set(kind,(farmPickupCounts.get(kind)||0)+1);
  if(!sweeping){
-  if(kind==='qbit')playQbitCue('qbit-stow');
+  if(kind==='qbit')playQbitCue('qbit-stow',target.body.position);
   farmShowPickupReceipt();announce(minerals.pocketName(kind)+' · al inventario');
  }
  return true;
@@ -22162,11 +22170,11 @@ function updatePocketSweep(releasing=false){
  }
  if(releasing&&pending&&pocketSweepTarget(dir)===pending)collect.add(pending);
  pocketSweep={dir,eye,pending};
- let stored=false,storedQbit=false;
+ let stored=false,qbitPoint=null;
  for(const unit of collect)if(pocketStowUnit(unit,true,true)){
-  stored=true;if(!unit.body.cargoRef)storedQbit=true;
+  stored=true;if(!unit.body.cargoRef&&!qbitPoint)qbitPoint=unit.body.position;
  }
- if(storedQbit)playQbitCue('qbit-stow');
+ if(qbitPoint)playQbitCue('qbit-stow',qbitPoint);
  if(stored){farmShowPickupReceipt();farmPocketRender();}
 }
 function closeStoragePane(){
@@ -22275,7 +22283,7 @@ function farmPocketDeploy(kind,poses,host=null){
   }
   playerPocket.qbits.splice(0,records.length);
   if(host&&!host.body.cargoRef)pendingCanvasClick=null;
-  else playQbitCue('qbit-place');
+  else playQbitCue('qbit-place',poses[0].p);
  }else{
   const added=[];
   for(const [i,record] of records.entries()){
@@ -22712,6 +22720,15 @@ function pressInstall(f){
  presses.push(press.blank({wall:f.wall,u:f.u,v:f.v},diamond));farmDraft=false;
  crawlerChanged();farmInform('«Carga los encajes inferiores. Cada cubo dará cuatro caras de huincha. Elige la longitud y pulsa marcha». — Primordial');return true;
 }
+const pressAudioPoints=new WeakMap();
+function pressAudioPoint(p){
+ let entry=pressAudioPoints.get(p);
+ if(!entry||entry.width!==room.width||entry.length!==room.length){
+  entry={width:room.width,length:room.length,point:farmWallPoint(p,press.axisX,press.deck,press.axisZ)};
+  pressAudioPoints.set(p,entry);
+ }
+ return entry.point;
+}
 function pressCanUse(p){return farmAvailable()&&presses.includes(p);}
 function pressLoad(p,i,g=null){
  if(!pressCanUse(p)||!Number.isInteger(i)||i<0||i>3||p.slots[i]||press.reserved(p,i))return false;
@@ -22725,7 +22742,7 @@ function pressLoad(p,i,g=null){
   part=playerPocket.qbits.find(m=>m.id!==story.guideId&&QBitsCrawler.material(m)&&(!automationMission||m.mood.automation?.role==='construction'));
   if(!part||!farmPocketConsume('qbit',part))return false;
  }
- p.slots[i]=part;if(!g)playQbitCue('qbit-place');crawlerChanged();return true;
+ p.slots[i]=part;if(!g)playQbitCue('qbit-place',farmWallPoint(p,press.inletX(i),-.627,.003));crawlerChanged();return true;
 }
 function looseItemGripPoint(distance){
  const dir=direction(),reach=clamp(puzzleRayLimit(distance,dir)-.012,.18,distance);
@@ -22884,12 +22901,12 @@ function pressMenu(p){
  if(p.slots.some(Boolean))items.push({path:'contents',label:'Recuperar cubos en espera',run:()=>{
   const before=playerPocket.qbits.length;
   for(let i=0;i<4;i++)if(p.slots[i]&&farmPocketReceiveQbit(p.slots[i]))p.slots[i]=null;
-  if(playerPocket.qbits.length>before)playQbitCue('qbit-stow');
+  if(playerPocket.qbits.length>before)playQbitCue('qbit-stow',farmWallPoint(p,0,-.627,.003));
   crawlerChanged();farmInform(pressStatus(p));
  }});
  if(!p.job&&!p.output&&!p.slots.some(Boolean))items.push({path:'contents',label:'Desmontar y recuperar diamante',run:()=>{
   if(!pressCanUse(p)||p.job||p.output||p.slots.some(Boolean)||!farmPocketReceiveOre(p.diamond))return farmInform('Vacía la máquina y deja espacio para el diamante.');
-  pressFreeStream(p);presses.splice(presses.indexOf(p),1);crawlerChanged();farmInform('Aplanadora desmontada · diamante recuperado.');
+  window.QBitsPressAudio?.remove(p);pressFreeStream(p);presses.splice(presses.indexOf(p),1);crawlerChanged();farmInform('Aplanadora desmontada · diamante recuperado.');
  }});
  openCommandMenu(farmWallPoint(p,0,0,.02),'Aplanadora · '+pressStatus(p),items);return true;
 }
@@ -23133,6 +23150,7 @@ function farmReleaseTask(){
  farmWork=null;
 }
 function farmClear(){
+ window.QBitsPressAudio?.reset();
  for(const s of looseWinches)pressFreeStream(s);looseWinches.length=0;heldWinch=null;winchClock=0;
  for(const p of presses)pressFreeStream(p);
  presses.length=0;
@@ -23431,7 +23449,7 @@ function farmWallInsertWorker(bed,index,g=null){
   g=makeGroup([{...part,p:farmWallPoint(bed,x,y,minerals.cabinet.socketZ),q:farmWallQuaternion(bed)}]);
   if(!g)return false;
   if(!farmPocketConsume('qbit',part)){removeGroup(g);return false;}
-  playQbitCue('qbit-place');
+  playQbitCue('qbit-place',g.body.position);
  }
  farmWallPinWorker(bed,index,g);farmFocus=bed;
  if(bed.crew.every(Boolean)&&bed.phase==='forming')bed.phase='charging';
@@ -23462,7 +23480,8 @@ function farmWallCollect(bed,all=false,oreIndex=null,automatic=false){
  }
  if(paid){
   bed.rewardQueue.splice(0,paid);bed.available=bed.rewardQueue.length;
-  playQbitCue('qbit-stow');
+  const slot=minerals.cabinet.rewardSlot;
+  playQbitCue('qbit-stow',farmWallPoint(bed,slot.x,slot.y,slot.z));
   farmPickup(bed,'qbit',minerals.cabinet.rewardSlot,paid);
  }
  if(bed.dropTime>=1.25)while(bed.dispenser.length&&(all||!moved)){
@@ -23865,7 +23884,15 @@ function farmHeldPose(dt){
 function farmTick(dt,extraSeconds=0){
  if(!farmSceneActive()||simulationSuspended())return;
  if(farmPickupFlights.length||farmPickupNoticeTime>0)farmTickPickups(dt+extraSeconds);
- for(const p of presses)if(press.tick(p,dt+extraSeconds)){redraw=true;if(!p.job)noteSaveActivity();}
+ for(const p of presses){
+  const job=p.job,previousTime=job?.time||0,outputs=press.outputCount(p);
+  if(!press.tick(p,dt+extraSeconds))continue;
+  redraw=true;if(!p.job)noteSaveActivity();
+  const completed=press.outputCount(p)>outputs;
+  if(window.QBitsPressAudio&&(completed||p.job&&(job!==p.job||previousTime===0||Math.floor(previousTime*10)!==Math.floor(p.job.time*10)))){
+   window.QBitsPressAudio.sync(p,p.job,completed,pressAudioPoint(p),camera);
+  }
+ }
  if(!mineralFarm)return;
  if(farmCinema)farmViewTime+=dt+extraSeconds;
  if(farmOutro>0){farmOutro=Math.max(0,farmOutro-dt-extraSeconds);if(!farmOutro)farmCinema=false;}
