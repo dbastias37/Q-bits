@@ -270,7 +270,7 @@
       place.title=placing==='draft'?'Coloca todas las unidades trazadas':placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
       stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
       stow.title=placing?'Descartar el plano y guardar la pila':'Guardar una unidad · '+labels.stow+' | Recoger varias · mantén '+labels.sweep+' y pasa la mira';
-      if(equipped?.startsWith('wincha-')){place.textContent=labels.place+' · Tomar';place.title='Sacar la huincha y sostenerla con la mano';}
+      if(equipped?.startsWith('wincha-')){place.textContent=labels.place+' · Tomar';place.title='Sacar la huincha y moverla con la mira';}
       if(!placing&&equipped?.startsWith('family-')){
         const packed=actions.describe(equipped)?.packedItem;
         place.textContent=labels.place+' · '+(packed?'Colocar':'Abrir');place.title=packed?'Colocar con la guía':'Abrir la familia';

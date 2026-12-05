@@ -22,10 +22,10 @@ Abre **Tienda → Equipo → Aplanadora de huinchas** con un diamante en la moch
 
 1. Haz clic en los encajes inferiores para cargar Q-bits sueltos de la mochila. También puedes acercar un cubo que tengas en la mano. Elige uno de los cuatro botones de longitud. Cada cubo aporta cuatro caras, así que una tanda entrega una sola huincha de 4, 8, 12 o 16 caras.
 2. Pulsa **Marcha** para fabricar una tira o activa **Automático** para repetir la longitud elegida mientras haya material. Los cubos suben de uno en uno por las dos compuertas del pedestal. Después de cada bajada del pistón, el plano se despliega y entra en la ranura interior. La máquina guarda hasta cuatro huinchas terminadas y las entrega por orden.
-3. **Haz clic en la huincha que asoma de la ranura para tomarla con la mano.** Camina o gira para ver cómo cuelga. Con un clic la sueltas en el piso. Apunta a cualquier tramo para volver a tomarla. **H** o **clic secundario** la guardan en la mochila. Para sacarla otra vez, selecciónala en la barra y haz clic.
+3. **Haz clic en el tramo de huincha que quieras tomar.** Ese tramo sigue la mira y el resto cuelga. Usa la rueda para acercarlo o alejarlo, igual que un cubo. Otro clic suelta la tira. También puedes mantener el botón pulsado para arrastrarla y soltarlo para dejarla en el piso. **H** o **clic secundario** la guardan en la mochila. Para sacarla otra vez, selecciónala en la barra y haz clic.
 4. Puedes guardar la partida a mitad de la fabricación, con una tira en la ranura, en la mano o en el piso. Cada tira conserva los Q-bits que utilizaste.
 
-[Ver la fabricación y la recogida a mano en el banco de pruebas](mediciones/aplanadora-huinchas/ciclo-y-agarre.mp4).
+[Ver la fabricación y el agarre con la mira en el banco de pruebas](mediciones/aplanadora-huinchas/ciclo-y-agarre.mp4).
 
 ## Oruga cúbica
 
