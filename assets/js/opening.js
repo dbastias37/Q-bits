@@ -9,11 +9,23 @@
   const dot = (a, b) => a.reduce((n, v, i) => n + v * b[i], 0);
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = a => { const n = Math.hypot(...a) || 1; return a.map(x => x / n); };
-  // Centers of the 69 actual dot contours in LEDCalculator.ttf, Q-bits, normalized
-  // to 15 world units. This exact outline-derived fallback also avoids tofu dots.
-  const FONT_DOTS = [[-6.1765,-1.3245],[-5.7347,-.8827],[-6.6173,-1.3245],[-5.7347,-.4419],[-7.0592,-1.3245],[-5.7347,0],[-5.7347,.4408],[-7.5,-.8827],[-7.5,-.4419],[-6.6173,.4408],[-6.1765,.8827],[-5.7347,1.3245],[-7.5,0],[-7.5,.4408],[-6.6173,1.3245],[-7.5,.8827],[-7.0592,1.3245],[-3.0877,0],[-3.5296,0],[-3.9704,0],[-4.4123,0],[-4.8531,0],[-.8827,-.4419],[-.4408,0],[-2.2061,-1.3245],[-1.3235,-.4419],[-.4408,.4408],[-2.2061,-.8827],[-.4408,.8827],[-2.2061,-.4419],[-1.7653,0],[-2.2061,0],[-.8827,1.3245],[-2.2061,.4408],[-1.3235,1.3245],[-2.2061,.8827],[-1.7653,1.3245],[-2.2061,1.3245],[1.3235,-1.3245],[1.3235,-.4419],[.8816,-.4419],[1.3235,0],[1.3235,.4408],[1.3235,.8827],[1.7643,1.3245],[1.3235,1.3245],[.8816,1.3245],[3.9704,-1.3245],[3.9704,-.8827],[4.4112,-.4419],[3.9704,-.4419],[3.5285,-.4419],[3.9704,0],[4.8531,.8827],[3.9704,.4408],[3.9704,.8827],[4.4112,1.3245],[7.0581,-.4419],[6.6173,-.4419],[6.1755,-.4419],[7.0581,.4408],[7.5,.8827],[6.6173,.4408],[5.7347,0],[6.1755,.4408],[7.0581,1.3245],[6.6173,1.3245],[6.1755,1.3245],[5.7347,1.3245]];
+  // LED Calculator outlines in their original order so every dot keeps its route ID.
+  // One dot pitch is 0.1 em in the heading and 1/34 of the original 15-unit word here.
+  const DOT_PITCH = 15 / 34;
+  const FONT_DOTS = Object.entries({
+    Q: [[-6.1765,-1.3245],[-5.7347,-.8827],[-6.6173,-1.3245],[-5.7347,-.4419],[-7.0592,-1.3245],[-5.7347,0],[-5.7347,.4408],[-7.5,-.8827],[-7.5,-.4419],[-6.6173,.4408],[-6.1765,.8827],[-5.7347,1.3245],[-7.5,0],[-7.5,.4408],[-6.6173,1.3245],[-7.5,.8827],[-7.0592,1.3245]],
+    '-': [[-3.0877,0],[-3.5296,0],[-3.9704,0],[-4.4123,0],[-4.8531,0]],
+    b: [[-.8827,-.4419],[-.4408,0],[-2.2061,-1.3245],[-1.3235,-.4419],[-.4408,.4408],[-2.2061,-.8827],[-.4408,.8827],[-2.2061,-.4419],[-1.7653,0],[-2.2061,0],[-.8827,1.3245],[-2.2061,.4408],[-1.3235,1.3245],[-2.2061,.8827],[-1.7653,1.3245],[-2.2061,1.3245]],
+    i: [[1.3235,-1.3245],[1.3235,-.4419],[.8816,-.4419],[1.3235,0],[1.3235,.4408],[1.3235,.8827],[1.7643,1.3245],[1.3235,1.3245],[.8816,1.3245]],
+    t: [[3.9704,-1.3245],[3.9704,-.8827],[4.4112,-.4419],[3.9704,-.4419],[3.5285,-.4419],[3.9704,0],[4.8531,.8827],[3.9704,.4408],[3.9704,.8827],[4.4112,1.3245]],
+    s: [[7.0581,-.4419],[6.6173,-.4419],[6.1755,-.4419],[7.0581,.4408],[7.5,.8827],[6.6173,.4408],[5.7347,0],[6.1755,.4408],[7.0581,1.3245],[6.6173,1.3245],[6.1755,1.3245],[5.7347,1.3245]],
+  }).flatMap(([glyph, dots]) => {
+    // Close the i–t gap by one dot and keep the title centered.
+    const shift = (glyph === 't' || glyph === 's' ? -1 : 1) * DOT_PITCH / 2;
+    return dots.map(([x, z]) => [x + shift, z]);
+  });
   const SIZE = .335;
-  const TIMING = Object.freeze({ black: .8, assemble: 11.5, hold: .5, glow: 1.2, flight: 9.5, reducedFlight: 3, menuReveal: 1.2 });
+  const TIMING = Object.freeze({ black: .8, assemble: 11.5, hold: .5, glow: 1.2, flight: 8, reducedFlight: 2.5, menuReveal: 1.2 });
 
   function fontDots() {
     // Exact centers extracted from the bundled font contours, independent of
@@ -34,10 +46,15 @@
     });
   }
   function bezier(a,b,c,t){return lerp(a,c,t);}
-  function obstacleBoxes(piece,pieces){return pieces.filter(p=>p!==piece).map(p=>{
-    const a=p.segment?.from||p.p,b=p.segment?.to||p.p;
-    return {x0:Math.min(a[0],b[0])-SIZE*.51,x1:Math.max(a[0],b[0])+SIZE*.51,z0:Math.min(a[2],b[2])-SIZE*.51,z1:Math.max(a[2],b[2])+SIZE*.51};
-  });}
+  function sweptBox(from, to = from) {
+    const pad = SIZE * .51;
+    return {
+      x0: Math.min(from[0], to[0]) - pad, x1: Math.max(from[0], to[0]) + pad,
+      z0: Math.min(from[2], to[2]) - pad, z1: Math.max(from[2], to[2]) + pad
+    };
+  }
+  function obstacleBoxes(piece,pieces){return pieces.filter(p=>p!==piece).map(p=>
+    sweptBox(p.segment?.from || p.p, p.segment?.to || p.p));}
   function stepClear(a,b,boxes){
     const pad=SIZE*.51;
     return !boxes.some(o=>Math.min(a[0],b[0])-pad<o.x1&&Math.max(a[0],b[0])+pad>o.x0&&Math.min(a[2],b[2])-pad<o.z1&&Math.max(a[2],b[2])+pad>o.z0);
@@ -61,21 +78,52 @@
     pieces.tickRemainder=(pieces.tickRemainder||0)+dt;
     while(pieces.tickRemainder>=1/60-1e-9){pieces.tickRemainder-=1/60;const t=pieces.simulationTime||0;stepPieces(pieces,t,1/60);pieces.simulationTime=t+1/60;}
   }
+  function canReturnHome(piece) {
+    const passing = piece.yieldFor;
+    if (passing.settled) return true;
+    if (!piece.settled || !passing.segment) return false;
+    const home = [sweptBox(piece.home)];
+    let from = passing.segment.from;
+    for (const to of [passing.segment.to, ...passing.path]) {
+      if (!stepClear(from, to, home)) return false;
+      from = to;
+    }
+    return true;
+  }
+
+  // If the last two cubes are just one roll apart, let them take their final step together.
+  function waitForLastRoll(pieces, time) {
+    const finishing = pieces.filter(p => !p.settled || p.home);
+    if (finishing.length !== 2 || finishing.some(p => p.home)) return null;
+    const ready = finishing.find(p => !p.segment && p.path.length === 1);
+    if (!ready) return null;
+    const other = finishing.find(p => p !== ready);
+    if (other.segment) return other.path.length === 1 ? ready : null;
+    if (other.path.length !== 2 || time < other.delay || time < other.retry) return null;
+    return stepClear(other.p, other.path[0], obstacleBoxes(other, pieces)) ? ready : null;
+  }
+
   function stepPieces(pieces,time,dt){
     // Same movement principle as autonomous campaign cubes: choose a clear
     // cardinal step, reserve its sweep, and rotate 90 degrees on the support edge.
+    const waiting = waitForLastRoll(pieces, time);
     for(const p of pieces){
-      if(p.yieldFor?.settled){p.target=p.home;p.home=null;p.yieldFor=null;p.settled=false;p.path=[];p.retry=0;}
+      if(p.yieldFor && canReturnHome(p)){p.target=p.home;p.home=null;p.yieldFor=null;p.settled=false;p.path=[];p.retry=0;}
       // Every letter approaches on the same clock. The path reservations and
       // local yielding below resolve congestion without freezing the whole Q.
-      if(p.settled||time<p.delay)continue;
+      if(p.settled||p===waiting||time<p.delay)continue;
       if(!p.segment){
         if(Math.hypot(p.p[0]-p.target[0],p.p[2]-p.target[2])<.001){p.settled=true;continue;}
         if(time<p.retry)continue;
         if(!p.path.length||!stepClear(p.p,p.path[0],obstacleBoxes(p,pieces))){p.path=plan(p,pieces);p.replans++;}
         if(!p.path.length){
           if(p.replans%4===0&&!p.yieldFor){
-            const candidates=pieces.filter(q=>q!==p&&!q.segment&&!q.home&&!q.yieldFor).sort((a,b)=>Math.min(Math.hypot(a.p[0]-p.p[0],a.p[2]-p.p[2]),Math.hypot(a.p[0]-p.target[0],a.p[2]-p.target[2]))-Math.min(Math.hypot(b.p[0]-p.p[0],b.p[2]-p.p[2]),Math.hypot(b.p[0]-p.target[0],b.p[2]-p.target[2])));
+            const distanceToRouteEnd = q => Math.min(
+              Math.hypot(q.p[0] - p.p[0], q.p[2] - p.p[2]),
+              Math.hypot(q.p[0] - p.target[0], q.p[2] - p.target[2])
+            );
+            const candidates = pieces.filter(q => q.settled && !q.home)
+              .sort((a, b) => distanceToRouteEnd(a) - distanceToRouteEnd(b));
             for(const q of candidates.slice(0,5)){
               let found=false;for(const [dx,dz]of directions){const home=q.target,temp=[q.p[0]+dx*SIZE*3,SIZE/2,q.p[2]+dz*SIZE*3];q.target=temp;const route=plan(q,pieces);q.target=home;
                 if(route.length){q.home=home;q.target=temp;q.path=route;q.settled=false;q.yieldFor=p;q.retry=0;found=true;break;}}
