@@ -3,7 +3,7 @@
   'use strict';
 
   const clips = [
-    'game-click-primary', 'game-click-secondary', 'context-hover', 'context-click',
+    'game-click-primary', 'game-click-secondary', 'qbit-pickup', 'qbit-drop', 'context-hover', 'context-click',
     'ui-click', 'ui-open', 'ui-close', 'ui-back', 'ui-forward',
     'ui-confirm', 'ui-error', 'ui-toggle', 'ui-tick'
   ];
@@ -66,6 +66,8 @@
       if (!quietInput.has(id)) cancelHover();
       const now = context.currentTime;
       if (quietInput.has(id) && (now < nextLightCue || (voice && !quietInput.has(voice.id) && now < voice.protectUntil))) return;
+      // A Ctrl sweep can collect several cubes in consecutive simulation steps.
+      if (id === 'qbit-pickup' && voice?.id === id && now < voice.protectUntil) return;
       stop();
       const source = context.createBufferSource(), gain = context.createGain();
       source.buffer = buffer;

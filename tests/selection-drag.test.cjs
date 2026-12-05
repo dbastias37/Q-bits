@@ -6,8 +6,8 @@ const controls=require('../assets/js/controls.js');
 
 // Production input handlers and Cannon constraints; DOM, pointer capture and
 // GPU calls are simulated. These are not browser interaction or visual tests.
-function setup(){
- const game=createGame({graphics:false}),{t,sandbox}=game,doc=sandbox.document;
+function setup(uiAudio){
+ const game=createGame({graphics:false,uiAudio}),{t,sandbox}=game,doc=sandbox.document;
  t.clearNarrativeScene();
  Object.assign(t.story,{ready:true,started:true,scene:'lab',mode:'playing',phase:'idle'});
  doc.body.dataset.booting='false';doc.pointerLockElement=t.canvas;
@@ -18,7 +18,7 @@ function setup(){
 }
 function mouse(game,type,extra={}){
  const target=type==='mousedown'?game.t.canvas:game.doc;
- target.dispatchEvent({type,button:0,clientX:640,clientY:360,...extra});
+ target.dispatchEvent({type,button:0,isTrusted:true,clientX:640,clientY:360,...extra});
 }
 function click(game){mouse(game,'mousedown');mouse(game,'mouseup');}
 function key(game,type,code){game.doc.dispatchEvent({type,code,repeat:false});}
@@ -35,6 +35,60 @@ function assertReleased(t,held,bodies,constraints){
  assert.equal(t.world.bodies.length,bodies);assert.equal(t.world.constraints.length,constraints);
  for(const item of held.items){assert(!t.world.bodies.includes(item.anchorBody));assert(!t.world.constraints.includes(item.joint));}
 }
+
+function setupAudio(){
+ const heard=[];
+ const game=setup({init(){},configure(){},play(id){heard.push(id);},feedback(event,id){if(event.isTrusted)heard.push(id);}});
+ return {...game,heard};
+}
+
+test('selection, compound drag, failed pickup and cancelled input each keep their own audio',()=>{
+ const game=setupAudio(),{t,doc,heard}=game;
+ const g=t.makeGroup([0,.09].map(x=>({id:t.allocateUnitId(),p:t.V(x,1,0),q:t.Q(),shape:'cube',weight:1})));
+ aim(t,g);click(game);
+ assert.deepEqual(heard.splice(0),['game-click-primary']);
+ mouse(game,'mousedown');doc.dispatchEvent({type:'mousemove',movementX:45,movementY:0});
+ t.updateGrab(1/60);mouse(game,'mouseup');
+ assert.deepEqual(heard.splice(0),['qbit-pickup','qbit-drop']);
+ aim(t,g);mouse(game,'mousedown');t.releaseQubit();mouse(game,'mouseup');
+ assert.deepEqual(heard.splice(0),[]);
+ aim(t,g);mouse(game,'mousedown');doc.dispatchEvent({type:'mousemove',movementX:45,movementY:0});
+ t.releaseQubit();mouse(game,'mouseup');
+ assert.deepEqual(heard.splice(0),['qbit-pickup']);
+ t.settings.maxCarry=.5;aim(t,g);click(game);
+ assert.equal(t.getHeld(),null);assert.deepEqual(heard,['game-click-primary']);
+});
+
+test('taking an explicit grip, stowing it, and storing a loose cube only announce completed pickups',()=>{
+ const game=setupAudio(),{t,doc,heard}=game;
+ const g=t.addQubit([0,1,0]);aim(t,g);t.grabQubit(t.aimQubit());
+ assert.deepEqual(heard.splice(0),['qbit-pickup']);
+ const stow=()=>tap(game,'KeyH');
+ stow();assert.equal(t.getPocket().qbits.length,1);assert.deepEqual(heard.splice(0),[]);
+ const b=t.addQubit([0,1,0]);aim(t,b);stow();
+ assert.equal(t.getPocket().qbits.length,2);assert.deepEqual(heard.splice(0),['qbit-pickup']);
+ stow();assert.deepEqual(heard,[]);
+ assert.equal(doc.pointerLockElement,t.canvas);
+});
+
+test('a successful manual weld uses the existing join recording once',()=>{
+ const {t,sandbox,heard}=setupAudio(),g=t.addQubit([0,1,0]);
+ t.addQubit([.095,1,0]);
+ sandbox.QBitsJoinAudio.play=()=>heard.push('join');
+ aim(t,g);t.grabQubit(t.aimQubit());t.keys.add('ShiftLeft');
+ assert.ok(t.findSnap());t.updateTarget();t.releaseQubit(true,true);
+ assert.equal(t.groups.length,1);assert.deepEqual(heard,['qbit-pickup','join']);
+});
+
+test('releasing the mouse over the pause screen produces no world click or drop',()=>{
+ for(const dragged of [false,true]){
+  const game=setupAudio(),{t,doc,heard}=game,g=t.addQubit([0,1,0]);aim(t,g);
+  mouse(game,'mousedown');
+  if(dragged)doc.dispatchEvent({type:'mousemove',movementX:45,movementY:0});
+  t.openPauseMenu();mouse(game,'mouseup');
+  assert.deepEqual(heard.filter(id=>id==='game-click-primary'||id.startsWith('qbit-')),dragged?['qbit-pickup']:[]);
+ }
+});
 
 for(const count of [1,3])test(`click then hold drags the same ${count}-piece selection and releases without losing it`,()=>{
  const game=setup(),{t,doc}=game;

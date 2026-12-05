@@ -80,6 +80,12 @@ const mechanismDirectory={catalog:null,items:null,key:null,ui:null,view:'list',p
 let savedPreferences=preferences.load(window.localStorage),visuals=preferences.effective(savedPreferences),settingsScreen=null,lastVisualFrame=0,lastVisualCheck=null,previewViewport=null;
 const uiAudio=window.QBitsUIAudio;
 uiAudio?.init(savedPreferences);
+// During a world press, the action that actually succeeds owns its sound.
+let pendingCanvasClick=null;
+function playQbitCue(id){
+ if(pendingCanvasClick)uiAudio?.feedback(pendingCanvasClick,id);else uiAudio?.play(id);
+ pendingCanvasClick=null;
+}
 let selectionHud=null;
 const visualRGB=key=>preferences.rgb(visuals[key]);
 function radialOpen(){return !!unitRadial?.isOpen;}
@@ -809,7 +815,7 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
  if(id==='select'&&storyActionAllowed()&&gameInputActive()){
   const hit=aimQubit();if(!hit)return;const rotor=rotorForPart(hit.part.id);if(rotor){toggleRotorSelection(rotor);announce(selectedRotors().length+' rotores seleccionados · clic derecho o P para controles');return;}clearRotorSelection();let team=selectedTeam();team=team.includes(hit.g)?team.filter(g=>g!==hit.g):[...team,hit.g];if(team.reduce((n,g)=>n+g.parts.length,0)>settings.maxSelect){announce('Máximo '+settings.maxSelect+' piezas seleccionadas');return;}multiSelection=team;selected=team.length?{g:team.includes(hit.g)?hit.g:team[0],part:team.includes(hit.g)?hit.part:team[0].parts[0]}:null;speech.nextHud=0;return;
  }
- if(id==='clear'&&storyActionAllowed()){if(heldWinch)dropWinch();if(farmHand)farmDrop();if(held)releaseQubit(false);clearSelection();return;}
+ if(id==='clear'&&storyActionAllowed()){if(heldWinch)dropWinch();if(farmHand)farmDrop();if(held)releaseQubit(false,!held.pickupPress);clearSelection();return;}
  if((id==='near'||id==='far')&&storyLookAllowed()){
   if(farmPocketCanCycle())farmPocketCycle(id==='near'?-1:1,true);
   else handleWheel({...e,deltaY:0,distanceAction:id==='near'?-1:1});
@@ -989,6 +995,7 @@ function pause(release=true) {
   resetAssemblyShake();
   resetMouseCaptureRequest();
   closeUnitRadial(false);
+  if(held?.pickupPress){held.pickupPress=null;held.qbitGrip=false;}
   if(story.ready){story.preserveGrip=!release;if(document.pointerLockElement===canvas)story.intentionalUnlock=true;}
   resetGameInputs();
   pendingPickup=null;
@@ -1114,6 +1121,7 @@ document.addEventListener('mousemove', event => {
   yaw -= event.movementX * 0.002 * mouse.sensitivity;
   yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
   pitch = Math.max(-Math.PI / 2 + 0.012, Math.min(Math.PI / 2 - 0.012, pitch - event.movementY * 0.002 * mouse.sensitivity * (mouse.invertY?-1:1)));
+  if(held?.pickupPress)updateQbitPickupCue();
   redraw = true;
 });
 document.addEventListener('keydown', onPhysicalKeyDown);
@@ -3467,18 +3475,27 @@ function grabQubit(hitOverride=null){
   items.push({g,anchor:local,anchorBody,joint,passiveGrip,gripDriver:passive.get(g)||null,gripMass:mass,relative:sub(point,rootPoint),initialQ:g.body.quaternion.clone(),restQ:null});
  }
  held={...hit,...items[0],pickedPartId,items,weight,stable,rootOffset:stable?sub(rootPoint,hit.point):V(),age:0,distance:clamp(hit.distance,.3,2.5),rotation:hit.g.body.quaternion.clone(),initialRotation:hit.g.body.quaternion.clone(),tiltAxis:V(Math.cos(yaw),0,-Math.sin(yaw))};
+ if(uiAudio&&unitShape(hit.part)==='cube'&&(hitOverride||pendingCanvasClick?.isTrusted||pendingCanvasClick?.source==='gamepad')){
+  held.qbitGrip=true;
+  if(!hitOverride&&pendingCanvasClick){
+   // Selection taps briefly create the same constraint as a real drag.
+   held.pickupPress={event:pendingCanvasClick,since:performance.now(),yaw,pitch};
+   pendingCanvasClick=null;
+  }else playQbitCue('qbit-pickup');
+ }
  if(shiftDown())beginHeldRotation();
  storyOnGrab(hit.g);
  speech.shake=null;queueSpeech(hit.g,'close',{part:hit.part,kind:'pickup',priority:62,cooldown:18});
 }
-function releaseQubit(join=false){
+function releaseQubit(join=false,manual=false){
  resetAssemblyShake();
  if(!held)return;
  noteSaveActivity();
  if(held.family){
   const grip=held,b=grip.family.body;world.removeConstraint(grip.joint);world.removeBody(grip.anchorBody);b.angularDamping=grip.familyDamping;b.fixedRotation=false;b.updateMassProperties();b.velocity.set(0,0,0);b.angularVelocity.set(0,0,0);b.force.set(0,0,0);b.torque.set(0,0,0);b.wakeUp();held=null;snap=null;familyShake=null;story.dockCandidate=null;redraw=true;return;
  }
- const g=held.g,items=held.items||[held],dock=story.dockCandidate;
+ const audible=manual&&held.qbitGrip&&gameInputActive()&&storyActionAllowed()&&!storySuspended();
+ const {pickupPress}=held,g=held.g,items=held.items||[held],dock=story.dockCandidate;
  for(const item of items){if(item.joint)world.removeConstraint(item.joint);if(item.anchorBody)world.removeBody(item.anchorBody);if(item.g.virtualConveyor)continue;item.g.body.angularDamping=groupAngularDamping(item.g.parts.length);item.g.body.fixedRotation=false;item.g.body.updateMassProperties();}
  let joined=null;
  if(heldMechanismCanSnap()&&join&&snap&&snap.source===g&&groups.includes(snap.target)){
@@ -3487,6 +3504,11 @@ function releaseQubit(join=false){
  }
  if(!joined)for(const item of items){item.g.body.velocity.set(0,0,0);item.g.body.angularVelocity.set(0,0,0);item.g.body.force.set(0,0,0);item.g.body.torque.set(0,0,0);item.g.body.wakeUp();}
  held=null;snap=null;tryDockCampaign(g,dock);
+ if(audible){
+  if(joined)pendingCanvasClick=null;
+  else if(pickupPress&&!gripWasDragged(pickupPress))uiAudio.feedback(pickupPress.event,'game-click-primary');
+  else playQbitCue('qbit-drop');
+ }
 }
 // Propellers reuse one rigid body and the existing material identities. The two
 // tetrahedra have exact tip sockets; spin is a bounded visual, not two extra
@@ -8369,6 +8391,7 @@ function safeGripRotation(item,desired,center=item.g.body.position){
 function updateGrab(dt){
  if(traceCall)traceCall('updateGrab');
  if(!held)return;held.age+=dt;gripFrameSnapshot=story.dockCandidate?null:{};
+ if(held.pickupPress)updateQbitPickupCue();
  const grabSpeed=savedPreferences.grabSpeed||1;
  if(shiftDown()){
   const tilt=Number(keys.has('KeyW'))-Number(keys.has('KeyS')),turn=Number(keys.has('KeyA'))-Number(keys.has('KeyD'));
@@ -12211,8 +12234,16 @@ function clearSelection(){
 }
 function onCanvasMouseDown(event){
  if(tubePlanner||crawlerEditor||mechanismDirectory.observing)return;
- if((event.button===0||event.button===2)&&!radialOpen()&&gameInputActive()&&storyActionAllowed()&&
-    !(event.button===2&&story.scene==='intro'))uiAudio?.feedback(event,event.button===0?'game-click-primary':'game-click-secondary');
+ const audible=(event.button===0||event.button===2)&&!radialOpen()&&gameInputActive()&&storyActionAllowed()&&
+    !(event.button===2&&story.scene==='intro');
+ const previous=pendingCanvasClick;
+ pendingCanvasClick=audible?event:null;
+ try{
+  handleCanvasMouseDown(event);
+  if(pendingCanvasClick)uiAudio?.feedback(event,event.button===0?'game-click-primary':'game-click-secondary');
+ }finally{pendingCanvasClick=previous;}
+}
+function handleCanvasMouseDown(event){
  if(pocketSweep&&[0,2].includes(event.button))pocketSweep.pending=null;
  if(looseWinches.length&&winchMouse(event)){event.preventDefault();return;}
  if(event.button===2&&presses.length&&!held&&!farmHand&&!pocketToolBusy()&&gameInputActive()&&farmAvailable()){
@@ -12304,7 +12335,7 @@ function onCanvasMouseDown(event){
  }
  if((held?.reward||held?.latched)){
   if(tryDropInRack())return;
-  const keepSelection=held.keepSelectionOnDrop;releaseQubit(shiftDown());
+  const keepSelection=held.keepSelectionOnDrop;releaseQubit(shiftDown(),true);
   if(!keepSelection)clearSelection();
   return;
  }
@@ -12351,9 +12382,15 @@ function onCanvasMouseDown(event){
  grabQubit();
 }
 function gripLookMoved(grip){return Math.abs(yaw-grip.yaw)+Math.abs(pitch-grip.pitch)>.035;}
+function gripWasDragged(grip){return grip.dragged||gripLookMoved(grip)||performance.now()-grip.since>=180;}
+function updateQbitPickupCue(){
+ if(!gripWasDragged(held.pickupPress))return;
+ uiAudio.feedback(held.pickupPress.event,'qbit-pickup');
+ held.pickupPress=null;
+}
 function releaseAfterDrag(grip){
  grip.pressed=false;
- return grip.dragged||gripLookMoved(grip)||performance.now()-grip.since>=180;
+ return gripWasDragged(grip);
 }
 function onCanvasMouseUp(event){
  if(event.button===0&&storageContext&&!panel.hidden)return;
@@ -12388,7 +12425,7 @@ function onCanvasMouseUp(event){
   const hit=farmWallHit();
   if(hit?.target==='socket'){farmWallUse(hit);return;}
  }
- if(marquee)finishMarquee();else releaseQubit(shiftDown());
+ if(marquee)finishMarquee();else releaseQubit(shiftDown(),true);
 }
 function takeSelection(hit){
  const team=selectedTeam();if(!team.length||!canCarry(team)){announce('La selección supera la capacidad de agarre.');return;}
@@ -22061,6 +22098,7 @@ function pocketStowUnit(target,contextual,sweeping){
  const kind=pocketUnitKind(target),equipped=playerPocket.selected;
  // Ordinary secondary click keeps the haul orders for a freestanding cargo.
  if(!kind||kind==='cargo'&&contextual&&!sweeping||held&&(held.family||held.items?.length>1))return false;
+ const alreadyPicked=held?.qbitGrip&&held.g===target&&!held.pickupPress;
  if(kind==='qbit'){
   const p=target.parts[0];
   if(!farmPocketReceiveQbit({id:p.id,shape:p.shape,weight:p.weight,mood:copyMood(p.mood),fromRoom:true}))return false;
@@ -22082,7 +22120,10 @@ function pocketStowUnit(target,contextual,sweeping){
  if(contextual&&!equipped)playerPocket.selected=null;
  pendingPickup=null;quietCanvas=null;redraw=true;
  farmPickupCounts.set(kind,(farmPickupCounts.get(kind)||0)+1);
- if(!sweeping){farmShowPickupReceipt();announce(minerals.pocketName(kind)+' · al inventario');}
+ if(!sweeping){
+  if(kind==='qbit'&&!alreadyPicked)playQbitCue('qbit-pickup');
+  farmShowPickupReceipt();announce(minerals.pocketName(kind)+' · al inventario');
+ }
  return true;
 }
 function pocketSweepTarget(dir){
@@ -22120,8 +22161,11 @@ function updatePocketSweep(releasing=false){
  }
  if(releasing&&pending&&pocketSweepTarget(dir)===pending)collect.add(pending);
  pocketSweep={dir,eye,pending};
- let stored=false;
- for(const unit of collect)if(pocketStowUnit(unit,true,true))stored=true;
+ let stored=false,storedQbit=false;
+ for(const unit of collect)if(pocketStowUnit(unit,true,true)){
+  stored=true;if(!unit.body.cargoRef)storedQbit=true;
+ }
+ if(storedQbit)playQbitCue('qbit-pickup');
  if(stored){farmShowPickupReceipt();farmPocketRender();}
 }
 function closeStoragePane(){
@@ -22229,6 +22273,8 @@ function farmPocketDeploy(kind,poses,host=null){
    const groups=parts.map(part=>makeGroup([part]));markHubManual(groups);made=groups[0];
   }
   playerPocket.qbits.splice(0,records.length);
+  if(host&&!host.body.cargoRef)pendingCanvasClick=null;
+  else playQbitCue('qbit-drop');
  }else{
   const added=[];
   for(const [i,record] of records.entries()){

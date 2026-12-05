@@ -43,8 +43,9 @@ function setup(missing) {
 test('each audible Ogg is decoded once and both menus share the recorded hover', async () => {
   const {audio, requests, starts, ctx, gesture} = setup();
   await Promise.all([audio.preload(), audio.preload()]);
-  assert.equal(requests.length, 13);
-  assert.equal(new Set(requests).size, 13);
+  assert.equal(requests.length, 15);
+  assert.equal(new Set(requests).size, 15);
+  assert.ok(audio.getState().loaded.includes('qbit-pickup') && audio.getState().loaded.includes('qbit-drop'));
   assert.deepEqual(audio.getState().missing, []);
   assert.ok(!requests.some(s=>s.endsWith('/ui-hover.ogg')));
   audio.play('ui-click');
@@ -90,6 +91,19 @@ test('one unavailable clip leaves the other cues playable', async () => {
   assert.deepEqual(audio.getState().missing, ['ui-open']);
   audio.play('ui-open'); audio.play('ui-back');
   assert.deepEqual(starts, ['ui-back']);
+});
+
+test('a fast sweep shares one pickup attack and an intentional drop can follow immediately', async () => {
+  const {audio, starts, ctx, gesture} = setup();
+  await audio.preload(); await gesture();
+  audio.play('qbit-pickup');
+  ctx.currentTime += .05;
+  audio.play('qbit-pickup');
+  audio.play('qbit-drop');
+  assert.deepEqual(starts, ['qbit-pickup','qbit-drop']);
+  audio.configure({uiSounds:false, uiVolume:65});
+  audio.play('qbit-pickup'); audio.play('qbit-drop');
+  assert.equal(starts.length,2);
 });
 
 test('existing channel levels survive migration and interface settings round-trip independently', () => {
