@@ -122,6 +122,22 @@ function environment({ autoFonts = true, openingFailure = null, randomValue = .5
   };
 }
 
+test('Spaceman preloads the same case-sensitive file used by the menu', () => {
+  const root = path.join(__dirname, '..');
+  const directory = 'assets/fonts/spaceman';
+  const regularFiles = fs.readdirSync(path.join(root, directory))
+    .filter(name => name.toLowerCase() === 'spaceman-regular.ttf');
+  assert.deepEqual(regularFiles, ['spaceman-Regular.ttf']);
+
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const face = html.match(/@font-face\s*\{[^}]*"Spaceman UI"[^}]*\}/)?.[0];
+  const url = face?.match(/url\(['"]([^'"]+)['"]\)/)?.[1];
+  assert.ok(url, 'Spaceman UI must declare a font URL');
+  assert.equal(url.split('?')[0], directory + '/' + regularFiles[0]);
+  const preloads = html.match(/<link\b[^>]*>/g).filter(tag => tag.includes('rel="preload"') && tag.includes('as="font"'));
+  assert.ok(preloads.some(tag => tag.includes('href="' + url + '"')), 'preload the exact CSS URL');
+});
+
 test('all three fonts must resolve before the dot title cinematic can be started', async () => {
   const e = environment({ autoFonts: false });
   await e.loadScripts();
