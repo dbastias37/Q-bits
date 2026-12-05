@@ -44,7 +44,7 @@ Autor: Jeffrey Visser. Fuente: <http://fontstruct.com/fontstructions/show/113399
 
 ## Spaceman — Dirk Schaechter, 2001
 
-Fuentes aportadas por el usuario, conservadas sin modificar. La interfaz carga la nueva versión `assets/fonts/spaceman/Spaceman-Regular.ttf`, recibida como `spaceman-Regular(2).ttf`. El archivo anterior `assets/fonts/spaceman/SPACEMAN.TTF` se conserva como histórico y ya no se carga.
+La interfaz carga la fuente aportada por el usuario el 4 de diciembre de 2026 desde `assets/fonts/spaceman/spaceman-Regular.ttf`. El archivo original `assets/fonts/spaceman/SPACEMAN.TTF` se conserva como histórico.
 
 Atribución incluida en sus metadatos: `copyright dirk schaechter 2001 - www.designsalon.de`. No se recibió un archivo de licencia para la nueva versión. Esta inclusión no atribuye a las fuentes una licencia distinta ni derechos adicionales. El CSS excluye los caracteres con glifos vacíos de la versión nueva para que se dibujen con la fuente de respaldo; el TTF no se modifica.
 
