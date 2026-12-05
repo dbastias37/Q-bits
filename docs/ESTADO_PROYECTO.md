@@ -4,6 +4,8 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco usa Cannon.js 0.6.2 y el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
+**Audio de interfaz, 5 de diciembre.** Configuración → Audio permite escuchar, guardar o descartar el nivel de interfaz. Los clics primario y secundario de la sala y el clic del menú de acciones tienen grabaciones distintas. Ambos menús comparten `context-hover.ogg`. El original `ui-hover.ogg` contiene silencio digital. Los trece efectos audibles se precargan una vez y su diferencia máxima de sonoridad es de 0,11 dB, medida sobre la ventana de 100 ms con mayor energía ponderada K. En Chromium se verificó la reproducción con ratón, teclado y controles táctiles, además del guardado y el descarte de preferencias.
+
 **Título y apertura, 5 de diciembre.** El espacio entre la «i» y la «t» se redujo un punto de LED Calculator en el menú y en la formación de 69 cubos. Solo las piezas que ya llegaron a su letra ceden el paso. Las dos últimas completan juntas su giro final. El vuelo hasta la pantalla blanca dura 8 segundos, o 2,5 con movimiento reducido.
 
 **Spaceman Regular, 4 de diciembre.** Los menús usan la fuente actualizada de `assets/fonts/spaceman/spaceman-Regular.ttf`, con «s» inicial minúscula. La regla de cobertura incluye los nuevos dibujos de Á, Í, Ó y Ú. É sigue usando la fuente de respaldo.

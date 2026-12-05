@@ -351,8 +351,8 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <div class="boot-readout"><output id="boot-percent">0%</output></div>
       <div id="boot-progress" class="boot-track" role="progressbar" aria-label="Preparación de Q-bits" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
       <p id="boot-message" role="status"></p>
-      <button id="boot-play" type="button" hidden disabled>Comenzar</button>
-      <button id="boot-benchmark" type="button" hidden disabled>Benchmark</button>
+      <button id="boot-play" data-ui-sound="ui-forward" type="button" hidden disabled>Comenzar</button>
+      <button id="boot-benchmark" data-ui-sound="ui-open" type="button" hidden disabled>Benchmark</button>
       <button id="boot-retry" type="button" hidden>Reintentar</button>
       <small class="menu-foot">º · ir a Despertar</small>
     </div>
@@ -362,7 +362,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     <span id="farm-pocket-receipt" role="status" aria-live="polite" aria-atomic="true"></span>
     <nav id="farm-pocket" hidden aria-label="Barra de inventario">
       <div class="pocket-caption"><span id="pocket-equipped-name" role="status"></span><button type="button" id="farm-pocket-place" hidden></button><button type="button" id="pocket-stow"></button></div>
-      <div class="pocket-rail"><div class="pocket-slots" id="farm-pocket-items"></div><button type="button" id="pocket-open" aria-label="Abrir inventario"><span class="pocket-grid-icon" aria-hidden="true"></span><kbd>I</kbd></button></div>
+      <div class="pocket-rail"><div class="pocket-slots" id="farm-pocket-items"></div><button type="button" id="pocket-open" data-ui-sound="ui-open" aria-label="Abrir inventario"><span class="pocket-grid-icon" aria-hidden="true"></span><kbd>I</kbd></button></div>
     </nav>
   </div>
   <div id="pocket-hand" aria-hidden="true" hidden></div>
@@ -372,18 +372,18 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <section id="main-screen" class="game-screen" hidden aria-label="Menú principal">
     <button id="title-qbit" class="title-emblem" aria-label="Saludar al Q-bit"><div class="portrait-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div></button><div id="title-greeting" hidden role="status"></div>
     <h1 aria-label="Q-bits" class="game-title">Q-bi<span class="title-ending">ts</span></h1>
-    <div class="menu-actions"><button id="main-play" class="primary">Campaña <span class="menu-arrow" aria-hidden="true"></span></button><button id="main-continue" hidden>Continuar</button><button id="main-levels">Seleccionar nivel</button><button id="main-missions" type="button">Misiones A · C</button><button id="main-lab">Banco de pruebas</button><button id="main-plant" type="button">Demo · Planta autónoma</button><button id="main-benchmark" type="button">Benchmark</button><button id="main-saves" type="button">Partidas guardadas</button><button id="main-codex">Archivo de materia</button><button id="main-settings">Configuración</button></div>
+    <div class="menu-actions"><button id="main-play" data-ui-sound="ui-forward" class="primary">Campaña <span class="menu-arrow" aria-hidden="true"></span></button><button id="main-continue" data-ui-sound="ui-forward" hidden>Continuar</button><button id="main-levels" data-ui-sound="ui-forward">Seleccionar nivel</button><button id="main-missions" data-ui-sound="ui-open" type="button">Misiones A · C</button><button id="main-lab" data-ui-sound="ui-forward">Banco de pruebas</button><button id="main-plant" data-ui-sound="ui-forward" type="button">Demo · Planta autónoma</button><button id="main-benchmark" data-ui-sound="ui-open" type="button">Benchmark</button><button id="main-saves" data-ui-sound="ui-forward" type="button">Partidas guardadas</button><button id="main-codex" data-ui-sound="ui-forward">Archivo de materia</button><button id="main-settings" data-ui-sound="ui-open">Configuración</button></div>
     <small class="menu-foot">Versión de pruebas · Teclado y mouse<br>P abre las herramientas · º ir a Despertar</small>
   </section>
   <section id="pause-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-label="Pausa">
     <p class="eyebrow">TÓMATE UN MOMENTO</p><h2>Pausa</h2><p id="pause-chapter" class="menu-subtitle"></p>
     <div class="menu-actions">
-      <button id="pause-resume" class="primary">Continuar <span class="menu-arrow" aria-hidden="true"></span></button>
-      <button id="pause-save" type="button" aria-describedby="pause-save-status">Guardar partida</button>
+      <button id="pause-resume" data-ui-sound="ui-close" class="primary">Continuar <span class="menu-arrow" aria-hidden="true"></span></button>
+      <button id="pause-save" data-ui-sound="handled" type="button" aria-describedby="pause-save-status">Guardar partida</button>
       <button id="pause-opening-help" type="button" hidden>Releer la indicación</button>
       <button id="pause-opening-recover" type="button" hidden>Recuperar al compañero</button>
       <small id="pause-save-status" role="status" aria-live="polite" aria-atomic="true"></small>
-      <button id="pause-restart">Reiniciar nivel</button><button id="pause-levels">Seleccionar nivel</button><button id="pause-main">Menú principal</button><button id="pause-lab">Banco de pruebas</button><button id="pause-codex">Archivo de materia</button><button id="pause-settings">Configuración</button>
+      <button id="pause-restart">Reiniciar nivel</button><button id="pause-levels" data-ui-sound="ui-forward">Seleccionar nivel</button><button id="pause-main" data-ui-sound="ui-back">Menú principal</button><button id="pause-lab" data-ui-sound="ui-forward">Banco de pruebas</button><button id="pause-codex" data-ui-sound="ui-forward">Archivo de materia</button><button id="pause-settings" data-ui-sound="ui-open">Configuración</button>
     </div>
     <small class="menu-foot">Esc · volver &nbsp;&nbsp; P · herramientas de prueba</small>
   </section>
@@ -401,8 +401,8 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <p id="saves-campaign-date" class="saves-date">Sin guardado</p>
           <p id="saves-campaign-note" class="saves-note">Al continuar, retomas desde el inicio del nivel guardado.</p>
           <div class="saves-actions">
-            <button id="saves-campaign-continue" class="saves-continue" type="button" disabled aria-label="Continuar campaña" aria-describedby="saves-campaign-summary saves-campaign-note">Continuar</button>
-            <button id="saves-campaign-new" type="button" aria-label="Nueva campaña">Nueva partida</button>
+            <button id="saves-campaign-continue" data-ui-sound="handled" class="saves-continue" type="button" disabled aria-label="Continuar campaña" aria-describedby="saves-campaign-summary saves-campaign-note">Continuar</button>
+            <button id="saves-campaign-new" data-ui-sound="handled" type="button" aria-label="Nueva campaña">Nueva partida</button>
           </div>
         </article>
         <article class="saves-card" aria-labelledby="saves-lab-title">
@@ -412,14 +412,14 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <p id="saves-lab-date" class="saves-date">Sin guardado</p>
           <p id="saves-lab-note" class="saves-note">Al continuar, recuperas la escena que guardaste en el banco.</p>
           <div class="saves-actions">
-            <button id="saves-lab-continue" class="saves-continue" type="button" disabled aria-label="Continuar banco de pruebas" aria-describedby="saves-lab-summary saves-lab-note">Continuar</button>
-            <button id="saves-lab-new" type="button" aria-label="Nuevo banco de pruebas">Nueva partida</button>
+            <button id="saves-lab-continue" data-ui-sound="handled" class="saves-continue" type="button" disabled aria-label="Continuar banco de pruebas" aria-describedby="saves-lab-summary saves-lab-note">Continuar</button>
+            <button id="saves-lab-new" data-ui-sound="handled" type="button" aria-label="Nuevo banco de pruebas">Nueva partida</button>
           </div>
         </article>
       </div>
       <footer class="saves-footer">
         <p id="saves-status" role="status" aria-live="polite" aria-atomic="true"></p>
-        <button id="saves-back" type="button">← Volver</button>
+        <button id="saves-back" data-ui-sound="ui-back" type="button">← Volver</button>
       </footer>
     </div>
     <div id="saves-confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="saves-confirm-title" aria-describedby="saves-confirm-text">
@@ -427,27 +427,27 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <h3 id="saves-confirm-title">¿Empezar una nueva partida?</h3>
         <p id="saves-confirm-text">Empezar de nuevo reemplazará la partida guardada de este modo.</p>
         <div class="saves-confirm-actions">
-          <button id="saves-confirm-cancel" class="saves-continue" type="button">Conservar partida</button>
-          <button id="saves-confirm-new" type="button">Empezar de nuevo</button>
+          <button id="saves-confirm-cancel" data-ui-sound="ui-close" class="saves-continue" type="button">Conservar partida</button>
+          <button id="saves-confirm-new" data-ui-sound="handled" type="button">Empezar de nuevo</button>
         </div>
       </div>
     </div>
   </section>
-  <section id="levels-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-label="Seleccionar nivel"><div class="levels-content"><p class="eyebrow">EL RECORRIDO</p><h2>Seleccionar nivel</h2><p class="menu-subtitle">Tres bloques · quince niveles y un prólogo.</p><div id="level-list"></div><button id="levels-back" class="back-button">← Volver</button></div></section>
+  <section id="levels-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-label="Seleccionar nivel"><div class="levels-content"><p class="eyebrow">EL RECORRIDO</p><h2>Seleccionar nivel</h2><p class="menu-subtitle">Tres bloques · quince niveles y un prólogo.</p><div id="level-list"></div><button id="levels-back" data-ui-sound="ui-back" class="back-button">← Volver</button></div></section>
   <div id="chapter-label" hidden><span id="chapter-number"></span><strong id="chapter-name"></strong></div>
   <section id="plant-panel" hidden aria-labelledby="plant-title">
     <h2 id="plant-title">Planta autónoma</h2>
     <p id="plant-summary"></p><p id="plant-stations"></p>
-    <div><button id="plant-play" type="button">▶ Play</button><button id="plant-pause" type="button" hidden>Pausa</button><button id="plant-tube" type="button" aria-pressed="false">Ver túnel</button><button id="plant-restart" type="button" hidden>Reiniciar planta</button><button id="plant-exit" type="button">Volver al menú</button></div>
+    <div><button id="plant-play" type="button">▶ Play</button><button id="plant-pause" type="button" hidden>Pausa</button><button id="plant-tube" type="button" aria-pressed="false">Ver túnel</button><button id="plant-restart" type="button" hidden>Reiniciar planta</button><button id="plant-exit" data-ui-sound="ui-back" type="button">Volver al menú</button></div>
   </section>
-  <button id="pause-button" hidden aria-label="Pausar" title="Pausa · Esc">Ⅱ</button>
+  <button id="pause-button" data-ui-sound="ui-open" hidden aria-label="Pausar" title="Pausa · Esc">Ⅱ</button>
   <div id="story-objective" hidden></div><div id="world-label" hidden aria-hidden="true"></div><div id="campaign-labels" hidden aria-hidden="true"></div>
   <section id="story-dialogue" hidden aria-label="Diálogo del Q-bit"><div class="dialogue-portrait" aria-hidden="true"><div class="portrait-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="dialogue-content"><div class="dialogue-header"><span id="story-speaker">Q-BIT</span><span id="dialogue-hint">Continuar</span></div><p id="story-text"></p><div id="story-choices" hidden></div><div id="cooling-track" hidden><i></i><span></span></div></div></section>
   <div id="opening-status" hidden aria-live="polite"></div>
-  <section id="codex-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-labelledby="codex-title"><div class="codex-content"><p class="eyebrow">ARCHIVO DE LA INSTALACIÓN</p><h2 id="codex-title">La materia recuerda</h2><p id="codex-progress" class="menu-subtitle"></p><div id="codex-entries"></div><p class="codex-note">Los blueprints guardan una forma. Para construirla debes aportar las piezas indicadas.</p><button id="codex-back" class="back-button">← Volver</button></div></section>
-  <section id="chapter-complete" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-label="Nivel completado"><p id="complete-eyebrow" class="eyebrow">01 / PRIMER CONTACTO</p><h2 id="complete-title">Una puerta más.</h2><p id="complete-description" class="menu-subtitle"></p><div class="menu-actions"><button id="complete-next" class="primary">Siguiente nivel <span class="menu-arrow" aria-hidden="true"></span></button><button id="complete-repeat">Volver a jugar <span class="menu-arrow" aria-hidden="true"></span></button><button id="complete-levels">Seleccionar nivel</button><button id="complete-lab">Banco de pruebas</button><button id="complete-main">Menú principal</button></div></section>
+  <section id="codex-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-labelledby="codex-title"><div class="codex-content"><p class="eyebrow">ARCHIVO DE LA INSTALACIÓN</p><h2 id="codex-title">La materia recuerda</h2><p id="codex-progress" class="menu-subtitle"></p><div id="codex-entries"></div><p class="codex-note">Los blueprints guardan una forma. Para construirla debes aportar las piezas indicadas.</p><button id="codex-back" data-ui-sound="ui-back" class="back-button">← Volver</button></div></section>
+  <section id="chapter-complete" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-label="Nivel completado"><p id="complete-eyebrow" class="eyebrow">01 / PRIMER CONTACTO</p><h2 id="complete-title">Una puerta más.</h2><p id="complete-description" class="menu-subtitle"></p><div class="menu-actions"><button id="complete-next" data-ui-sound="ui-forward" class="primary">Siguiente nivel <span class="menu-arrow" aria-hidden="true"></span></button><button id="complete-repeat">Volver a jugar <span class="menu-arrow" aria-hidden="true"></span></button><button id="complete-levels" data-ui-sound="ui-forward">Seleccionar nivel</button><button id="complete-lab" data-ui-sound="ui-forward">Banco de pruebas</button><button id="complete-main" data-ui-sound="ui-back">Menú principal</button></div></section>
 
-<section id="wake-screen" hidden aria-label="Despertar"><span>TODO ESTÁ EN SILENCIO</span><button id="wake-button">Despertar</button><small>E · abrir los ojos</small></section>
+<section id="wake-screen" hidden aria-label="Despertar"><span>TODO ESTÁ EN SILENCIO</span><button id="wake-button" data-ui-sound="ui-confirm">Despertar</button><small>E · abrir los ojos</small></section>
 <div id="scene-loading" hidden role="status"><i aria-hidden="true"></i><span>Preparando el encuentro…</span><div class="transition-track" aria-hidden="true"><b></b></div></div>
 <div id="encounter-bubbles" hidden aria-live="off"></div><button id="skip-encounter" hidden>O · omitir presentación</button>
 
@@ -463,7 +463,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     <pre id="process-calls"></pre><pre id="process-events"></pre><small>Mayús + F3 cambia de vista</small>
   </aside>
   <section id="bench-screen" hidden aria-labelledby="bench-title">
-    <header><h2 id="bench-title" tabindex="-1">Benchmark</h2><output id="bench-rate" aria-live="off" title="Cuadros dibujados por segundo">— FPS</output><button id="bench-exit" type="button">Salir</button></header>
+    <header><h2 id="bench-title" tabindex="-1">Benchmark</h2><output id="bench-rate" aria-live="off" title="Cuadros dibujados por segundo">— FPS</output><button id="bench-exit" data-ui-sound="ui-close" type="button">Salir</button></header>
     <div class="bench-bar"><button id="bench-play" type="button" data-action="play">Reproducir</button><button id="bench-options" aria-expanded="false" aria-controls="bench-controls" type="button">Escena y acciones</button></div>
     <div id="bench-controls" hidden>
       <div class="bench-fields">
@@ -484,13 +484,13 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <div id="touch-navigation" hidden>
     <div id="touch-stick" role="group" aria-label="Palanca de movimiento"><i></i></div>
     <button id="touch-sprint" type="button" aria-label="Correr" aria-pressed="false">Correr</button>
-    <button id="touch-context" type="button">Acciones</button>
+    <button id="touch-context" data-ui-sound="handled" type="button">Acciones</button>
     <button id="touch-config" type="button" aria-label="Ajustar controles táctiles" aria-expanded="false" aria-controls="touch-settings">Ajustar</button>
     <div id="touch-settings" hidden><strong>Controles táctiles</strong>
       <label>Sensibilidad de cámara <input id="touch-sensitivity" type="range" min="50" max="200" step="10" value="100"><output id="touch-sensitivity-value">100%</output></label>
       <label>Tamaño de palanca <select id="touch-size"><option value="64">Pequeña</option><option value="80">Mediana</option><option value="96">Grande</option></select></label>
       <label>Mano de movimiento <select id="touch-hand"><option value="left">Izquierda</option><option value="right">Derecha</option></select></label>
-      <button id="touch-close" type="button">Listo</button>
+      <button id="touch-close" data-ui-sound="ui-close" type="button">Listo</button>
     </div>
   </div>
   <canvas id="room" tabindex="0" aria-label="Habitación blanca en primera persona"></canvas>
@@ -501,7 +501,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <p id="hint" role="status">Clic para entrar · WASD para caminar · Esc para liberar el mouse</p>
   <div id="tools" aria-label="Tableta y catálogo"><span id="tablet-hud-hint">M3 · Tableta</span><div id="selection"></div><div id="mood-selection" hidden><div id="mood-selection-label"></div><div class="mood-segments"><i id="mood-segment-neutral"></i><i id="mood-segment-excited"></i><i id="mood-segment-restless"></i></div></div></div><div id="mood-held-labels" aria-live="off"></div>
   <svg id="menu-link" aria-hidden="true"><path id="menu-link-path" d=""/></svg>
-  <div id="context-dismiss" hidden></div><div id="context-bounds" aria-hidden="true"></div>
+  <div id="context-dismiss" data-ui-sound="ui-close" hidden></div><div id="context-bounds" aria-hidden="true"></div>
   <div id="command-menu" class="context-host" hidden role="dialog" aria-labelledby="command-title"><div id="command-pane" class="context-pane">
     <div id="command-title" class="context-title"></div><div id="command-actions" class="context-list"></div>
     <form id="hub-form" hidden>
@@ -530,9 +530,9 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <div id="callout"><svg aria-hidden="true"><path id="callout-path" d=""/></svg><div id="callout-text"><span id="callout-count"></span><small id="callout-weight"></small><div id="mood-callout" hidden><span id="mood-name"><span id="mood-unit-name"></span><span id="mood-state-description"></span></span><div id="mood-energy-track" role="progressbar" aria-label="Energía del Q-bit" aria-valuemin="0" aria-valuemax="100"><i id="mood-energy-fill"></i></div><span id="mood-energy-label"></span><span id="mood-group-count"></span></div></div></div>
   <div id="detach-menu" class="context-host" hidden role="dialog" aria-labelledby="detach-title"><div id="detach-pane" class="context-pane"><div id="detach-title" class="context-title">Separar</div><div id="detach-actions" class="context-list"><button id="detach-one" type="button">Sacar esta pieza</button><button id="detach-family" type="button">Desarmar en familias</button><button id="detach-floor" type="button">Colocar por tipo en el suelo</button><button id="detach-mixed" type="button">Desarmar en un contenedor mixto</button><button id="detach-intact" type="button">Guardar mecanismo completo</button><button id="detach-all" type="button">Desarmar en piezas sueltas</button><button id="detach-cancel" type="button">Cancelar</button></div><div id="detach-footer" class="context-footer"></div></div></div>
   <div id="puzzle-status" hidden></div><div id="alpha-census"><span class="mini-cube" aria-hidden="true"><i class="front"></i><i class="back"></i><i class="right"></i><i class="left"></i><i class="top"></i><i class="bottom"></i></span><span id="alpha-census-text"></span></div>
-  <section id="completion-panel" hidden role="dialog" aria-modal="true" aria-labelledby="completion-title"><h2 id="completion-title">Puzle 01 completado</h2><p>Buen trabajo, equipo.</p><p id="completion-detail"></p><div><button id="completion-continue" type="button">Seguir en la sala</button><button id="completion-restart" type="button">Reintentar</button><button id="completion-lab" type="button">Volver al banco</button></div></section>
+  <section id="completion-panel" hidden role="dialog" aria-modal="true" aria-labelledby="completion-title"><h2 id="completion-title">Puzle 01 completado</h2><p>Buen trabajo, equipo.</p><p id="completion-detail"></p><div><button id="completion-continue" data-ui-sound="ui-confirm" type="button">Seguir en la sala</button><button id="completion-restart" type="button">Reintentar</button><button id="completion-lab" type="button">Volver al banco</button></div></section>
   <div id="directory-observation" hidden><div><span id="directory-observed"></span><button type="button" id="directory-return">Volver a la ficha</button></div></div>
-  <div id="target"></div><aside id="game-tip" hidden><span id="notice" role="status"></span><button id="tip-close" type="button" aria-label="Cerrar aviso">×</button></aside>
+  <div id="target"></div><aside id="game-tip" hidden><span id="notice" role="status"></span><button id="tip-close" data-ui-sound="ui-close" type="button" aria-label="Cerrar aviso">×</button></aside>
   <button id="dodeca-wallet" type="button" aria-label="Dodecaedros · mejoras y desbloqueos"><img class="dodeca-icon" src="assets/dodecaedro.svg" alt=""><span id="dodeca-balance">0</span><small>Dodecaedros</small></button>
   <div id="dodeca-reward" hidden role="status" aria-live="polite" aria-atomic="true"><span id="dodeca-reward-value"></span><small id="dodeca-reward-detail"></small></div>
   <section id="panel" class="tablet" hidden aria-label="Tableta Q-bits" data-mode="bank" data-group="bodies">
@@ -541,7 +541,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <div class="tablet-brand" id="tablet-grip" title="Arrastrar para mover la tableta"><i aria-hidden="true"></i> Q-bits</div>
         <nav aria-label="Entorno de trabajo"><button id="tablet-bank" aria-pressed="true">Banco</button><button id="tablet-workshop" aria-pressed="false" disabled>Mesa</button><button id="tab-inventory" type="button" aria-controls="page-inventory" aria-pressed="false" hidden>Inventario</button><button id="tab-catalog" type="button" aria-controls="page-catalog" aria-pressed="false">Tienda</button><button id="tablet-dodeca" type="button" aria-pressed="false" title="Mejoras y desbloqueos"><img class="dodeca-icon" src="assets/dodecaedro.svg" alt=""><span id="tablet-dodeca-balance">0</span><small>Dodecaedros</small></button></nav>
         <button id="tablet-hand" title="Cambiar de mano" aria-label="Cambiar de mano">⇄</button>
-        <button id="resume" aria-label="Guardar tableta" title="Guardar tableta">×</button>
+        <button id="resume" data-ui-sound="ui-close" aria-label="Guardar tableta" title="Guardar tableta">×</button>
       </header>
       <div class="tablet-layout">
         <nav class="tablet-rail" aria-label="Secciones de la tableta">
@@ -563,7 +563,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     <section id="page-inventory" aria-labelledby="tablet-title" hidden>
       <div class="pocket-organizer" id="pocket-organizer">
         <section id="pocket-container" aria-labelledby="pocket-container-title" hidden>
-          <div class="pocket-container-heading"><h3 id="pocket-container-title">Repisa</h3><button type="button" id="pocket-container-close" aria-label="Volver a la mochila" title="Volver a la mochila">×</button></div>
+          <div class="pocket-container-heading"><h3 id="pocket-container-title">Repisa</h3><button type="button" id="pocket-container-close" data-ui-sound="ui-close" aria-label="Volver a la mochila" title="Volver a la mochila">×</button></div>
           <div id="pocket-compartments" role="group" aria-label="Compartimentos de la repisa"></div>
           <p id="pocket-container-count"></p>
           <div id="pocket-contents" role="group" aria-label="Contenido"></div>
@@ -629,7 +629,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <button id="directory-tools" type="button">Herramientas y planos</button>
         </div>
         <div class="directory-inspector">
-          <div class="directory-toolbar"><button id="directory-back" type="button">‹ Directorio</button><span id="directory-type"></span></div>
+          <div class="directory-toolbar"><button id="directory-back" data-ui-sound="ui-back" type="button">‹ Directorio</button><span id="directory-type"></span></div>
           <p id="directory-prompt">Elige un mecanismo para ver su montaje y su actividad.</p>
           <div id="directory-detail" hidden>
             <h3 id="directory-name"></h3>
@@ -961,10 +961,10 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <details id="mission-manual"><summary>Manual · productos, paquetes y tandas</summary><div id="mission-glossary"></div><p>Abre la pestaña Tienda para pedir cintas y mecanismos armados. La primera bandeja de cuatro minerales iguales habilita la dotación inicial de A. Cada nueva bandeja entrega Q-bits de construcción. Pedido: la toma emite una reserva separada; debe llegar al HUB sin que la toques. Seleccionar para inspeccionar, caminar, pausar y pedir ayuda están permitidos. Para cambiar la instalación usa Detener y editar.</p><p>En C, un producto es un par del acoplador formado por dos cubos enteros de la reserva. Una tanda contiene diez pares, por lo que utiliza veinte cubos. El primer contrato C1 pide cubos individuales. Los paquetes de materia A/B de la campaña son otra receta: el HUB indica siempre cuál espera.</p><p>C empieza con 600 piezas: 540 de construcción (376 cubos, 124 enganches y 40 pirámides de una unidad de materia cada una) y 60 cubos reservados para pedidos. C1 concede 50 piezas de construcción; C2 concede 40 enganches y otros 60 cubos de pedido. La reserva nunca se sustituye por cubos de tu instalación.</p><p>Para tender un cable, retira entre uno y ocho cubos normales, selecciónalos y usa el botón de cable. Marca primero la salida del depósito; después la entrada de una máquina. Cada cubo aporta dos metros. El depósito incluye 180000 J y no se recarga automáticamente. Para guardar en una repisa, selecciona un montaje apagado y abre el menú de un compartimento. Retirarlo exige espacio libre.</p><p>Un blueprint describe un montaje. La licencia permite usarlo y las piezas reales lo construyen. Una repisa guarda productos y mecanismos completos: conserva sus piezas, uniones y carga y libera capacidad activa de la sala. Un depósito alimenta máquinas mediante cables; conectar máquinas a la misma fuente no las convierte en un solo conjunto mecánico.</p></details>
       <section id="mission-challenges" hidden><h3>Tres desafíos opcionales</h3><p>La misión sigue disponible. Cada nivel presta productos separados de tu construcción. Repetir reutiliza ese préstamo; sólo la primera superación paga 12 Dodecaedros. No hay límite de tiempo obligatorio.</p><button data-mission-challenge="1" type="button">1 · Continuidad</button><button data-mission-challenge="2" type="button">2 · Capacidad</button><button data-mission-challenge="3" type="button">3 · Dominio</button><button id="mission-leave-challenge" type="button" hidden>Devolver préstamo y volver al taller</button></section>
       <details><summary>Resultados de esta misión</summary><p id="mission-telemetry"></p></details>
-      <div class="mission-controls"><button id="mission-save" type="button">Guardar misión</button><button id="mission-exit" type="button">Volver al menú</button></div>
+      <div class="mission-controls"><button id="mission-save" type="button">Guardar misión</button><button id="mission-exit" data-ui-sound="ui-back" type="button">Volver al menú</button></div>
     </div>
     <div id="page-manual" role="tabpanel" aria-labelledby="tab-manual" hidden>
-      <button id="manual-codex" type="button">Archivo de materia y descubrimientos</button>
+      <button id="manual-codex" data-ui-sound="ui-forward" type="button">Archivo de materia y descubrimientos</button>
       <h3>Manual del banco de pruebas</h3>
       <details><summary>Elegir el destino del desarme</summary><p>Configuración → Juego → Desarme de conjuntos → Guardar. Al sacudir puedes elegir piezas sueltas, familias por tipo, colocación en el suelo con guía azul, un contenedor mixto o el mecanismo completo. El menú de la pieza también permite escoger el destino en el momento. Por etapas, en el banco de pruebas, detiene el montaje y coloca sus piezas en huecos libres del suelo, de arriba hacia abajo. Actívalo con Shift + varias sacudidas o Alt → Desarmar todo. Si espera, libera espacio; no hace falta volver a agitar. Pausar detiene el proceso y salir y volver al banco conserva las piezas pendientes. Campaña y puzles mantienen el desarme inmediato. La selección aparece abajo a la derecha.</p></details>
       <p class="manual-note"><strong>Empieza con una máquina y un cubo.</strong> P abre este panel mientras la simulación sigue en marcha. Esc abre la pausa. Los controles indicados son los predeterminados; si los cambiaste, revisa Configuración → Teclado.</p>
@@ -1086,11 +1086,11 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <aside class="tablet-guide"><h3>Guía</h3><p id="tablet-help"></p><p id="editing"></p></aside>
         <section id="workshop-screen" hidden role="region" aria-labelledby="workshop-title">
     <div class="workshop-shell">
-      <header class="workshop-header"><div><p class="workshop-eyebrow">Q-bits · Banco de trabajo</p><h2 id="workshop-title">Taller</h2><p id="workshop-target"></p></div><div class="workshop-header-actions"><span id="workshop-credits"></span><button id="workshop-close" type="button" aria-label="Cerrar taller">×</button></div></header>
+      <header class="workshop-header"><div><p class="workshop-eyebrow">Q-bits · Banco de trabajo</p><h2 id="workshop-title">Taller</h2><p id="workshop-target"></p></div><div class="workshop-header-actions"><span id="workshop-credits"></span><button id="workshop-close" data-ui-sound="ui-close" type="button" aria-label="Cerrar taller">×</button></div></header>
       <nav class="workshop-tabs" role="tablist" aria-label="Secciones del taller"><button id="workshop-tab-batteries" type="button" role="tab" aria-controls="workshop-content" aria-selected="true">Baterías</button><button id="workshop-tab-upgrades" type="button" role="tab" aria-controls="workshop-content" aria-selected="false">Mejoras</button><button id="workshop-tab-bodies" type="button" role="tab" aria-controls="workshop-content" aria-selected="false">Cuerpos</button><button id="workshop-tab-rails" type="button" role="tab" aria-controls="workshop-content" aria-selected="false">Rieles</button></nav>
       <button type="button" id="workshop-farm-upgrade" disabled>Ampliar bandeja a 6 puestos · 0 Dodecaedros</button>
       <div id="workshop-content" class="workshop-grid" role="tabpanel" aria-labelledby="workshop-tab-batteries"><div class="workshop-controls"><div id="workshop-modes"></div><p id="workshop-intro"></p><div id="workshop-options"></div><div id="workshop-fields"></div></div><section class="workshop-result" aria-label="Vista previa del resultado"><p class="workshop-preview-label">Resultado previsto</p><h3 id="workshop-preview-title"></h3><p id="workshop-preview-description"></p><canvas id="workshop-preview" width="620" height="390" role="img" aria-label="Vista previa"></canvas><dl id="workshop-facts"></dl><p id="workshop-help"></p></section></div>
-      <footer class="workshop-footer"><div><p id="workshop-reason"></p><p id="workshop-feedback" role="status" aria-live="polite"></p></div><div class="workshop-footer-actions"><button id="workshop-return" type="button">Volver a la sala</button><button id="workshop-apply" type="button">Aplicar</button></div></footer>
+      <footer class="workshop-footer"><div><p id="workshop-reason"></p><p id="workshop-feedback" role="status" aria-live="polite"></p></div><div class="workshop-footer-actions"><button id="workshop-return" data-ui-sound="ui-back" type="button">Volver a la sala</button><button id="workshop-apply" type="button">Aplicar</button></div></footer>
     </div>
   </section>
   <aside id="culling-hud" hidden aria-label="Mediciones de renderizado"></aside>
@@ -1104,14 +1104,14 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <section id="settings-screen" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
    <canvas id="settings-room-backdrop" aria-hidden="true" hidden></canvas>
    <div class="settings-shell">
-    <header class="settings-header"><div><span class="settings-kicker">Q-bits / a tu manera</span><h2 id="settings-title">Configuración</h2></div><button id="settings-back" type="button">← Volver</button></header>
+    <header class="settings-header"><div><span class="settings-kicker">Q-bits / a tu manera</span><h2 id="settings-title">Configuración</h2></div><button id="settings-back" data-ui-sound="handled" type="button">← Volver</button></header>
     <div class="settings-grid">
      <div><nav class="settings-tabs" role="tablist" aria-label="Configuración"><button role="tab" data-settings-tab="look" aria-selected="true" aria-controls="settings-fields">Apariencia</button><button role="tab" data-settings-tab="performance" aria-selected="false" aria-controls="settings-fields">Rendimiento</button><button role="tab" data-settings-tab="game" aria-selected="false" aria-controls="settings-fields">Juego</button><button role="tab" data-settings-tab="audio" aria-selected="false" aria-controls="settings-fields">Audio</button><button role="tab" data-settings-tab="keyboard" aria-selected="false" aria-controls="settings-fields">Teclado</button><button role="tab" data-settings-tab="mando" aria-selected="false" aria-controls="settings-fields">Mando</button><button role="tab" data-settings-tab="subtitles" aria-selected="false" aria-controls="settings-fields">Subtítulos</button></nav><div id="settings-fields" role="tabpanel" aria-label="Ajustes"></div></div>
      <aside class="settings-preview"><div class="settings-preview-frame"><canvas id="settings-preview-canvas" aria-label="Vista previa de un Q-bit girando en una sala blanca"></canvas><span class="settings-preview-label">VISTA PREVIA EN TIEMPO REAL</span></div><div class="settings-preview-footer"><span>Una habitación. Un Q-bit.</span><span id="settings-preview-state">Original</span></div><p class="settings-note">El marcador acompaña a la selección. Colores, trazos, sombras y efectos se muestran aquí con el mismo motor del juego.</p></aside>
     </div>
-    <footer class="settings-footer"><span id="settings-status" role="status"></span><button id="settings-reset" type="button">Restaurar estilo</button><button id="settings-save" type="button">Guardar configuración</button></footer>
+    <footer class="settings-footer"><span id="settings-status" role="status"></span><button id="settings-reset" type="button">Restaurar estilo</button><button id="settings-save" data-ui-sound="handled" type="button">Guardar configuración</button></footer>
    </div>
-   <div id="settings-confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="settings-confirm-title"><div class="settings-confirm-card"><h3 id="settings-confirm-title">¿Salir sin guardar?</h3><p>Tienes cambios pendientes en la configuración.</p><div class="settings-confirm-actions"><button id="settings-keep" type="button">Seguir editando</button><button id="settings-discard" type="button">Salir sin guardar</button><button id="settings-confirm-save" type="button">Guardar y salir</button></div></div></div>
+   <div id="settings-confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="settings-confirm-title"><div class="settings-confirm-card"><h3 id="settings-confirm-title">¿Salir sin guardar?</h3><p>Tienes cambios pendientes en la configuración.</p><div class="settings-confirm-actions"><button id="settings-keep" data-ui-sound="ui-close" type="button">Seguir editando</button><button id="settings-discard" data-ui-sound="ui-close" type="button">Salir sin guardar</button><button id="settings-confirm-save" data-ui-sound="handled" type="button">Guardar y salir</button></div></div></div>
   </section>
   <script src="assets/js/opening.js?v=20261205-titulo-1" defer></script>
   <script src="assets/js/servo-panel.js?v=20261119-marcha-2" defer></script>
@@ -1120,7 +1120,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <script src="assets/js/scene-editor-ui.js?v=20261201-ac-5" defer></script>
   <div id="crawler-viewport" aria-hidden="true"></div>
   <section id="crawler-editor" role="dialog" aria-labelledby="crawler-title" hidden>
-    <header><h2 id="crawler-title">Oruga cúbica</h2><button type="button" id="crawler-exit">Volver a la sala</button></header>
+    <header><h2 id="crawler-title">Oruga cúbica</h2><button type="button" id="crawler-exit" data-ui-sound="ui-close">Volver a la sala</button></header>
     <p id="crawler-budget"></p><p id="crawler-status" role="status"></p>
     <div id="crawler-feed-row" hidden><button type="button" id="crawler-end" title="Cambiar de punta">Punta derecha</button>
       <label for="crawler-feed">Tender</label><input id="crawler-feed" type="range" min="0" max="1" step=".005" value="0"></div>
@@ -1130,7 +1130,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   </section>
   <dialog id="tube-planner" aria-labelledby="tube-title" hidden>
     <div id="tube-viewport" tabindex="0" aria-label="Vista de construcción en la sala. Haz clic para colocar la pieza."></div>
-    <header class="tube-header"><h2 id="tube-title">Construcción neumática</h2><span id="tube-cost"></span><button type="button" id="tube-cancel">Cancelar</button></header>
+    <header class="tube-header"><h2 id="tube-title">Construcción neumática</h2><span id="tube-cost"></span><button type="button" id="tube-cancel" data-ui-sound="ui-close">Cancelar</button></header>
     <section class="tube-controls" aria-label="Piezas de tubería">
       <p id="tube-message" role="status"></p>
       <div id="tube-pieces" role="group" aria-label="Siguiente pieza" hidden>
@@ -1144,6 +1144,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
         <button type="button" id="tube-place">Colocar entrada</button></div>
     </section>
   </dialog>
-  <script src="assets/js/boot.js?v=20261204-huincha-agarre-2" defer></script>
+  <script src="assets/js/ui-audio.js?v=20261205-audio-1" defer></script>
+  <script src="assets/js/boot.js?v=20261205-audio-1" defer></script>
 </body>
 </html>

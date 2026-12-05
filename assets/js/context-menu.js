@@ -233,15 +233,15 @@ window.QBitsContextMenu = (() => {
   function navigate(e){
     if(!session||session.host.hidden)return false;
     const code=e.code,target=e.target||document.activeElement,layer=session.layers[session.layers.length-1];
-    if(code==='Escape'){if(!back())session.onClose();return true;}
+    if(code==='Escape'){const deeper=back();if(!deeper)session.onClose();window.QBitsUIAudio?.play(deeper?'ui-back':'ui-close');return true;}
     if(['INPUT','SELECT','TEXTAREA'].includes(target?.tagName))return false;
     const nodes=Array.from(layer.panel.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)')).filter(n=>n.getClientRects().length);
     const current=nodes.indexOf(target);
-    if(code==='ArrowLeft'){back();return true;}
-    if(code==='ArrowRight'&&target?.getAttribute?.('aria-haspopup')){target.click();return true;}
+    if(code==='ArrowLeft'){if(back())window.QBitsUIAudio?.play('ui-back');return true;}
+    if(code==='ArrowRight'&&target?.getAttribute?.('aria-haspopup')){window.QBitsUIAudio?.forwardControl(target);target.click();return true;}
     if(['ArrowUp','ArrowDown','Home','End'].includes(code)&&nodes.length){
       const next=code==='Home'?0:code==='End'?nodes.length-1:((current<0&&code==='ArrowUp'?0:current)+(code==='ArrowUp'?-1:1)+nodes.length)%nodes.length;
-      nodes[next].focus();return true;
+      nodes[next].focus();if(next!==current)window.QBitsUIAudio?.play('context-hover');return true;
     }
     if(code==='Tab'&&nodes.length&&(e.shiftKey?current<=0:current===nodes.length-1)){nodes[e.shiftKey?nodes.length-1:0].focus();return true;}
     return false;

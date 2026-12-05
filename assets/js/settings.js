@@ -21,7 +21,7 @@
    ['physicsHz','Pasos de simulación por segundo','select',[[240,'240 · Predeterminado'],[120,'120 · Prueba'],[60,'60 · Prueba']]],
    ['resolution','Escala de resolución','range',50,150,5,' %'],['sampling','Muestreo de imagen','select',[[1,'1×'],[1.5,'1,5×'],[2,'2×']]],['textureScale','Escalado de textura','select',[[.25,'25 %'],[.5,'50 %'],[1,'100 %'],[2,'200 %'],[4,'400 %']]],
    ['filter','Filtrado de textura','select',[['nearest','Píxel / vecino más cercano'],['linear','Bilineal'],['trilinear','Trilineal']]],['anisotropy','Filtrado anisotrópico','select',[[1,'Desactivado'],[2,'2×'],[4,'4×'],[8,'8×'],[16,'16×']]],['shadows','Sombras','select',[['off','Desactivadas'],['soft','Suaves'],['sharp','Alta · contorno definido']]],['lighting','Iluminación mejorada','range',0,100,1,' %'],['fps','Límite de fotogramas','select',[[0,'Frecuencia de pantalla'],[30,'30 FPS'],[60,'60 FPS'],[120,'120 FPS']]]
-  ],audio:[['music','Música ambiental','check'],['volume','Volumen de música','range',0,100,1,' %'],['guideVoice','Voz del guía','check'],['guideVolume','Volumen del guía','range',0,100,1,' %'],['footsteps','Pisadas de los Q-bits','check'],['footstepVolume','Volumen de pisadas','range',0,100,1,' %'],['joinSounds','Unión de bloques','check'],['joinVolume','Volumen de uniones','range',0,100,1,' %']]};
+  ],audio:[['uiSounds','Sonidos de interfaz','check'],['uiVolume','Volumen de interfaz','range',0,100,1,' %'],['music','Música ambiental','check'],['volume','Volumen de música','range',0,100,1,' %'],['guideVoice','Voz del guía','check'],['guideVolume','Volumen del guía','range',0,100,1,' %'],['footsteps','Pisadas de los Q-bits','check'],['footstepVolume','Volumen de pisadas','range',0,100,1,' %'],['joinSounds','Unión de bloques','check'],['joinVolume','Volumen de uniones','range',0,100,1,' %']]};
   function field(holder,key,title,type,args=[],options={}){
    const row=document.createElement('div');row.className='settings-row';
    const label=document.createElement('label');label.htmlFor='pref-'+(options.prefix||'')+key;label.textContent=title;
@@ -36,8 +36,14 @@
     const max=hooks.capabilities?.anisotropy||1;for(const opt of input.options)if(Number(opt.value)>max)opt.disabled=true;
     const note=document.createElement('small');note.textContent=max>1?'Disponible en este equipo: hasta '+max+'×.':'No disponible en esta GPU.';label.append(note);input.disabled=max<=1;
    }
-   input.addEventListener(type==='range'||type==='color'?'input':'change',()=>{
+   const uiChannel=key==='uiSounds'||key==='uiVolume';
+   if(uiChannel)input.dataset.uiSound='handled';
+   input.addEventListener(type==='range'||type==='color'?'input':'change',event=>{
     holder[key]=type==='check'?input.checked:typeof holder[key]==='number'?Number(input.value):input.value;
+    if(uiChannel){
+     window.QBitsUIAudio?.configure(holder);
+     window.QBitsUIAudio?.feedback(event,key==='uiSounds'?'ui-toggle':'ui-tick');
+    }
     options.onChange?.(input.value);changed();
    });
    control.append(input);row.append(label,control);fields.append(row);return input;
@@ -125,7 +131,7 @@
     note('En la sala: 7 del teclado numérico muestra la vista externa y el campo de visión del jugador; / alterna el culling. En P están las mediciones y la comparación A/B de una escena fija.');
     const row=document.createElement('div');row.className='settings-row';const label=document.createElement('label');label.textContent='Sincronización vertical · VSync';label.htmlFor='pref-vsync';const input=document.createElement('select');input.id='pref-vsync';input.disabled=true;const option=document.createElement('option');option.textContent='Automática · navegador';input.append(option);row.append(label,input);fields.append(row);
    }
-   if(['look','performance','audio'].includes(tab))note(tab==='performance'?'VSync: automático, gestionado por el navegador. La iluminación añade rebote y reflejos aproximados; no es ray tracing RTX. Las texturas son procedurales. El muestreo y la resolución se limitan a 4,5 MP para proteger la memoria.':tab==='audio'?'La música, la voz del guía, las pisadas y las uniones tienen volúmenes independientes. Los cambios se aplican al guardar.':'Cada estilo conserva sus propios colores, grosores y efectos. La vista previa muestra los cambios antes de guardarlos.');
+   if(['look','performance','audio'].includes(tab))note(tab==='performance'?'VSync: automático, gestionado por el navegador. La iluminación añade rebote y reflejos aproximados; no es ray tracing RTX. Las texturas son procedurales. El muestreo y la resolución se limitan a 4,5 MP para proteger la memoria.':tab==='audio'?'Cada canal tiene su propio volumen. Puedes escuchar los cambios de interfaz mientras ajustas el nivel. Guarda para conservarlos.':'Cada estilo conserva sus propios colores, grosores y efectos. La vista previa muestra los cambios antes de guardarlos.');
    reset.textContent=tab==='look'?'Restaurar estilo':tab==='performance'?'Restaurar rendimiento':tab==='game'?'Restaurar juego':tab==='audio'?'Restaurar audio':tab==='keyboard'?'Restaurar teclado':tab==='mando'?'Restaurar mando':'Restaurar subtítulos';
    for(const button of screen.querySelectorAll('[data-settings-tab]')){button.setAttribute('aria-selected',String(button.dataset.settingsTab===tab));button.tabIndex=button.dataset.settingsTab===tab?0:-1;}
   }
@@ -152,22 +158,36 @@
    if(event.target?.id==='settings-back'||event.target?.id==='settings-reset'){clearCapture();render();return;}
    const token='Mouse'+event.button;if(!C.validKey(token))return;event.preventDefault();event.stopImmediatePropagation?.();event.stopPropagation();finishBinding(token);
   },true);
-  function close(){clearCapture();if(padFrame)cancelAnimationFrame(padFrame);padFrame=0;open=false;confirm.hidden=true;screen.hidden=true;hooks.close(returnMode);returnFocus?.focus({preventScroll:true});}
-  function save(exit=false){clearCapture();try{const saved=tx.save();hooks.apply(saved);status.textContent='Configuración guardada';if(exit)close();else render();return true;}catch{status.textContent='No se pudo guardar. Revisa el almacenamiento del navegador; tus cambios siguen aquí.';return false;}}
-  function requestClose(){clearCapture();changed();if(tx.dirty){confirm.hidden=false;document.querySelector('#settings-keep').focus();}else close();}
+  function close(){window.QBitsUIAudio?.configure(tx.saved);clearCapture();if(padFrame)cancelAnimationFrame(padFrame);padFrame=0;open=false;confirm.hidden=true;screen.hidden=true;hooks.close(returnMode);returnFocus?.focus({preventScroll:true});}
+  function save(exit=false,event){
+   clearCapture();
+   try{
+    const saved=tx.save();hooks.apply(saved);status.textContent='Configuración guardada';
+    if(exit)close();else render();
+    window.QBitsUIAudio?.feedback(event,'ui-confirm');return true;
+   }catch{
+    status.textContent='No se pudo guardar. Revisa el almacenamiento del navegador; tus cambios siguen aquí.';
+    window.QBitsUIAudio?.feedback(event,'ui-error');return false;
+   }
+  }
+  function requestClose(event){
+   clearCapture();changed();
+   window.QBitsUIAudio?.feedback(event,tx.dirty?'ui-open':'ui-back');
+   if(tx.dirty){confirm.hidden=false;document.querySelector('#settings-keep').focus();}else close();
+  }
   const api={get isOpen(){return open;},get capturingBinding(){return !!capture;},get draft(){return P.effective(tx.draft);},requestClose,open(mode){returnFocus=document.activeElement;returnMode=mode;tx=P.transaction(hooks.storage||localStorage);tx.begin();open=true;clearCapture();if(!padFrame)padFrame=requestAnimationFrame(pollPad);hooks.open();screen.hidden=false;confirm.hidden=true;status.textContent='Configuración guardada';render();document.querySelector('#settings-back').focus();}};
   for(const button of screen.querySelectorAll('[data-settings-tab]'))button.addEventListener('click',()=>{clearCapture();tab=button.dataset.settingsTab;render();changed();});
-  document.querySelector('#settings-save').addEventListener('click',()=>save(false));
+  document.querySelector('#settings-save').addEventListener('click',event=>save(false,event));
   document.querySelector('#settings-back').addEventListener('click',requestClose);
-  reset.addEventListener('click',()=>{clearCapture();const defaults=P.defaults();if(tab==='look')tx.draft.profiles[tx.draft.style]=clone(P.styles[tx.draft.style]);else if(tab==='performance'){P.setQuality(tx.draft,'balanced');tx.draft.textureScale=1;tx.draft.culling=defaults.culling;tx.draft.physicsHz=defaults.physicsHz;tx.draft.cubeEmotions=defaults.cubeEmotions;}else if(tab==='game'){for(const key of ['tabletScale','tabletHand','tabletStyle','tabletX','tabletY','disassemblyMode','grabSpeed','invertObjectDistance','invertPieceRotation'])tx.draft[key]=defaults[key];}else if(tab==='audio'){tx.draft.music=defaults.music;tx.draft.volume=defaults.volume;tx.draft.guideVoice=defaults.guideVoice;tx.draft.guideVolume=defaults.guideVolume;tx.draft.footsteps=defaults.footsteps;tx.draft.footstepVolume=defaults.footstepVolume;tx.draft.joinSounds=defaults.joinSounds;tx.draft.joinVolume=defaults.joinVolume;}else if(tab==='subtitles')tx.draft.subtitles=defaults.subtitles;else tx.draft.controls[tab==='keyboard'?'keyboard':'gamepad']=defaults.controls[tab==='keyboard'?'keyboard':'gamepad'];render();changed();});
+  reset.addEventListener('click',()=>{clearCapture();const defaults=P.defaults();if(tab==='look')tx.draft.profiles[tx.draft.style]=clone(P.styles[tx.draft.style]);else if(tab==='performance'){P.setQuality(tx.draft,'balanced');tx.draft.textureScale=1;tx.draft.culling=defaults.culling;tx.draft.physicsHz=defaults.physicsHz;tx.draft.cubeEmotions=defaults.cubeEmotions;}else if(tab==='game'){for(const key of ['tabletScale','tabletHand','tabletStyle','tabletX','tabletY','disassemblyMode','grabSpeed','invertObjectDistance','invertPieceRotation'])tx.draft[key]=defaults[key];}else if(tab==='audio'){tx.draft.music=defaults.music;tx.draft.volume=defaults.volume;tx.draft.guideVoice=defaults.guideVoice;tx.draft.guideVolume=defaults.guideVolume;tx.draft.footsteps=defaults.footsteps;tx.draft.footstepVolume=defaults.footstepVolume;tx.draft.joinSounds=defaults.joinSounds;tx.draft.joinVolume=defaults.joinVolume;tx.draft.uiSounds=defaults.uiSounds;tx.draft.uiVolume=defaults.uiVolume;window.QBitsUIAudio?.configure(tx.draft);}else if(tab==='subtitles')tx.draft.subtitles=defaults.subtitles;else tx.draft.controls[tab==='keyboard'?'keyboard':'gamepad']=defaults.controls[tab==='keyboard'?'keyboard':'gamepad'];render();changed();});
   document.querySelector('#settings-keep').addEventListener('click',()=>{confirm.hidden=true;document.querySelector('#settings-back').focus();});
   document.querySelector('#settings-discard').addEventListener('click',()=>{tx.discard();close();});
-  document.querySelector('#settings-confirm-save').addEventListener('click',()=>save(true));
+  document.querySelector('#settings-confirm-save').addEventListener('click',event=>save(true,event));
   screen.addEventListener('keydown',event=>{
    if(event.target?.dataset.settingsTab&&['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){
-    event.preventDefault();const names=[...screen.querySelectorAll('[data-settings-tab]')].map(button=>button.dataset.settingsTab),at=names.indexOf(tab);clearCapture();tab=event.key==='Home'?names[0]:event.key==='End'?names.at(-1):names[(at+(event.key==='ArrowRight'?1:names.length-1))%names.length];render();changed();screen.querySelector('[data-settings-tab="'+tab+'"]').focus();
+    event.preventDefault();const names=[...screen.querySelectorAll('[data-settings-tab]')].map(button=>button.dataset.settingsTab),at=names.indexOf(tab);clearCapture();tab=event.key==='Home'?names[0]:event.key==='End'?names.at(-1):names[(at+(event.key==='ArrowRight'?1:names.length-1))%names.length];if(tab!==names[at])window.QBitsUIAudio?.feedback(event,'ui-forward');render();changed();screen.querySelector('[data-settings-tab="'+tab+'"]').focus();
    }
-   if(event.code==='Escape'){event.preventDefault();event.stopPropagation();if(!confirm.hidden){confirm.hidden=true;document.querySelector('#settings-back').focus();}else requestClose();}
+   if(event.code==='Escape'){event.preventDefault();event.stopPropagation();if(!confirm.hidden){confirm.hidden=true;document.querySelector('#settings-back').focus();window.QBitsUIAudio?.feedback(event,'ui-close');}else requestClose(event);}
    if(event.key==='Tab'){const scope=confirm.hidden?screen:confirm,nodes=[...scope.querySelectorAll('button,input,select')].filter(el=>!el.disabled&&el.offsetParent!==null),first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
   });
   window.addEventListener('beforeunload',event=>{if(open&&tx.dirty){event.preventDefault();event.returnValue='';}});

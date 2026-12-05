@@ -1,0 +1,106 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {create} = require('../assets/js/ui-audio.js');
+const preferences = require('../assets/js/preferences.js');
+
+function setup(missing) {
+  const requests = [], starts = [], stops = [];
+  const doc = new EventTarget(), host = new EventTarget();
+  let ctx;
+  class Context {
+    constructor() { ctx = this; this.currentTime = 0; this.state = 'suspended'; }
+    async resume() { this.state = 'running'; }
+    async decodeAudioData(id) { return {duration: .25, id}; }
+    createGain() {
+      const gain = {setValueAtTime(){}, setTargetAtTime(){}, cancelScheduledValues(){}, linearRampToValueAtTime(){}};
+      return {gain, connect(){}, disconnect(){}};
+    }
+    createBufferSource() {
+      return {connect(){}, disconnect(){}, start(){ starts.push(this.buffer.id); }, stop(time){ stops.push(time); }};
+    }
+  }
+  const listeners = {};
+  doc.addEventListener = (name, fn) => (listeners[name] ||= []).push(fn);
+  Object.assign(host, {document:doc, performance, AudioContext:Context, setTimeout, clearTimeout,
+    async fetch(url) {
+      requests.push(url);
+      const file = path.join(__dirname, '..', url);
+      assert.equal(fs.readFileSync(file).subarray(0,4).toString(), 'OggS');
+      const id = path.basename(url, '.ogg');
+      return {ok:id !== missing, arrayBuffer:async () => id};
+    }
+  });
+  const audio = create(host);
+  audio.init(preferences.defaults());
+  return {audio, requests, starts, stops, doc, host, ctx, async gesture() {
+    for (const fn of listeners.keydown) fn({type:'keydown', isTrusted:true});
+    await Promise.resolve();
+  }};
+}
+
+test('each audible Ogg is decoded once and both menus share the recorded hover', async () => {
+  const {audio, requests, starts, ctx, gesture} = setup();
+  await Promise.all([audio.preload(), audio.preload()]);
+  assert.equal(requests.length, 13);
+  assert.equal(new Set(requests).size, 13);
+  assert.deepEqual(audio.getState().missing, []);
+  assert.ok(!requests.some(s=>s.endsWith('/ui-hover.ogg')));
+  audio.play('ui-click');
+  assert.deepEqual(starts, []);
+  await gesture();
+  audio.play('ui-hover');
+  ctx.currentTime += .3;
+  audio.play('context-hover');
+  assert.deepEqual(starts, ['context-hover', 'context-hover']);
+});
+
+test('actions preempt hover and ticks, and focus loss or mute cuts the active voice', async () => {
+  const {audio, starts, stops, doc, host, ctx, gesture} = setup();
+  await audio.preload(); await gesture();
+  audio.play('ui-hover');
+  audio.play('game-click-secondary');
+  audio.play('context-hover');
+  audio.play('ui-tick');
+  assert.deepEqual(starts, ['context-hover','game-click-secondary']);
+  assert.deepEqual(stops, [.004]);
+  ctx.currentTime += .2;
+  audio.play('context-click');
+  audio.configure({uiSounds:false,uiVolume:65});
+  audio.play('game-click-primary');
+  assert.equal(audio.getState().active,null);
+  assert.equal(starts.length,3);
+  audio.configure({uiSounds:true,uiVolume:0});
+  audio.play('game-click-primary');
+  assert.equal(starts.length,3);
+  audio.configure({uiSounds:true,uiVolume:32});
+  doc.hidden=true;
+  audio.play('game-click-primary');
+  doc.hidden=false;
+  audio.play('game-click-primary');
+  assert.deepEqual(starts.slice(2), ['context-click','game-click-primary']);
+  host.dispatchEvent(new Event('blur'));
+  assert.equal(audio.getState().active,null);
+});
+
+test('one unavailable clip leaves the other cues playable', async () => {
+  const {audio, starts, gesture} = setup('ui-open');
+  await audio.preload(); await gesture();
+  assert.deepEqual(audio.getState().missing, ['ui-open']);
+  audio.play('ui-open'); audio.play('ui-back');
+  assert.deepEqual(starts, ['ui-back']);
+});
+
+test('existing channel levels survive migration and interface settings round-trip independently', () => {
+  const old = {volume:12, guideVolume:25, footstepVolume:44, joinVolume:71, music:false};
+  const values = new Map([[preferences.KEY, JSON.stringify(old)]]);
+  const storage = {getItem:key=>values.get(key), setItem:(key,value)=>values.set(key,value)};
+  const tx=preferences.transaction(storage);
+  assert.equal(tx.draft.uiVolume,65); assert.equal(tx.draft.uiSounds,true);
+  tx.draft.uiVolume=31; tx.draft.uiSounds=false; tx.save();
+  const loaded=preferences.load(storage);
+  assert.equal(loaded.uiVolume,31); assert.equal(loaded.uiSounds,false);
+  for(const [key,value] of Object.entries(old)) assert.equal(loaded[key],value);
+  assert.equal(preferences.sanitize({uiVolume:110}).uiVolume,100);
+});
