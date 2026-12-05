@@ -1,11 +1,15 @@
-// Pointer IDs let walking and looking continue independently on the same screen.
+// Each gesture keeps the pointer that started it, including its supporting finger.
 (function(root){
  'use strict';
  function create(doc,canvas,controls){
   const node=id=>doc.getElementById('touch-'+id);
   const pad=node('navigation'),stick=node('stick'),knob=stick.querySelector('i');
   const sprint=node('sprint'),config=node('config'),settings=node('settings');
+  const cubes=node('cubes');
   const sensitivity=node('sensitivity'),size=node('size'),hand=node('hand');
+  const notices=[node('farm'),node('mission')];
+  function expandNotice(active){for(const button of notices)button.setAttribute('aria-expanded',String(button===active));}
+  for(const button of notices)button.addEventListener('click',()=>expandNotice(button.getAttribute('aria-expanded')==='true'?null:button));
   const coarse=root.matchMedia('(pointer: coarse)');
   const preferenceKey='qbits.touch-navigation.v1';
   let preferences={};
@@ -16,7 +20,9 @@
   size.value=['64','80','96'].includes(preferences.size)?preferences.size:'64';
   hand.value=preferences.hand==='right'?'right':'left';
   let touch=coarse.matches||(!root.matchMedia('(hover: hover)').matches&&root.navigator.maxTouchPoints>0);
-  let shown=false,travel=null,view=null,side=0,forward=0,fast=false;
+  let shown=false,travel=null,view=null,tap=null,cubeState,handlesCanvasTouch=false,side=0,forward=0,fast=false;
+  const tapSlop=10; // CSS pixels of finger jitter before a tap becomes a swipe.
+  doc.body.dataset.touchInput=String(touch);
   function apply(save=false){
    lookScale=Number(sensitivity.value);
    pad.style.setProperty('--stick',size.value+'px');
@@ -26,17 +32,22 @@
   }
   function setFast(value){fast=value;sprint.setAttribute('aria-pressed',String(fast));}
   function release(el,id){if(id!=null&&el.hasPointerCapture?.(id))el.releasePointerCapture(id);}
-  function restStick(){const id=travel?.id;travel=null;side=forward=0;knob.style.transform='';release(stick,id);}
-  function restView(){const id=view?.id;view=null;release(canvas,id);}
+  function restTap(){const id=tap?.id;tap=null;release(canvas,id);}
+  function restStick(){const id=travel?.id;if(tap&&tap.anchor===id)restTap();travel=null;side=forward=0;knob.style.transform='';release(stick,id);}
+  function restView(){const id=view?.id;if(tap&&tap.anchor===id)restTap();view=null;release(canvas,id);}
   function closeSettings(){settings.hidden=true;config.setAttribute('aria-expanded','false');}
-  function reset(){restStick();restView();setFast(false);closeSettings();}
+  function reset(){restTap();restStick();restView();setFast(false);closeSettings();expandNotice(null);}
   function sync(){
    const visible=touch&&controls.visible();
+   if(visible){
+    const state=controls.cubesState();
+    if(state!==cubeState){cubeState=state;cubes.hidden=state===null;cubes.setAttribute('aria-pressed',String(state===true));}
+   }
    if(visible===shown)return;
    shown=visible;pad.hidden=!visible;doc.body.dataset.touchNav=String(visible);
    if(!visible)reset();
   }
-  function setTouch(value){if(touch!==value){touch=value;sync();}}
+  function setTouch(value){if(touch!==value){touch=value;doc.body.dataset.touchInput=String(value);controls.inputChanged();sync();}}
   coarse.addEventListener?.('change',e=>setTouch(e.matches));
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
   function moveStick(e){
@@ -46,7 +57,7 @@
    knob.style.transform='translate('+Math.round(side*radius)+'px,'+Math.round(-forward*radius)+'px)';
   }
   stick.addEventListener('pointerdown',e=>{
-   if(travel||!shown||!settings.hidden)return;
+   if(travel||tap||!shown||!settings.hidden)return;
    const rect=stick.getBoundingClientRect();
    travel={id:e.pointerId,x:rect.left+rect.width/2,y:rect.top+rect.height/2,radius:Math.max(1,rect.width*.37)};
    stick.setPointerCapture(e.pointerId);moveStick(e);controls.start();e.preventDefault();
@@ -54,18 +65,53 @@
   stick.addEventListener('pointermove',e=>{if(travel?.id===e.pointerId){moveStick(e);e.preventDefault();}});
   for(const type of ['pointerup','pointercancel','lostpointercapture']){
    stick.addEventListener(type,e=>{if(travel?.id===e.pointerId)restStick();});
-   canvas.addEventListener(type,e=>{if(view?.id===e.pointerId)restView();});
+   canvas.addEventListener(type,e=>{
+    if(tap?.id===e.pointerId){
+     try{
+      if(type==='pointerup'&&tap.valid&&withinTap(e,tap.startX,tap.startY)&&controls.visible()&&controls.canAct()){
+       aimAt(e);controls.primary(e);
+      }
+     }finally{restTap();}
+    }else if(view?.id===e.pointerId)restView();
+   });
   }
+  function withinTap(e,x,y){return Math.hypot(e.clientX-x,e.clientY-y)<=tapSlop;}
+  function aimAt(e){tap.x=e.clientX-tap.left;tap.y=e.clientY-tap.top;}
   canvas.addEventListener('pointerdown',e=>{
    if(e.pointerType==='touch')setTouch(true);else if(e.pointerType==='mouse')setTouch(false);
-   if(view||!controls.visible()||!settings.hidden||(!touch&&(!controls.dragMouse()||e.button!==0)))return;
-   if(e.pointerType==='mouse'&&doc.pointerLockElement===canvas)return;
+   const active=controls.visible()&&settings.hidden;
+   handlesCanvasTouch=e.pointerType==='touch'&&active;
+   if(!active)return;
+   if(e.pointerType==='touch'){
+    e.preventDefault();
+    if(tap){tap.valid=false;return;}
+    if(view&&travel)return;
+    if((view||travel)&&controls.canAct()){
+     const rect=canvas.getBoundingClientRect(),anchor=view||travel;
+     tap={id:e.pointerId,anchor:anchor.id,anchorX:anchor.x,anchorY:anchor.y,
+      startX:e.clientX,startY:e.clientY,left:rect.left,top:rect.top,valid:true};
+     aimAt(e);canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});return;
+    }
+   }else if(!controls.dragMouse()||e.button!==0||doc.pointerLockElement===canvas)return;
+   if(view)return;
    view={id:e.pointerId,x:e.clientX,y:e.clientY};
    canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});e.preventDefault();
   });
   canvas.addEventListener('pointermove',e=>{
+   if(tap?.id===e.pointerId){
+    e.preventDefault();
+    if(!tap.valid)return;
+    if(withinTap(e,tap.startX,tap.startY)){aimAt(e);return;}
+    if(tap.anchor!==travel?.id){tap.valid=false;return;}
+    // With a thumb on the stick the same finger can swipe to look instead.
+    view={id:tap.id,x:tap.startX,y:tap.startY};tap=null;
+   }
    if(view?.id!==e.pointerId)return;
    if(!controls.visible()){restView();return;}
+   if(tap?.valid&&tap.anchor===view.id){
+    if(withinTap(e,tap.anchorX,tap.anchorY)){e.preventDefault();return;}
+    tap.valid=false;
+   }
    const dx=e.clientX-view.x,dy=e.clientY-view.y;
    view.x=e.clientX;view.y=e.clientY;
    // A full-width swipe spans a similar angle on phones with different resolutions.
@@ -73,18 +119,19 @@
    if(dx||dy)controls.look(dx*unit,dy*unit);
    e.preventDefault();
   });
+  cubes.addEventListener('click',()=>{if(shown&&settings.hidden){restTap();controls.toggleCubes();sync();}});
   node('context').addEventListener('click',event=>{if(shown&&settings.hidden)controls.context?.(event);});
   sprint.addEventListener('click',()=>{if(shown)setFast(!fast);});
   config.addEventListener('click',()=>{
    if(!settings.hidden){closeSettings();return;}
-   restStick();restView();setFast(false);settings.hidden=false;config.setAttribute('aria-expanded','true');
+   reset();settings.hidden=false;config.setAttribute('aria-expanded','true');
   });
   node('close').addEventListener('click',()=>{closeSettings();config.focus({preventScroll:true});});
   for(const input of [sensitivity,size,hand])input.addEventListener('change',()=>{restStick();apply(true);});
   sensitivity.addEventListener('input',()=>apply());
   root.addEventListener('orientationchange',reset);
   apply();closeSettings();pad.hidden=true;
-  return {sync,reset,get touch(){return touch;},get x(){return side;},get y(){return forward;},get sprint(){return fast;}};
+  return {sync,reset,get touch(){return touch;},get handlesCanvasTouch(){return handlesCanvasTouch;},get aim(){return tap?.valid?tap:null;},get x(){return side;},get y(){return forward;},get sprint(){return fast;}};
  }
  root.QBitsTouchNavigation={create};
 })(window);

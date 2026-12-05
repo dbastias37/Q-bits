@@ -1,0 +1,87 @@
+#play-notices { display: contents }
+.notice-toggle { display: none }
+
+#touch-actions {
+  position: absolute; right: max(12px,env(safe-area-inset-right)); bottom: var(--bottom);
+  display: flex; align-items: end; gap: 4px;
+}
+#touch-navigation[data-hand="right"] #touch-actions { right: auto; left: max(12px,env(safe-area-inset-left)); flex-direction: row-reverse }
+#touch-navigation[data-hand="right"] #touch-settings { right: auto; left: max(12px,env(safe-area-inset-left)) }
+#touch-navigation #touch-actions button {
+  position: static; box-sizing: border-box; min-height: 44px; min-width: 44px;
+  padding: 4px 9px; border: 1px solid #afc1b8; border-radius: 18px;
+  background: #1e3229ed; color: white; font: 600 12px system-ui; touch-action: manipulation;
+}
+#touch-navigation #touch-cubes[aria-pressed="true"] { background: #236a4d; border-color: #a8edcb }
+#touch-navigation:has(#touch-settings:not([hidden])) #touch-cubes { display: none }
+#touch-settings p { margin: 6px 0 10px }
+
+/* Keep the thumb controls and the hotbar outside the aiming area in either orientation. */
+body[data-touch-input="true"] #play-notices {
+  position: fixed; z-index: 35; top: calc(env(safe-area-inset-top) + 52px); right: max(6px,env(safe-area-inset-right));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 3px;
+  max-width: min(42vw,190px); pointer-events: none;
+}
+body[data-touch-input="true"] #pocket-dock { display: contents }
+body[data-touch-input="true"] #farm-pocket {
+  position: fixed; left: 50%; bottom: calc(max(16px,env(safe-area-inset-bottom)) + var(--touch-space,64px) + 6px);
+  transform: translateX(-50%); max-width: 96vw;
+}
+body[data-touch-input="true"] #play-notices :is(#farm-hud,#mission-hud,#game-tip,#farm-pocket-receipt) {
+  position: static; box-sizing: border-box; max-width: 100%; margin: 0;
+  font: 12px/1.35 system-ui,sans-serif; overflow-wrap: anywhere;
+}
+body[data-touch-input="true"] #play-notices :is(#farm-hud,#mission-hud) {
+  padding: 0; border: 0; border-radius: 7px; background: #193037f2; color: #effffc;
+  box-shadow: inset 2px 0 #76dacc; pointer-events: auto;
+}
+body[data-touch-input="true"] #play-notices .notice-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 44px; padding: 4px 10px; margin: 0; border: 0;
+  background: transparent; color: inherit; cursor: pointer; font: 600 12px system-ui;
+}
+.notice-toggle::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
+.notice-toggle[aria-expanded="true"]::after { transform: rotate(225deg) }
+body[data-touch-input="true"] .notice-toggle[aria-expanded="false"] + div { display: none }
+body[data-touch-input="true"] #play-notices :is(#farm-details,#mission-details) {
+  max-height: min(31dvh,190px); overflow-y: auto; overscroll-behavior: contain; padding: 0 9px 7px;
+}
+body[data-touch-input="true"] #play-notices :is(#farm-orders,#mission-call) { min-height: 44px; font: inherit; padding: 3px 7px }
+body[data-touch-input="true"] #game-tip { order: 1; padding: 2px 2px 2px 8px; gap: 0; pointer-events: none }
+body[data-touch-input="true"] #game-tip #notice { max-height: 22dvh; overflow-y: auto; pointer-events: auto }
+body[data-touch-input="true"] #tip-close { flex: none; width: 36px; min-height: 44px; pointer-events: auto }
+body[data-touch-input="true"] #farm-pocket-receipt { order: 2; padding: 3px 7px; text-align: right }
+body[data-touch-input="true"] :is(#tablet-hud-hint,#pocket-open kbd) { display: none }
+
+@media (orientation: portrait) {
+  body[data-touch-input="true"][data-game-scene="lab"]:has(#farm-pocket:not([hidden])) #alpha-census {
+    top: max(10px,env(safe-area-inset-top)); bottom: auto; left: max(8px,env(safe-area-inset-left)); gap: 4px; font-size: 12px;
+  }
+}
+@media (orientation: portrait) and (max-width: 620px) {
+  /* The mission chooser opens in the small projected tablet from the main menu. */
+  body[data-touch-input="true"][data-game-mode="menu"] #panel:has(#page-mission:not([hidden])) .tablet-header {
+    flex-wrap: nowrap; padding: 2px 4px; gap: 3px;
+  }
+  body[data-touch-input="true"][data-game-mode="menu"] #panel:has(#page-mission:not([hidden])) .tablet-header nav {
+    min-width: 0; flex-wrap: nowrap; overflow-x: auto;
+  }
+  body[data-touch-input="true"][data-game-mode="menu"] #panel:has(#page-mission:not([hidden])) .tablet-header button { flex: none }
+  body[data-touch-input="true"][data-game-mode="menu"] #panel:has(#page-mission:not([hidden])) .tablet-footer { display: none }
+}
+
+@media (orientation: landscape) and (min-width: 680px) {
+  body[data-touch-input="true"] #farm-pocket { bottom: max(6px,env(safe-area-inset-bottom)) }
+}
+@media (max-width: 375px) {
+  #touch-navigation { --edge: max(6px,env(safe-area-inset-left)) }
+  #touch-actions { right: max(6px,env(safe-area-inset-right)); gap: 2px }
+  #touch-navigation[data-hand="right"] #touch-actions { left: var(--edge) }
+  #touch-navigation[data-hand="right"] #touch-stick { right: max(6px,env(safe-area-inset-right)) }
+  #touch-sprint { left: calc(var(--edge) + var(--stick) + 2px) }
+  #touch-navigation[data-hand="right"] #touch-sprint { right: calc(max(6px,env(safe-area-inset-right)) + var(--stick) + 2px) }
+  #touch-navigation #touch-actions button,#touch-sprint { padding-inline: 5px; min-width: 44px }
+}
+@media (max-width: 340px) {
+  #touch-navigation #touch-actions button { padding-inline: 3px; font-size: 11px }
+}

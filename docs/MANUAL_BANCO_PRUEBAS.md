@@ -315,6 +315,10 @@ En **Escena y acciones → Destino del desarme**, elige piezas sueltas, familias
 
 Mueve la palanca con un pulgar y arrastra el fondo 3D con el otro para girar. **Correr** alterna entre caminar y correr. **Ajustar** permite elegir la mano de movimiento, tres tamaños de palanca y la sensibilidad de giro. Las preferencias quedan en ese navegador. Al soltar la palanca, el personaje se detiene. Los mismos controles están disponibles en el banco y en las partes de la campaña que admiten movimiento. En escritorio, usa WASD y arrastra la escena con el botón principal para mirar en el benchmark.
 
+En el banco libre, toca **Cubos** para construir. Mantén un dedo en la escena o en la palanca. Con el otro toca el suelo donde quieres colocar cada cubo. Si mantienes el segundo dedo quieto, verás la vista previa antes de soltarlo. Puedes colocar varios cubos sin levantar el primer dedo. Vuelve a tocar **Cubos** para terminar. El mismo gesto sirve para colocar una unidad equipada de la barra o un pedido preparado en la tienda.
+
+Los avisos aparecen en el borde superior derecho. Toca **Granja** para ver la producción y abrir sus controles, o **Misión** para leer el objetivo y pedir ayuda. Toca el mismo título para plegarlo.
+
 ### Comparar las emociones de los cubos
 
 En **Escena y acciones**, deja marcada **Emociones de los cubos** y pulsa **Reproducir**. Al terminar, desmarca la casilla y vuelve a reproducir con las mismas cantidades y la cámara fija. El segundo resultado añade los FPS de la primera pasada junto a cada fase. **Copiar resultado** incluye ambos valores, el modo de la pasada, el tiempo de desarme y las piezas presentes al terminar. Puedes hacer las dos pasadas en el orden inverso. Mantén la misma orientación del teléfono.

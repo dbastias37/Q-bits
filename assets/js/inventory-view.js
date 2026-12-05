@@ -267,14 +267,15 @@
     const reserve=makeCells(byId('pocket-stacks'),'reserve',rules.reserveSize,true);
     const bindings=makeCells(byId('pocket-bindings'),'slots',rules.hotbarSize,true);
     function actionLabels(){
-      place.textContent=equipped==='tube'?'Trazar tubería':placing==='draft'?labels.stow+' · Rellenar':labels.place+' · Colocar';
-      place.title=placing==='draft'?'Coloca todas las unidades trazadas':placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
-      stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
-      stow.title=placing?'Descartar el plano y guardar la pila':'Guardar una unidad · '+labels.stow+' | Recoger varias · mantén '+labels.sweep+' y pasa la mira';
-      if(equipped?.startsWith('wincha-')){place.textContent=labels.place+' · Tomar';place.title='Sacar la huincha y moverla con la mira';}
+      const label=(binding,action)=>labels.touch?action:binding+' · '+action;
+      place.textContent=equipped==='tube'?'Trazar tubería':placing==='draft'?label(labels.stow,'Rellenar'):label(labels.place,'Colocar');
+      place.title=placing==='draft'?'Coloca todas las unidades trazadas':labels.touch||placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
+      stow.textContent=placing?'Cancelar':label(labels.stow,'Guardar');
+      stow.title=placing?'Descartar el plano y guardar la pila':labels.touch?'Guardar la pieza o dejar las manos libres':'Guardar una unidad · '+labels.stow+' | Recoger varias · mantén '+labels.sweep+' y pasa la mira';
+      if(equipped?.startsWith('wincha-')){place.textContent=label(labels.place,'Tomar');place.title='Sacar la huincha y moverla con la mira';}
       if(!placing&&equipped?.startsWith('family-')){
         const packed=actions.describe(equipped)?.packedItem;
-        place.textContent=labels.place+' · '+(packed?'Colocar':'Abrir');place.title=packed?'Colocar con la guía':'Abrir la familia';
+        place.textContent=label(labels.place,packed?'Colocar':'Abrir');place.title=packed?'Colocar con la guía':'Abrir la familia';
       }
     }
     live.addEventListener('webglcontextlost',event=>{event.preventDefault();renderer=null;lastKind=null;});
