@@ -25,10 +25,10 @@
     const live=element('canvas','pocket-live-model');
     live.width=live.height=192;live.setAttribute('aria-hidden','true');
     let renderer,appearance,cargoColor,lastKind=null,lastTime=-Infinity;
-    function render(kind,angle){
+    function render(kind,angle,moving=false){
       if(renderer===undefined)renderer=actions.createRenderer(live);
       if(!renderer)return false;
-      renderer(kind,angle,cargoColor);return true;
+      renderer(kind,angle,cargoColor,moving);return true;
     }
     // Each material is rendered once for all its cells. Only the hand or the
     // inventory inspector needs a moving camera-space view between changes.
@@ -62,7 +62,7 @@
       if(live.parentNode!==host){host.append(live);lastKind=null;}
       if(lastKind===kind&&(reducedMotion.matches||time-lastTime<50))return;
       const angle=reducedMotion.matches?0:.26*Math.sin(time/2500);
-      if(render(kind,angle)){lastKind=kind;lastTime=time;}
+      if(render(kind,angle,true)){lastKind=kind;lastTime=time;}
     }
     function updateDetail(){
       const kind=inspectedKind();
@@ -73,7 +73,7 @@
       }
       hint.textContent=chosen?name(chosen)+' · Elige una casilla de destino.':'Arrastra la pila a otra casilla o toca el origen y el destino.';
       free.disabled=!equipped;
-      if(storage)deposit.disabled=!storage.canDeposit||!chosen||chosen==='tube';
+      if(storage)deposit.disabled=!storage.canDeposit||!chosen||(chosen==='tube'||chosen?.startsWith('wincha-'));
     }
     function showMembers(){
       const detail=rowFor(selectedRow)?.detail;
@@ -135,7 +135,7 @@
       if(!next.rows.length)byId('pocket-container-count').textContent+=' · Vacío';
       familyAction.hidden=!next.familyAction;familyAction.textContent=next.familyAction;
       byId('pocket-shelf-family').hidden=!next.inspect;
-      deposit.disabled=!next.canDeposit||!chosen||chosen==='tube';
+      deposit.disabled=!next.canDeposit||!chosen||(chosen==='tube'||chosen?.startsWith('wincha-'));
     }
     members.addEventListener('toggle',showMembers);
     familyAction.addEventListener('click',()=>actions.familyAction());
@@ -270,6 +270,7 @@
       place.title=placing==='draft'?'Coloca todas las unidades trazadas':placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
       stow.textContent=placing?'Cancelar':labels.stow+' · Guardar';
       stow.title=placing?'Descartar el plano y guardar la pila':'Guardar una unidad · '+labels.stow+' | Recoger varias · mantén '+labels.sweep+' y pasa la mira';
+      if(equipped?.startsWith('wincha-')){place.textContent=labels.place+' · Tomar';place.title='Sacar la huincha y sostenerla con la mano';}
       if(!placing&&equipped?.startsWith('family-')){
         const packed=actions.describe(equipped)?.packedItem;
         place.textContent=labels.place+' · '+(packed?'Colocar':'Abrir');place.title=packed?'Colocar con la guía':'Abrir la familia';

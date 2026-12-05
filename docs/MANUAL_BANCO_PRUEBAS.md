@@ -16,12 +16,23 @@ Sigue una pieza desde la toma hasta la boca neumática. El brazo del riel la rec
 
 La cinta final empieza con una batería al 10 %. Un segundo dron retira esa batería, la devuelve al rack conectado al depósito y lleva una cargada a la cara superior de la base de la cinta. Para montar este mismo servicio en el banco, deja libre el espacio de vuelo entre el rack y la cinta, instala una pinza inferior y una batería en el dron y elige **Asignar dron de baterías a una cinta** desde el menú del rack. El servicio usa baterías de nivel I, busca un repuesto con al menos 85 % y reserva una bahía libre para devolver la usada cuando su carga baja al 14 %. En el editor de rutas aéreas, **Tomar carga** espera a que la pinza agarre físicamente un objeto y **Soltar carga** lo libera en el destino.
 
+## Aplanadora de huinchas
+
+Abre **Tienda → Equipo → Aplanadora de huinchas** con un diamante en la mochila. Apunta a una pared, ajusta la altura con la rueda y confirma la instalación. El diamante queda en la punta del pistón. Si desmontas la máquina vacía, lo recuperas.
+
+1. Haz clic en los encajes inferiores para cargar Q-bits sueltos de la mochila. También puedes acercar un cubo que tengas en la mano. Elige uno de los cuatro botones de longitud. Cada cubo aporta cuatro caras, así que una tanda entrega una sola huincha de 4, 8, 12 o 16 caras.
+2. Pulsa **Marcha** para fabricar una tira o activa **Automático** para repetir la longitud elegida mientras haya material. Los cubos suben de uno en uno por las dos compuertas del pedestal. Después de cada bajada del pistón, el plano se despliega y entra en la ranura interior. La máquina guarda hasta cuatro huinchas terminadas y las entrega por orden.
+3. **Haz clic en la huincha que asoma de la ranura para tomarla con la mano.** Camina o gira para ver cómo cuelga. Con un clic la sueltas en el piso. Apunta a cualquier tramo para volver a tomarla. **H** o **clic secundario** la guardan en la mochila. Para sacarla otra vez, selecciónala en la barra y haz clic.
+4. Puedes guardar la partida a mitad de la fabricación, con una tira en la ranura, en la mano o en el piso. Cada tira conserva los Q-bits que utilizaste.
+
+[Ver la fabricación y la recogida a mano en el banco de pruebas](mediciones/aplanadora-huinchas/ciclo-y-agarre.mp4).
+
 ## Oruga cúbica
 
-Coloca **Tienda → Mecanismos → Chasis para orugas** en el banco o monta tus propios rotores sobre un chasis rígido. Cada costado necesita al menos dos ruedas del mismo tamaño, con los ejes paralelos y los cubos en el mismo plano lateral. Puedes añadir ruedas entre los extremos o a otra altura. Recoge Q-bits sueltos con **Ctrl**. Cada uno aporta una tira de cuatro caras.
+Coloca **Tienda → Mecanismos → Chasis para orugas** en el banco o monta tus propios rotores sobre un chasis rígido. Cada costado necesita al menos dos ruedas del mismo tamaño, con los ejes paralelos y los cubos en el mismo plano lateral. Puedes añadir ruedas entre los extremos o a otra altura. Guarda las huinchas que hayas fabricado en la aplanadora. El montaje se inicia desde la rueda que elijas.
 
 1. Detén el mecanismo. Haz clic secundario en cualquier rueda del costado, incluso una intermedia, y elige **Construir → Calcular cinta de oruga**. En pantalla táctil, abre **Acciones**. El presupuesto indica cuántos rotores abarca, cuánto separa los ejes extremos y cuántos Q-bits necesitas.
-2. Elige **Fijar primera punta**. Arrastra la punta por el contorno o mueve **Tender** y pulsa **Unir tramo**. **Punta izquierda / derecha** cambia el extremo que estás tendiendo. Cada cuatro caras se acopla un Q-bit completo.
+2. Elige **Fijar primera punta**. Arrastra la punta por el contorno o mueve **Tender** y pulsa **Unir huincha**. **Punta izquierda / derecha** cambia el extremo que estás tendiendo. Cada orden acopla una tira entera. Si tienes varias, selecciona la longitud que quieres usar en la barra.
 3. Pulsa **Cerrar oruga** cuando las puntas se encuentren. Monta el otro costado y pulsa **Iniciar marcha** una vez. **Invertir marcha** invierte todas las orugas del vehículo y **Detener marcha** las detiene. También puedes dar estas órdenes desde una rueda, el chasis o los controles de rotores de la tableta. **Alt** ilumina las flechas.
 4. Si agregas rotores a un costado ya equipado, vuelve a **Calcular cinta de oruga**, elige **Ampliar a … rotores** y pulsa **Ampliar oruga**. Los tramos instalados pasan al contorno nuevo. Completa los que indique el presupuesto y vuelve a cerrar.
 5. Para recorrer una ruta, detén el chasis con ambos costados cerrados. Vincula su receptor al trayecto terrestre como en un mecanismo de ruedas. El panel del receptor muestra el inicio y la llegada con espacio para que el chasis gire junto a las balizas. Si un tramo atraviesa una baliza, gira su cara o mueve un punto del trazado. El controlador regula por separado la velocidad de cada costado, redondea las curvas de paso, respeta las paradas y usa la reversa cuando el trayecto vuelve sobre el tramo anterior.
