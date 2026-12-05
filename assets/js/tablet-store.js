@@ -88,7 +88,7 @@
    busy=true;
    try{
     const result=hooks.buy(item.id,destinationFor(item),item);
-    root.QBitsUIAudio?.feedback(event,result.ok?'ui-confirm':'ui-error');
+    root.QBitsUIAudio?.feedback(event,result.ok?(result.sound||'ui-confirm'):'ui-error');
     if(hooks.visible())refresh();
     message.textContent=result.message||'';
    }finally{busy=false;}

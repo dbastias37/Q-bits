@@ -76,8 +76,8 @@
   function loadScript(path) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      const updated = /\/(game|settings|preferences|context-menu|radial-menu|tablet-store|touch-navigation)\.js$/.test(path);
-      script.src = path + (updated ? '?v=20261205-audio-2' : '?v=20261204-huincha-agarre-2');
+      const updated = /\/(game|settings|preferences|context-menu|radial-menu|tablet-store|inventory-view|touch-navigation)\.js$/.test(path);
+      script.src = path + (updated ? '?v=20261205-audio-3' : '?v=20261204-huincha-agarre-2');
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);

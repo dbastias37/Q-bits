@@ -40,7 +40,7 @@ function setup(missing) {
   }};
 }
 
-test('each audible Ogg is decoded once and both menus share the recorded hover', async () => {
+test('each Ogg is decoded once and contextual hover uses the action click recording', async () => {
   const {audio, requests, starts, ctx, gesture} = setup();
   await Promise.all([audio.preload(), audio.preload()]);
   assert.equal(requests.length, 15);
@@ -54,7 +54,10 @@ test('each audible Ogg is decoded once and both menus share the recorded hover',
   audio.play('ui-hover');
   ctx.currentTime += .3;
   audio.play('context-hover');
-  assert.deepEqual(starts, ['context-hover', 'context-hover']);
+  assert.equal(audio.getState().active, 'context-hover');
+  audio.play('context-click');
+  audio.play('context-hover');
+  assert.deepEqual(starts, ['context-hover', 'context-click', 'context-click']);
 });
 
 test('actions preempt hover and ticks, and focus loss or mute cuts the active voice', async () => {
@@ -93,16 +96,16 @@ test('one unavailable clip leaves the other cues playable', async () => {
   assert.deepEqual(starts, ['ui-back']);
 });
 
-test('a fast sweep shares one pickup attack and an intentional drop can follow immediately', async () => {
+test('an inventory sweep plays drop once and a placement can play pickup immediately', async () => {
   const {audio, starts, ctx, gesture} = setup();
   await audio.preload(); await gesture();
-  audio.play('qbit-pickup');
+  audio.play('qbit-stow');
   ctx.currentTime += .05;
-  audio.play('qbit-pickup');
-  audio.play('qbit-drop');
-  assert.deepEqual(starts, ['qbit-pickup','qbit-drop']);
+  audio.play('qbit-stow');
+  audio.play('qbit-place');
+  assert.deepEqual(starts, ['qbit-drop','qbit-pickup']);
   audio.configure({uiSounds:false, uiVolume:65});
-  audio.play('qbit-pickup'); audio.play('qbit-drop');
+  audio.play('qbit-stow'); audio.play('qbit-place');
   assert.equal(starts.length,2);
 });
 

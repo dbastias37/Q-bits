@@ -87,6 +87,7 @@
       selectedRow=key;
       for(const [id,cell] of rowButtons)cell.button.setAttribute('aria-pressed',String(id===key));
       withdraw.disabled=!rowFor(key);
+      withdraw.dataset.uiSound=key==='qbit'?'handled':'ui-click';
       showMembers();
     }
     function updateStorage(next){

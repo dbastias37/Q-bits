@@ -59,15 +59,17 @@ test('selection, compound drag, failed pickup and cancelled input each keep thei
  assert.equal(t.getHeld(),null);assert.deepEqual(heard,['game-click-primary']);
 });
 
-test('taking an explicit grip, stowing it, and storing a loose cube only announce completed pickups',()=>{
+test('stowing loose and held cubes and placing from the hotbar each announce one completed transfer',()=>{
  const game=setupAudio(),{t,doc,heard}=game;
  const g=t.addQubit([0,1,0]);aim(t,g);t.grabQubit(t.aimQubit());
  assert.deepEqual(heard.splice(0),['qbit-pickup']);
  const stow=()=>tap(game,'KeyH');
- stow();assert.equal(t.getPocket().qbits.length,1);assert.deepEqual(heard.splice(0),[]);
+ stow();assert.equal(t.getPocket().qbits.length,1);assert.deepEqual(heard.splice(0),['qbit-stow']);
  const b=t.addQubit([0,1,0]);aim(t,b);stow();
- assert.equal(t.getPocket().qbits.length,2);assert.deepEqual(heard.splice(0),['qbit-pickup']);
+ assert.equal(t.getPocket().qbits.length,2);assert.deepEqual(heard.splice(0),['qbit-stow']);
  stow();assert.deepEqual(heard,[]);
+ t.farmPocketSelect('qbit');t.setLook({yaw:0,pitch:-.85});
+ click(game);assert.equal(t.getPocket().qbits.length,1);assert.deepEqual(heard.splice(0),['qbit-place']);
  assert.equal(doc.pointerLockElement,t.canvas);
 });
 

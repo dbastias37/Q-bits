@@ -9,6 +9,13 @@
   ];
   const controls = 'button,summary,select,input,[role="button"],[role="tab"],[role="switch"],#context-dismiss';
   const quietInput = new Set(['ui-hover', 'context-hover', 'ui-tick']);
+  // Keep the interaction's priority even when two interactions share a recording.
+  const recordingFor = new Map([
+    ['ui-hover', 'context-hover'], // The supplied ui-hover.ogg is silent.
+    ['context-hover', 'context-click'],
+    ['qbit-stow', 'qbit-drop'],
+    ['qbit-place', 'qbit-pickup']
+  ]);
 
   function create(host) {
     const doc = host.document;
@@ -55,8 +62,7 @@
     }
 
     function play(id) {
-      // The supplied ui-hover.ogg contains digital silence. Both menus use the same recorded hover.
-      const buffer = buffers.get(id === 'ui-hover' ? 'context-hover' : id);
+      const buffer = buffers.get(recordingFor.get(id) || id);
       if (!unlocked || !enabled || !volume || doc.hidden || doc.hasFocus?.() === false || !buffer) return;
       if (context.state !== 'running') {
         // A first tap may finish unlocking just after click. Never replay an old gesture.
@@ -66,8 +72,8 @@
       if (!quietInput.has(id)) cancelHover();
       const now = context.currentTime;
       if (quietInput.has(id) && (now < nextLightCue || (voice && !quietInput.has(voice.id) && now < voice.protectUntil))) return;
-      // A Ctrl sweep can collect several cubes in consecutive simulation steps.
-      if (id === 'qbit-pickup' && voice?.id === id && now < voice.protectUntil) return;
+      // A sweep or a multi-slot machine action can move several cubes at once.
+      if ((id === 'qbit-stow' || id === 'qbit-place') && voice?.id === id && now < voice.protectUntil) return;
       stop();
       const source = context.createBufferSource(), gain = context.createGain();
       source.buffer = buffer;

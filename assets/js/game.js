@@ -10713,6 +10713,7 @@ function crawlerRelease(t,recover=true){
  if(!recover)return;
  for(const w of plan.wheels){w.rotor.enabled=false;w.rotor.driveVelocity=0;w.rotor.actualRpm=0;w.rotor.constraint?.disableMotor();w.g.body.wakeUp();}
  const dropped=crawlerLooseParts(t).filter((p,i)=>recover==='floor'||!farmPocketReceiveQbit(t.stock[i]));
+ if(dropped.length<t.stock.length)playQbitCue('qbit-stow');
  if(dropped.length)disassemblyJobs.push({parts:dropped,cursor:0,origin:pos.clone(),active:[],search:0});
  crawlerChanged();
 }
@@ -13648,7 +13649,7 @@ function storeReceive(offer,destination,parts,sourceInventory,plan){
   return fail('Las piezas reservadas cambiaron. Revisa de nuevo el pedido.');
  }
  farmPocketDirty=true;redraw=true;noteSaveActivity();
- return {ok:true,message:offer.title+' · '+(destination==='pocket'?'guardado en la mochila.':'guardado en la '+offer.destinations.find(d=>d.id===destination).name.toLowerCase()+'.')};
+ return {ok:true,sound:unit?'qbit-stow':'ui-confirm',message:offer.title+' · '+(destination==='pocket'?'guardado en la mochila.':'guardado en la '+offer.destinations.find(d=>d.id===destination).name.toLowerCase()+'.')};
 }
 function storeDeliver(offer,destination){
  if(!automationMission){
@@ -13672,7 +13673,7 @@ function storeDeliver(offer,destination){
   automationMission.materialIds=[...new Set([...(automationMission.materialIds||[]),...tx.ids])];
  }
  missionObserve();missionRender(true);
- const saved=missionSave();return saved.ok?delivery:{ok:true,message:delivery.message+' '+(saved.error||'Guardado pendiente.')};
+ const saved=missionSave();return saved.ok?delivery:{...delivery,message:delivery.message+' '+(saved.error||'Guardado pendiente.')};
 }
 function storeConsume(key){
  if(storeFixtureStock(key)!==null||automationMission)return;
@@ -21899,6 +21900,7 @@ function transferStorage(direction,key,whole=false,destination=null){
    else{cell.items=cell.items.filter(i=>!spent.has(i));if(!cell.items.length)cell.category=null;}
   }
   if(target)minerals.movePocketStack(playerPocket,addedKey,destination.area,destination.index);
+  if(unit)playQbitCue('qbit-stow');
  }else return false;
  if(cell&&ctx.shelf)shelfPreviewMesh(ctx.shelf,ctx.index,null);
  storageChanged();return true;
@@ -22098,7 +22100,6 @@ function pocketStowUnit(target,contextual,sweeping){
  const kind=pocketUnitKind(target),equipped=playerPocket.selected;
  // Ordinary secondary click keeps the haul orders for a freestanding cargo.
  if(!kind||kind==='cargo'&&contextual&&!sweeping||held&&(held.family||held.items?.length>1))return false;
- const alreadyPicked=held?.qbitGrip&&held.g===target&&!held.pickupPress;
  if(kind==='qbit'){
   const p=target.parts[0];
   if(!farmPocketReceiveQbit({id:p.id,shape:p.shape,weight:p.weight,mood:copyMood(p.mood),fromRoom:true}))return false;
@@ -22121,7 +22122,7 @@ function pocketStowUnit(target,contextual,sweeping){
  pendingPickup=null;quietCanvas=null;redraw=true;
  farmPickupCounts.set(kind,(farmPickupCounts.get(kind)||0)+1);
  if(!sweeping){
-  if(kind==='qbit'&&!alreadyPicked)playQbitCue('qbit-pickup');
+  if(kind==='qbit')playQbitCue('qbit-stow');
   farmShowPickupReceipt();announce(minerals.pocketName(kind)+' · al inventario');
  }
  return true;
@@ -22165,7 +22166,7 @@ function updatePocketSweep(releasing=false){
  for(const unit of collect)if(pocketStowUnit(unit,true,true)){
   stored=true;if(!unit.body.cargoRef)storedQbit=true;
  }
- if(storedQbit)playQbitCue('qbit-pickup');
+ if(storedQbit)playQbitCue('qbit-stow');
  if(stored){farmShowPickupReceipt();farmPocketRender();}
 }
 function closeStoragePane(){
@@ -22274,7 +22275,7 @@ function farmPocketDeploy(kind,poses,host=null){
   }
   playerPocket.qbits.splice(0,records.length);
   if(host&&!host.body.cargoRef)pendingCanvasClick=null;
-  else playQbitCue('qbit-drop');
+  else playQbitCue('qbit-place');
  }else{
   const added=[];
   for(const [i,record] of records.entries()){
@@ -22724,7 +22725,7 @@ function pressLoad(p,i,g=null){
   part=playerPocket.qbits.find(m=>m.id!==story.guideId&&QBitsCrawler.material(m)&&(!automationMission||m.mood.automation?.role==='construction'));
   if(!part||!farmPocketConsume('qbit',part))return false;
  }
- p.slots[i]=part;crawlerChanged();return true;
+ p.slots[i]=part;if(!g)playQbitCue('qbit-place');crawlerChanged();return true;
 }
 function looseItemGripPoint(distance){
  const dir=direction(),reach=clamp(puzzleRayLimit(distance,dir)-.012,.18,distance);
@@ -22881,7 +22882,9 @@ function pressMenu(p){
   }});
  if(p.output)items.push({path:'contents',label:'Tomar huincha',run:()=>pressUse({bed:p,target:'outlet'})});
  if(p.slots.some(Boolean))items.push({path:'contents',label:'Recuperar cubos en espera',run:()=>{
+  const before=playerPocket.qbits.length;
   for(let i=0;i<4;i++)if(p.slots[i]&&farmPocketReceiveQbit(p.slots[i]))p.slots[i]=null;
+  if(playerPocket.qbits.length>before)playQbitCue('qbit-stow');
   crawlerChanged();farmInform(pressStatus(p));
  }});
  if(!p.job&&!p.output&&!p.slots.some(Boolean))items.push({path:'contents',label:'Desmontar y recuperar diamante',run:()=>{
@@ -23428,6 +23431,7 @@ function farmWallInsertWorker(bed,index,g=null){
   g=makeGroup([{...part,p:farmWallPoint(bed,x,y,minerals.cabinet.socketZ),q:farmWallQuaternion(bed)}]);
   if(!g)return false;
   if(!farmPocketConsume('qbit',part)){removeGroup(g);return false;}
+  playQbitCue('qbit-place');
  }
  farmWallPinWorker(bed,index,g);farmFocus=bed;
  if(bed.crew.every(Boolean)&&bed.phase==='forming')bed.phase='charging';
@@ -23458,6 +23462,7 @@ function farmWallCollect(bed,all=false,oreIndex=null,automatic=false){
  }
  if(paid){
   bed.rewardQueue.splice(0,paid);bed.available=bed.rewardQueue.length;
+  playQbitCue('qbit-stow');
   farmPickup(bed,'qbit',minerals.cabinet.rewardSlot,paid);
  }
  if(bed.dropTime>=1.25)while(bed.dispenser.length&&(all||!moved)){
