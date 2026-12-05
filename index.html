@@ -225,7 +225,8 @@ body[data-booting='true'] #main-screen.cube-menu{visibility:visible;z-index:121;
 @font-face{font-family:Tengoku;src:url('assets/fonts/tengoku/Tengoku.ttf') format('truetype');font-weight:400;font-style:normal;font-display:swap;}
 @font-face{font-family:"Spaceman UI";src:url('assets/fonts/spaceman/spaceman-Regular.ttf?v=b2cc1dd9') format('truetype');unicode-range:U+20-21, U+27-29, U+2B-3B, U+3D, U+3F-5C, U+5F-7B, U+7D, U+A0-A1, U+B4, U+BF, U+C1, U+CD, U+D1, U+D3, U+DA, U+E1, U+E4, U+E9, U+ED, U+F1, U+F3, U+F6-F7, U+FA, U+FC, U+2010, U+2014, U+201C-201D;font-weight:400;font-style:normal;font-display:swap;}
 :root{--font-menu:"Spaceman UI",system-ui,sans-serif;--font-npc:Tengoku,system-ui,sans-serif;--font-title:"LED Calculator",system-ui,sans-serif;--font-info:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;}
-.game-screen h1.game-title{font:400 clamp(72px,14vw,150px)/1.2 var(--font-title);letter-spacing:.02em;padding:0;margin:12px 0 16px;max-width:95%;color:#18201c;font-synthesis:none;}
+.game-screen h1.game-title{font:400 clamp(72px,14vw,150px)/1.2 var(--font-title);letter-spacing:.02em;padding:0;margin:12px 0 16px;max-width:95%;color:#18201c;font-synthesis:none;white-space:nowrap;}
+.game-title .title-ending{margin-inline-start:-.1em;}
 
 .game-screen h2,#panel h2,#completion-panel h2{font-family:var(--font-menu);font-weight:400;font-synthesis:none;letter-spacing:0;line-height:1.5;text-align:center;max-width:min(720px,90vw);overflow-wrap:anywhere;}
 .game-screen h2{font-size:clamp(18px,3vw,28px);}
@@ -370,7 +371,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <div id="scene-veil" aria-hidden="true"></div><div id="eye-top" aria-hidden="true"></div><div id="eye-bottom" aria-hidden="true"></div>
   <section id="main-screen" class="game-screen" hidden aria-label="Menú principal">
     <button id="title-qbit" class="title-emblem" aria-label="Saludar al Q-bit"><div class="portrait-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div></button><div id="title-greeting" hidden role="status"></div>
-    <p class="eyebrow">CADA PIEZA CUENTA</p><h1 aria-label="Q-bits" class="game-title">Q-bits</h1><p class="menu-subtitle">Todo comienza con un encuentro.</p>
+    <h1 aria-label="Q-bits" class="game-title">Q-bi<span class="title-ending">ts</span></h1>
     <div class="menu-actions"><button id="main-play" class="primary">Campaña <span class="menu-arrow" aria-hidden="true"></span></button><button id="main-continue" hidden>Continuar</button><button id="main-levels">Seleccionar nivel</button><button id="main-missions" type="button">Misiones A · C</button><button id="main-lab">Banco de pruebas</button><button id="main-plant" type="button">Demo · Planta autónoma</button><button id="main-benchmark" type="button">Benchmark</button><button id="main-saves" type="button">Partidas guardadas</button><button id="main-codex">Archivo de materia</button><button id="main-settings">Configuración</button></div>
     <small class="menu-foot">Versión de pruebas · Teclado y mouse<br>P abre las herramientas · º ir a Despertar</small>
   </section>
@@ -389,7 +390,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <section id="saves-screen" class="game-screen frosted" hidden role="dialog" aria-modal="true" aria-labelledby="saves-title" aria-describedby="saves-browser-note">
     <div class="saves-shell">
       <header class="saves-header">
-        <p class="eyebrow">CADA PIEZA CUENTA</p>
         <h2 id="saves-title">Partidas guardadas</h2>
         <p id="saves-browser-note" class="saves-intro">Tus partidas se guardan en este navegador. Elige dónde continuar o empieza una nueva partida.</p>
       </header>
@@ -1113,7 +1113,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
    </div>
    <div id="settings-confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="settings-confirm-title"><div class="settings-confirm-card"><h3 id="settings-confirm-title">¿Salir sin guardar?</h3><p>Tienes cambios pendientes en la configuración.</p><div class="settings-confirm-actions"><button id="settings-keep" type="button">Seguir editando</button><button id="settings-discard" type="button">Salir sin guardar</button><button id="settings-confirm-save" type="button">Guardar y salir</button></div></div></div>
   </section>
-  <script src="assets/js/opening.js?v=20261116-block-joins-1" defer></script>
+  <script src="assets/js/opening.js?v=20261205-titulo-1" defer></script>
   <script src="assets/js/servo-panel.js?v=20261119-marcha-2" defer></script>
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261203-tubos-3" defer></script>

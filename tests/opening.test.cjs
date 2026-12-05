@@ -15,12 +15,27 @@ test('the title has one independently addressable cube for each of its 69 font d
   assert.notEqual(opening.makePieces()[0].target[0], 100, 'instances must not modify font data');
 });
 
+test('the cube title leaves the same gap on both sides of the i', () => {
+  const columns = [...new Set(opening.fontDots().map(([x]) => x))].sort((a, b) => a - b);
+  const pitch = columns[1] - columns[0];
+  const gaps = columns.slice(1).map((x, index) => x - columns[index])
+    .filter(distance => distance > 1.5 * pitch);
+  assert.equal(gaps.length, 5, 'six glyphs have five gaps');
+  assert.ok(Math.abs(gaps[2] - gaps[3]) < .002, 'b–i and i–t match');
+});
+
 for (const rate of [30, 60, 120]) test(`all cubes physically settle before the glow at ${rate} FPS`, () => {
   const pieces = opening.makePieces(), step = 1 / rate;
-  for (let frame = 1; frame <= Math.ceil(40 * rate); frame++) opening.updatePieces(pieces, frame * step, step);
-  assert.equal(pieces.filter(p => p.settled).length, 69);
+  const targets = pieces.map(p => [...p.target]);
+  for (let frame = 1; frame <= 40 * rate; frame++) {
+    opening.updatePieces(pieces, frame * step, step);
+    const remaining = pieces.filter(p => !p.settled || p.home).length;
+    assert.notEqual(remaining, 1, 'the final cube must not be left rolling alone');
+    if (!remaining) break;
+  }
+  assert.equal(pieces.filter(p => p.settled && !p.home).length, 69);
   for (const p of pieces) {
-    assert.ok(Math.hypot(...p.p.map((v, i) => v - p.target[i])) < .012);
+    assert.ok(Math.hypot(...p.p.map((v, i) => v - targets[p.id][i])) < .012);
     assert.ok([...p.p, ...p.v, p.angle].every(Number.isFinite));
   }
   for (let i = 0; i < pieces.length; i++) for (let j = i + 1; j < pieces.length; j++) {
@@ -61,13 +76,14 @@ test('one continuous flight lands on the menu without a projection jump',()=>{
 });
 
 test('reduced motion removes the orbit and banking while keeping the same menu landing',()=>{
+ assert.equal(opening.TIMING.reducedFlight,2.5);
  const target=[0,.1675,0];
  for(const t of [0,.2,.5,.8,1]){const c=opening.flightCamera(t,.45,target,true);assert.equal(c.eye[0],0);assert.equal(c.eye[2],0);assert.equal(c.roll,0);}
  assert.deepEqual(opening.flightCamera(1,.45,target,true).eye,opening.flightCamera(1,.45,target,false).eye);
 });
 
 test('descending spiral completes one calm orbit with zero bank and no radial or vertical reversals',()=>{
- assert.equal(opening.TIMING.flight,9.5);assert.equal(opening.TIMING.menuReveal,1.2);
+ assert.equal(opening.TIMING.flight,8);assert.equal(opening.TIMING.menuReveal,1.2);
  const target=[-.4408,.1675,0];
  for(const aspect of [.45,1,16/9,3]){
   let last=null,peakSpeed=0,quadrants=new Set();
@@ -89,9 +105,15 @@ test('descending spiral completes one calm orbit with zero bank and no radial or
 
 test('one population approaches together, keeps rolling sweeps apart, and completes without a delayed Q batch',()=>{
  const pieces=opening.makePieces(),half=.335/2;let finished=null;
+ const targets=pieces.map(p=>[...p.target]),arrived=new Set();
  const halfWidth=(p,axis)=>half*(Math.abs(p.rollAxis[axis===0?2:0])>.1?Math.abs(Math.sin(p.rollAngle))+Math.abs(Math.cos(p.rollAngle)):1);
  for(let frame=1;frame<=60*24;frame++){
   opening.updatePieces(pieces,frame/60,1/60);
+  for(const p of pieces){
+   const home=targets[p.id];
+   if(Math.hypot(p.p[0]-home[0],p.p[2]-home[2])<.001)arrived.add(p.id);
+   if(p.yieldFor)assert.ok(arrived.has(p.id),'only a cube already at its letter may step aside');
+  }
   if(frame===120)for(const p of pieces)assert.ok(Math.hypot(p.p[0]-p.start[0],p.p[2]-p.start[2])>.01,'every cube, including Q, approaches within the same opening interval');
   for(let i=0;i<pieces.length;i++)for(let j=i+1;j<pieces.length;j++){
    const a=pieces[i],b=pieces[j],dx=Math.abs(a.p[0]-b.p[0])-halfWidth(a,0)-halfWidth(b,0),dz=Math.abs(a.p[2]-b.p[2])-halfWidth(a,2)-halfWidth(b,2);

@@ -4,6 +4,8 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco usa Cannon.js 0.6.2 y el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
+**Título y apertura, 5 de diciembre.** El espacio entre la «i» y la «t» se redujo un punto de LED Calculator en el menú y en la formación de 69 cubos. Solo las piezas que ya llegaron a su letra ceden el paso. Las dos últimas completan juntas su giro final. El vuelo hasta la pantalla blanca dura 8 segundos, o 2,5 con movimiento reducido.
+
 **Spaceman Regular, 4 de diciembre.** Los menús usan la fuente actualizada de `assets/fonts/spaceman/spaceman-Regular.ttf`, con «s» inicial minúscula. La regla de cobertura incluye los nuevos dibujos de Á, Í, Ó y Ú. É sigue usando la fuente de respaldo.
 
 **Aplanadora de huinchas de María Paz, 4 de diciembre.** La máquina mural usa un diamante y prensa entre uno y cuatro Q-bits por tira. En Chromium con WebGL 2 se cargaron los cuatro encajes y se siguió una tira de 16 caras desde la ranura hasta el piso y la mochila. La tira se toma por el tramo señalado, sigue la mira y se acerca o aleja con la rueda, como los cubos. También se recuperó la partida con la tira agarrada y se montó después por orden expresa desde la rueda. Las pruebas de lógica cubren cuatro longitudes, colas llenas y conservación de cada pieza. [Controles y grabación del juego](MANUAL_BANCO_PRUEBAS.md#aplanadora-de-huinchas).
