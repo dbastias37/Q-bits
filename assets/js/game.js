@@ -799,7 +799,7 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
  if(id==='primary'||id==='secondary'){
   if(hudInputActive){if(down&&id==='primary')window.qbitsSelectionHud?.activateFocused({toggle:ctrlDown(),source});return;}
   e.button=id==='primary'?0:2;
-  if(down)onCanvasMouseDown(e);else if(id==='primary'){if(event.cancelled){if(!story.preserveGrip){if(farmHand)farmDrop();releaseQubit(false);}}else onCanvasMouseUp(e);}return;
+  if(down)onCanvasMouseDown(e);else if(id==='primary'){if(event.cancelled){if(!story.preserveGrip){if(heldWinch?.pressed)dropWinch();if(farmHand)farmDrop();releaseQubit(false);}}else onCanvasMouseUp(e);}return;
  }
  if(!down){if(id==='radial'&&event.cancelled)closeUnitRadial(false);handleKeyUp(e);return;}
  if(id==='fullscreen'){toggleFullscreen();return;}
@@ -807,7 +807,7 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
  if(id==='select'&&storyActionAllowed()&&gameInputActive()){
   const hit=aimQubit();if(!hit)return;const rotor=rotorForPart(hit.part.id);if(rotor){toggleRotorSelection(rotor);announce(selectedRotors().length+' rotores seleccionados · clic derecho o P para controles');return;}clearRotorSelection();let team=selectedTeam();team=team.includes(hit.g)?team.filter(g=>g!==hit.g):[...team,hit.g];if(team.reduce((n,g)=>n+g.parts.length,0)>settings.maxSelect){announce('Máximo '+settings.maxSelect+' piezas seleccionadas');return;}multiSelection=team;selected=team.length?{g:team.includes(hit.g)?hit.g:team[0],part:team.includes(hit.g)?hit.part:team[0].parts[0]}:null;speech.nextHud=0;return;
  }
- if(id==='clear'&&storyActionAllowed()){if(farmHand)farmDrop();if(held)releaseQubit(false);clearSelection();return;}
+ if(id==='clear'&&storyActionAllowed()){if(heldWinch)dropWinch();if(farmHand)farmDrop();if(held)releaseQubit(false);clearSelection();return;}
  if((id==='near'||id==='far')&&storyLookAllowed()){
   if(farmPocketCanCycle())farmPocketCycle(id==='near'?-1:1,true);
   else handleWheel({...e,deltaY:0,distanceAction:id==='near'?-1:1});
@@ -9854,9 +9854,10 @@ function handleWheel(event){
  if(keys.has('KeyC')){
   event.preventDefault();posture.crouchHeight=clamp(posture.crouchHeight-Math.sign(event.deltaY)*.08,.42,1.15);redraw=true;return;
  }
- if(!farmGrip&&!held&&pocketWheel(event))return;
- const grip=farmGrip||held;if(!grip||!storyLookAllowed()||storySuspended()||story.transition)return;
- if(farmGrip)farmGrip.dragged=true;
+ const grip=farmGrip||held||heldWinch;
+ if(!grip&&pocketWheel(event))return;
+ if(!grip||!storyLookAllowed()||storySuspended()||story.transition)return;
+ if(grip.pressed)grip.dragged=true;
  event.preventDefault();grip.distance=clamp(grip.distance+(event.distanceAction??Math.sign(event.deltaY)*(savedPreferences.invertObjectDistance?1:-1))*.07,.3,2.5);redraw=true;
 }
 canvas.addEventListener('wheel',handleWheel,{passive:false});
@@ -12311,7 +12312,7 @@ function onCanvasMouseDown(event){
    return;
   }
  }
- if(event.button===0&&farmPocketSelected()&&farmPocketCanCycle()){pocketPlaceEquipped();return;}
+ if(event.button===0&&farmPocketSelected()&&farmPocketCanCycle()){pocketPlaceEquipped(true);return;}
  if(!held&&event.button===0&&(event.ctrlKey||event.metaKey||ctrlDown())&&gameInputActive()){
   const hit=aimQubit(4),rotor=hit&&rotorForPart(hit.part.id);
   if(rotor){toggleRotorSelection(rotor);announce(selectedRotors().length+' rotores seleccionados · clic derecho o P para crear un conjunto');}
@@ -12344,11 +12345,19 @@ function onCanvasMouseDown(event){
  }
  grabQubit();
 }
+function gripLookMoved(grip){return Math.abs(yaw-grip.yaw)+Math.abs(pitch-grip.pitch)>.035;}
+function releaseAfterDrag(grip){
+ grip.pressed=false;
+ return grip.dragged||gripLookMoved(grip)||performance.now()-grip.since>=180;
+}
 function onCanvasMouseUp(event){
  if(event.button===0&&storageContext&&!panel.hidden)return;
+ if(event.button===0&&heldWinch?.pressed){
+  if(releaseAfterDrag(heldWinch))dropWinch();
+  return;
+ }
  if(event.button===0&&farmGrip?.pressed){
-  const g=farmGrip;g.pressed=false;
-  if(g.dragged||performance.now()-g.since>=180){
+  if(releaseAfterDrag(farmGrip)){
    const hit=farmHit();
    if(hit?.target==='receiver')farmWallUse(hit);else if(hit==='tray')farmDeposit(farmHand);else farmDrop();
   }
@@ -21748,7 +21757,7 @@ function transferStorage(direction,key,whole=false,destination=null){
  const fail=message=>{ctx.message=message;farmPocketDirty=true;farmPocketRender();return false;};
  const cell=ctx.shelf?.cells[ctx.index],f=ctx.family,space=QBitsOrganizers.CAPACITY;
  if(direction==='deposit'){
-  if(press.lengthOf(key))return fail('Puedes tomar la huincha con la mano desde la mochila o la barra.');
+  if(press.lengthOf(key))return fail('Puedes sacar la huincha desde la mochila o la barra.');
   if(key==='tube')return fail('Equipa los módulos en la barra para trazar la tubería.');
   const record=farmPocketPeek(key);if(!record)return fail('Elige una pila de la mochila o de la barra.');
   if(f?.container==='mechanism')return fail('Este contenedor conserva un mecanismo completo.');
@@ -22135,9 +22144,9 @@ function farmPocketRender(){
  }
  if(visible||open)pocketView.draw();
 }
-function pocketPlaceEquipped(){
+function pocketPlaceEquipped(pressed=false){
  if(!pocketInPlay()||!panel.hidden||!menu.hidden||!commandMenu.hidden||held||farmHand||pocketToolBusy()||!farmPocketSelected())return false;
- if(press.lengthOf(farmPocketSelected()))return takePocketWinch(farmPocketSelected());
+ if(press.lengthOf(farmPocketSelected()))return takePocketWinch(farmPocketSelected(),pressed);
  if(farmPocketSelected()==='tube')return tubeOpenPlanner();
  const f=pocketFamily(farmPocketSelected());
  if(f)return f.packedItem?placePocketFamily(f):openStorage({family:f});
@@ -22648,36 +22657,46 @@ function pressLoad(p,i,g=null){
  }
  p.slots[i]=part;crawlerChanged();return true;
 }
-function winchHandPoint(){
- const {forward,right,up}=cameraBasis();
- return add(V(...camera),add(mul(forward,.43),add(mul(right,.12),mul(up,-.059))));
+function looseItemGripPoint(distance){
+ const dir=direction(),reach=clamp(puzzleRayLimit(distance,dir)-.012,.18,distance);
+ return add(V(...camera),mul(dir,reach));
 }
-function gripWinch(s,index){
+function gripWinch(s,index,distance,pressed=false){
  if(heldWinch||held||farmHand||!looseWinches.includes(s))return false;
- heldWinch=s;s.grip=index;s.asleep=false;s.rest=0;
+ clearSelection();heldWinch=s;s.grip=index;s.asleep=false;s.rest=0;
+ s.distance=clamp(distance??V(...camera).distanceTo(V(...s.nodes[index])),.3,2.5);
+ s.pressed=pressed;s.since=performance.now();s.dragged=false;s.yaw=yaw;s.pitch=pitch;
  if(playerPocket.selected)farmPocketSelect(null);
- crawlerChanged();announce('Huincha en la mano · clic para soltar · '+inputLabel('stowItem')+' o clic derecho para guardar');return true;
+ crawlerChanged();announce('Huincha · rueda para acercar o alejar · clic para soltar · '+inputLabel('stowItem')+' o clic derecho para guardar');return true;
 }
-function takePressWinch(p){
+function takePressWinch(p,hit,pressed=false){
  if(!pressCanUse(p)||heldWinch||held||farmHand||!p.output||press.issuing(p)||scenePartCount()+p.output.length>room.partLimit)return false;
  const lip=press.outlet,nodes=pressOutletCurve(p).map(([y,z])=>farmWallPoint(p,lip.x,lip.y+y,lip.z+z).toArray());
  const s=press.looseState(p.output,nodes,farmWallQuaternion(p).vmult(V(1,0,0)).toArray());
  looseWinches.push(s);p.output=p.queue.shift()||null;p.exitTime=p.output?0:press.issue;
- // Lift from the free end, preserving the emitted curve on the first frame.
- return gripWinch(s,nodes.length-1);
+ // A click grips the hinge nearest the pick. Menu pickup uses the free end.
+ let index=nodes.length-1;
+ if(hit?.point){
+  let nearest=Infinity;
+  for(let i=0;i<nodes.length;i++){
+   const gap=hit.point.distanceTo(V(...nodes[i]));
+   if(gap<nearest){nearest=gap;index=i;}
+  }
+ }
+ return gripWinch(s,index,hit?.distance,pressed);
 }
-function takePocketWinch(key){
+function takePocketWinch(key,pressed=false){
  const parts=farmPocketPeek(key);
  if(heldWinch||held||farmHand||!parts||scenePartCount()+parts.length>room.partLimit)return false;
- const hand=winchHandPoint(),right=cameraBasis().right,dir=V(-Math.sin(yaw),0,-Math.cos(yaw));
+ const distance=.8,hand=looseItemGripPoint(distance),right=cameraBasis().right,dir=V(-Math.sin(yaw),0,-Math.cos(yaw));
  const nodes=press.hanging(parts.length*4,Math.max(0,hand.y-.004)).map(([y,z])=>
-  V(clamp(hand.x+dir.x*z,-room.width/2+.004,room.width/2-.004),Math.max(.004,hand.y+y),clamp(hand.z+dir.z*z,-room.length/2+.004,room.length/2-.004)).toArray());
+  V(clamp(hand.x+dir.x*z,-room.width/2+.004,room.width/2-.004),clamp(hand.y+y,.004,room.height-.004),clamp(hand.z+dir.z*z,-room.length/2+.004,room.length/2-.004)).toArray());
  const item=press.looseState(parts,nodes,right.toArray());looseWinches.push(item);
- playerPocket.strips.splice(playerPocket.strips.indexOf(parts),1);pocketAfterUse(key);return gripWinch(item,0);
+ playerPocket.strips.splice(playerPocket.strips.indexOf(parts),1);pocketAfterUse(key);return gripWinch(item,0,distance,pressed);
 }
 function dropWinch(){
  if(!heldWinch)return false;
- heldWinch.grip=null;heldWinch.rest=0;heldWinch.asleep=false;heldWinch=null;
+ heldWinch.grip=null;heldWinch.distance=undefined;heldWinch.pressed=false;heldWinch.rest=0;heldWinch.asleep=false;heldWinch=null;
  crawlerChanged();announce('Huincha suelta · apunta a cualquier tramo para volver a tomarla.');return true;
 }
 function stowWinch(s=heldWinch){
@@ -22716,7 +22735,7 @@ function winchMouse(event){
  if(heldWinch){if(event.button===2)stowWinch();else dropWinch();return true;}
  if(held||farmHand||pocketToolBusy())return false;
  const hit=aimLooseWinch();if(!hit)return false;
- if(event.button===2)stowWinch(hit.s);else gripWinch(hit.s,hit.index);return true;
+ if(event.button===2)stowWinch(hit.s);else gripWinch(hit.s,hit.index,hit.distance,true);return true;
 }
 function tickLooseWinches(dt){
  // The free links have no independent Cannon bodies. A fixed 60 Hz controller
@@ -22731,7 +22750,8 @@ function tickLooseWinches(dt){
    scratch.set(p[0]-desk.p.x,p[1]-desk.p.y,p[2]-desk.p.z);inv.vmult(scratch,scratch);
    return Math.abs(scratch.x)<desk.surfaceHalf.x&&Math.abs(scratch.z)<desk.surfaceHalf.z?desk.p.y+.002:floorY;
   }:null};
- const hand=heldWinch&&winchHandPoint().toArray(),axis=heldWinch&&cameraBasis().right.toArray();
+ const hand=heldWinch&&looseItemGripPoint(heldWinch.distance).toArray(),axis=heldWinch&&cameraBasis().right.toArray();
+ if(heldWinch?.pressed&&gripLookMoved(heldWinch))heldWinch.dragged=true;
  while(winchClock>=1/60){
   winchClock-=1/60;
   for(const s of looseWinches){
@@ -22744,31 +22764,24 @@ function tickLooseWinches(dt){
   }
  }
 }
-let winchGloveMeshes=null;
-function drawWinchGlove(s){
- const joint=V(...s.nodes[s.grip]);if(joint.distanceTo(winchHandPoint())>.26)return;
- if(!winchGloveMeshes){
-  winchGloveMeshes=Object.entries(press.gloveGeometry()).map(([material,data])=>({
-   buffer:buffer(data),count:data.length/6,color:material==='cuff'?[.21,.27,.27,1]:[.38,.44,.42,1]}));
-  boundGeometry=null;
- }
- const rotation=Q();rotation.setFromEuler(pitch,yaw,0,'YXZ');
- for(const mesh of winchGloveMeshes)drawAsset(mesh,joint,rotation,V(1,1,1),mesh.color);
-}
 function drawLooseWinches(){
  for(const s of looseWinches){
   if(!renderSphereVisible(V(...s.nodes[0]),s.parts.length*.36+.065))continue;
   pressDrawRibbon(V(),Q(),s.nodes,s,s.revision,pressStreams,s.axis);
-  if(s===heldWinch)drawWinchGlove(s);
  }
 }
 function winchRecords(){
- return looseWinches.map(({parts,nodes,axis,grip})=>shelfClone({parts,nodes,axis,grip}));
+ return looseWinches.map(({parts,nodes,axis,grip,distance})=>
+  shelfClone({parts,nodes,axis,grip,...(grip===null?{}:{distance})}));
 }
 function restoreLooseWinches(records){
  for(const item of records||[]){
   const r=shelfClone(item),s=press.looseState(r.parts,r.nodes,r.axis);
-  looseWinches.push(s);if(r.grip!==null){heldWinch=s;s.grip=r.grip;}
+  looseWinches.push(s);
+  if(r.grip!==null){
+   heldWinch=s;s.grip=r.grip;
+   s.distance=r.distance??clamp(V(...camera).distanceTo(V(...r.nodes[r.grip])),.3,2.5);
+  }
  }
 }
 function pressStatus(p){
@@ -22797,7 +22810,7 @@ function pressMenu(p){
    let n=0;for(let i=0;i<4;i++)if(pressLoad(p,i))n++;
    farmInform(n?'Encajes cargados · '+n:'Necesitas Q-bits libres y encajes disponibles.');
   }});
- if(p.output)items.push({path:'contents',label:'Tomar huincha con la mano',run:()=>pressUse({bed:p,target:'outlet'})});
+ if(p.output)items.push({path:'contents',label:'Tomar huincha',run:()=>pressUse({bed:p,target:'outlet'})});
  if(p.slots.some(Boolean))items.push({path:'contents',label:'Recuperar cubos en espera',run:()=>{
   for(let i=0;i<4;i++)if(p.slots[i]&&farmPocketReceiveQbit(p.slots[i]))p.slots[i]=null;
   crawlerChanged();farmInform(pressStatus(p));
@@ -22808,11 +22821,12 @@ function pressMenu(p){
  }});
  openCommandMenu(farmWallPoint(p,0,0,.02),'Aplanadora · '+pressStatus(p),items);return true;
 }
-function pressUse({bed:p,target,index}){
+function pressUse(hit,pressed=false){
+ const {bed:p,target,index}=hit;
  if(target==='socket'){
   if(!pressLoad(p,index,held?.g))farmInform('Carga un Q-bit suelto en un encaje libre.');
  }else if(target==='outlet'){
-  if(!takePressWinch(p))farmInform(press.issuing(p)?'Espera a que termine de salir la huincha.':p.output?'Deja una mano libre y espacio para sacar la huincha.':'La ranura está esperando la tira.');
+  if(!takePressWinch(p,hit,pressed))farmInform(press.issuing(p)?'Espera a que termine de salir la huincha.':p.output?'Suelta el objeto que llevas y deja espacio para sacar la huincha.':'La ranura está esperando la tira.');
  }else if(['auto','run','size'].includes(target))pressControl(p,target,index);
  else pressMenu(p);
  return true;
@@ -22831,7 +22845,7 @@ function pressStripFor(plan){
 function pressHitLabel(hit){
  const p=hit.bed;
  if(hit.target==='socket')return 'Encaje '+(hit.index+1)+' · '+(p.slots[hit.index]||press.reserved(p,hit.index)?'ocupado':'clic para cargar un Q-bit');
- if(hit.target==='outlet')return p.output&&!press.issuing(p)?'Tomar huincha con la mano · '+4*p.output.length+' caras'+(p.queue.length?' · '+p.queue.length+' en reserva':''):'Ranura · '+pressStatus(p);
+ if(hit.target==='outlet')return p.output&&!press.issuing(p)?'Tomar huincha · '+4*p.output.length+' caras'+(p.queue.length?' · '+p.queue.length+' en reserva':''):'Ranura · '+pressStatus(p);
  if(hit.target==='size')return 'Unir '+(hit.index+1)+' · '+4*(hit.index+1)+' caras en una tira';
  if(hit.target==='auto')return p.automatic?'Cambiar a una tanda':'Activar automático';
  if(hit.target==='run')return 'Fabricar una tira · '+4*p.size+' caras';
@@ -23758,8 +23772,8 @@ function farmRotateGrip(){
 }
 function farmHeldPose(dt){
  if(!farmHand)return;
- const g=farmGrip,c=farmHand,eye=V(...camera),dir=direction(),reach=Math.max(.18,Math.min(g.distance,puzzleRayLimit(g.distance,dir)-.012));
- const offset=c.body.quaternion.vmult(g.local),p=sub(add(eye,mul(dir,reach)),offset),half=mul(cargoBounds(c).size,.5);
+ const g=farmGrip,c=farmHand;
+ const offset=c.body.quaternion.vmult(g.local),p=sub(looseItemGripPoint(g.distance),offset),half=mul(cargoBounds(c).size,.5);
  p.x=clamp(p.x,-room.width/2+half.x,room.width/2-half.x);p.z=clamp(p.z,-room.length/2+half.z,room.length/2-half.z);
  p.y=clamp(p.y,half.y+.001,room.height-half.y);
  const clipped=farmHandMove(c,p),delta=sub(add(clipped,offset),g.anchor.position),gap=delta.norm();
@@ -23772,7 +23786,7 @@ function farmHeldPose(dt){
  }
  updateHeldFaceTurn(dt,g);
  if(shiftDown()||g.faceTurn)applyOrientation(c,g.rotation);
- if(Math.abs(yaw-g.yaw)+Math.abs(pitch-g.pitch)>.035)g.dragged=true;
+ if(gripLookMoved(g))g.dragged=true;
 }
 function farmTick(dt,extraSeconds=0){
  if(!farmSceneActive()||simulationSuspended())return;
@@ -24077,8 +24091,8 @@ function farmWallHit(dir=direction()){
  }
  return best;
 }
-function farmWallUse(hit,all=false){
- if(hit.bed.diamond)return pressUse(hit);
+function farmWallUse(hit,all=false,pressed=false){
+ if(hit.bed.diamond)return pressUse(hit,pressed);
  const {bed,target,index}=hit;
  farmFocus=bed;
  if(target==='socket'){
@@ -24126,7 +24140,7 @@ function farmMouse(event){
    farmDrop();return true;
   }
   if(event.button===2)return wall.bed.diamond?pressMenu(wall.bed):farmMenu(wall.bed);
-  return farmWallUse(wall,event.shiftKey||shiftDown());
+  return farmWallUse(wall,event.shiftKey||shiftDown(),true);
  }
  if(held)return false;
  if(farmHand){const shelf=event.button===2&&aimShelf();if(shelf){openShelfMenu(shelf.shelf,shelf.cellIndex);return true;}if(event.button===0&&farmHit()==='tray')farmDeposit(farmHand);else farmDrop();return true;}

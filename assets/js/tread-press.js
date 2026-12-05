@@ -186,43 +186,11 @@
   }
   return (nodes.length-1)*24;
  }
- // A right work glove pinches one edge. Its rounded leather shell and cuff
- // are static meshes. Only their common wrist transform follows the held joint.
- function gloveGeometry(){
-  const leather=[],cuff=[];
-  function sweep(target,path){
-   const rings=path.map((p,i)=>{
-    const a=path[Math.max(0,i-1)],b=path[Math.min(path.length-1,i+1)];
-    const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],h=Math.hypot(dx,dz)||1,d=Math.hypot(dx,dy,dz)||1;
-    const u=[dz/h,0,-dx/h],v=[-dx*dy/(h*d),h/d,-dz*dy/(h*d)];
-    return Array.from({length:10},(_,j)=>{
-     const c=Math.cos(j*Math.PI/5),s=Math.sin(j*Math.PI/5);
-     const xyz=u.map((x,k)=>p[k]+p[3]*c*x+p[4]*s*v[k]);
-     const normal=u.map((x,k)=>c*x/p[3]+s*v[k]/p[4]),n=Math.hypot(...normal);
-     return [...xyz,...normal.map(x=>x/n)];
-    });
-   });
-   for(let i=1;i<rings.length;i++)for(let j=0;j<10;j++){
-    const a=rings[i-1],b=rings[i],k=(j+1)%10;
-    target.push(...a[j],...a[k],...b[j],...a[k],...b[k],...b[j]);
-   }
-  }
-  sweep(leather,[[.049,.001,-.009,.009,.015],[.058,.000,.001,.030,.034],[.076,-.009,.023,.035,.035],[.097,-.024,.052,.029,.027],[.111,-.034,.068,.024,.023]]);
-  // The index and thumb meet on opposite sides of the strip. The other
-  // fingers curl progressively farther from the edge, following the palm.
-  for(let i=0;i<4;i++){
-   const h=.018-i*.014,reach=i*.006;
-   sweep(leather,[[.073,h,.015,.010,.009],[.060,h+.004,-.001,.012,.009],[.046+reach,h+.004,-.018,.011,.008],[.025+reach,h,-.016,.009,.007],[.020+reach,h-.003,-.007,.007,.006],[.022+reach,h-.004,-.003,.002,.003]]);
-  }
-  sweep(leather,[[.072,-.004,.034,.012,.017],[.058,.003,.025,.013,.012],[.046,.013,.016,.011,.010],[.034,.017,.009,.009,.008],[.026,.015,.005,.005,.006],[.024,.014,.004,.002,.003]]);
-  sweep(cuff,[[.097,-.024,.050,.030,.028],[.099,-.026,.053,.032,.030],[.111,-.033,.069,.031,.029],[.114,-.036,.073,.028,.026]]);
-  sweep(leather,[[.111,-.033,.067,.027,.025],[.122,-.043,.085,.030,.027],[.159,-.071,.140,.036,.032],[.210,-.105,.204,.041,.039]]);
-  return {leather,cuff};
- }
  function validLoose(s,room){
   if(!s||!validStrip(s.parts)||!Array.isArray(s.nodes)||s.nodes.length!==s.parts.length*4+1||
    !Array.isArray(s.axis)||s.axis.length!==3||!s.axis.every(Number.isFinite)||Math.abs(Math.hypot(...s.axis)-1)>.01||
-   !(s.grip===null||Number.isInteger(s.grip)&&s.grip>=0&&s.grip<s.nodes.length))return false;
+   !(s.grip===null||Number.isInteger(s.grip)&&s.grip>=0&&s.grip<s.nodes.length)||
+   s.distance!==undefined&&(s.grip===null||!Number.isFinite(s.distance)||s.distance<.3||s.distance>2.5))return false;
   return s.nodes.every((p,i)=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)&&
    (!room||Math.abs(p[0])<=room.width/2+.01&&Math.abs(p[2])<=room.length/2+.01&&p[1]>=-.01&&p[1]<=room.height+.01)&&
    (!i||Math.hypot(...p.map((v,k)=>v-s.nodes[i-1][k]))<pitch*1.55));
@@ -288,6 +256,6 @@
   return m.finish();
  }
  root.QBitsTreadPress={sizes,keys,lengthOf,stroke,issue,duration,outputCount,issuing,blank,start,tick,reserved,material,valid,pose,
-  hanging,inside,ribbon,looseState,chainStep,looseMesh,validLoose,validStrip,geometry,gloveGeometry,inletX,buttonX,outlet,deck,axisX,axisZ,width};
+  hanging,inside,ribbon,looseState,chainStep,looseMesh,validLoose,validStrip,geometry,inletX,buttonX,outlet,deck,axisX,axisZ,width};
  if(typeof module==='object'&&module.exports)module.exports=root.QBitsTreadPress;
 })(typeof window==='object'?window:globalThis);

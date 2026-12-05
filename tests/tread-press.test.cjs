@@ -139,3 +139,30 @@ test('clicking an actual chassis wheel with the strip in hand releases it as a l
  assert(!t.getHeldWinch());assert.equal(t.looseWinches[0],strip);
  assert.equal(t.crawlerTracks.length,0);assert(!t.getPocket().strips?.length);
 });
+
+
+test('a strip follows the same centred ray and wheel as loose objects, including drag release and legacy saves',()=>{
+ const {t}=lab(),p=install(t);fill(t,p,2);t.pressControl(p,'size',1);t.pressControl(p,'run');t.farmTick(.1,12);
+ const eye=[0,1.5,0];t.setLook({camera:eye,yaw:0,pitch:0});
+ assert(t.takePressWinch(p));const strip=t.getHeldWinch();
+ // Start at a known distance, recover it from the inventory, then use real controls.
+ assert(t.stowWinch());assert(t.takePocketWinch('wincha-2'));const s=t.getHeldWinch();
+ const step=(n=150)=>{for(let i=0;i<n;i++)t.tickLooseWinches(1/60);};
+ const scroll=delta=>t.handleWheel({deltaY:delta,preventDefault(){}});
+ step();const heldPoint=()=>s.nodes[s.grip];
+ assert(Math.abs(heldPoint()[0]-eye[0])<.003&&Math.abs(heldPoint()[1]-eye[1])<.003);
+ const initial=s.distance,firstZ=heldPoint()[2];scroll(100);step();
+ assert(Math.abs(s.distance-(initial-.07))<1e-9);assert(Math.abs(heldPoint()[2]-firstZ-.07)<.004);
+ t.setPreferences({invertObjectDistance:true});scroll(100);assert(Math.abs(s.distance-initial)<1e-9);
+ reload(t);assert.equal(t.getHeldWinch().distance,initial);
+ const legacy=copy(t.saveLab());delete legacy.looseWinches[0].distance;
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=t.hydrateLabSnapshot(legacy);t.enterLab(false);
+ assert(t.getHeldWinch().distance>=.3&&t.getHeldWinch().distance<=2.5);
+ const live=t.getHeldWinch();assert.deepEqual(copy(live.parts.map(q=>q.id)),copy(strip.parts.map(q=>q.id)));
+ assert(t.dropWinch());step(250);const at=live.nodes[3];
+ t.setLook({camera:[at[0],.6,at[2]],yaw:0,pitch:-Math.PI/2});const hit=t.aimLooseWinch();assert.equal(hit.s,live);
+ const primary={button:0,preventDefault(){}};t.onCanvasMouseDown(primary);
+ assert.equal(t.getHeldWinch(),live);assert(Math.abs(live.distance-hit.distance)<1e-8);
+ scroll(100);t.onCanvasMouseUp(primary);assert(!t.getHeldWinch());assert.equal(t.looseWinches.length,1);
+ assert(!t.crawlerTracks.length);assert(!t.getPocket().strips.length);
+});
