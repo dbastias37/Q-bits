@@ -102,3 +102,37 @@ test('footsteps follow the moving group and a joining impact stays at the seam a
   assert.equal(panners[0].positionX.value, 2); assert.equal(panners[1].positionX.value, -1);
   sources[1].onended(); assert(panners[1].disconnected);
 });
+
+test('a later gesture resumes interrupted machine audio without duplicating pending resume requests', async () => {
+  const {audio, context, sources} = setup();
+  await audio.preload(); context.state = 'interrupted';
+  let resumes = 0, finish;
+  context.resume = () => { resumes++; return new Promise(resolve => { finish = resolve; }); };
+  audio.unlock(); audio.unlock(); assert.equal(resumes, 1);
+  finish(); await new Promise(resolve => setImmediate(resolve));
+  audio.unlock(); assert.equal(resumes, 2);
+  context.state = 'running'; finish();
+  audio.sync({}, {time:.9}, false, {x:0,y:1,z:0}, [0,1,0]);
+  assert.equal(sources.length, 1); assert.equal(sources[0].offset, .9);
+});
+
+test('a transient preload failure retries the missing recording on interaction and reuses the mixer', async t => {
+  const {audio, context, host, sources} = setup(), requests = [];
+  let now = 10000, gains = 0, unavailable = true;
+  t.mock.method(Date, 'now', () => now);
+  const originalGain = context.createGain;
+  context.createGain = () => { gains++; return originalGain(); };
+  host.fetch = async url => {
+    requests.push(url);
+    return {ok: !(unavailable && url.endsWith('/press-loop.ogg')), arrayBuffer:async () => url};
+  };
+  await audio.preload(); assert.equal(gains, 1);
+  audio.unlock(); audio.unlock(); assert.equal(requests.length, 2);
+  unavailable = false; now += 30000; audio.unlock();
+  await audio.preload();
+  assert.equal(gains, 1); assert.equal(requests.length, 3);
+  assert(requests[2].endsWith('/press-loop.ogg'));
+  const key = {}, point = {x:0,y:0,z:0};
+  audio.sync(key, {time:1.25}, false, point, [0,1,0]); audio.sync(key, null, true, point, [0,1,0]);
+  assert.deepEqual(sources.map(s => s.loop), [true,false]);
+});

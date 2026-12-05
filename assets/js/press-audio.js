@@ -4,31 +4,43 @@
 
   function create(host) {
     const buffers = new Map(), voices = new Map();
-    let context, master, loading, unlocked = false, paused = false, enabled = true, volume = .65;
+    let context, master, loading, resuming, retryAfter = 0;
+    let unlocked = false, paused = false, enabled = true, volume = .65;
 
     function preload() {
       if (loading) return loading;
       loading = (async () => {
-        const Context = host.AudioContext || host.webkitAudioContext;
-        context = host.QBitsGuideAudio?.getContext?.() || (Context && new Context());
-        if (!context || !host.fetch) return;
-        master = context.createGain();
-        master.gain.value = enabled ? volume : 0;
-        master.connect(context.destination);
+        if (!host.fetch) return;
+        if (!master) {
+          const Context = host.AudioContext || host.webkitAudioContext;
+          context = host.QBitsGuideAudio?.getContext?.() || (Context && new Context());
+          if (!context) return;
+          master = context.createGain();
+          master.gain.value = enabled ? volume : 0;
+          master.connect(context.destination);
+        }
         await Promise.all(['loop', 'complete'].map(async kind => {
+          if (buffers.has(kind)) return;
           try {
             const response = await host.fetch('assets/audio/ui/press-' + kind + '.ogg');
             if (response.ok) buffers.set(kind, await context.decodeAudioData(await response.arrayBuffer()));
           } catch { /* The other recording can still play. */ }
         }));
-      })().catch(() => {});
+      })().catch(() => {}).finally(() => {
+        if (buffers.size < 2) {
+          retryAfter = Date.now() + 5000;
+          loading = null;
+        }
+      });
       return loading;
     }
 
     function unlock() {
       unlocked = true;
-      preload();
-      if (context?.state === 'suspended') context.resume().catch(() => {});
+      if (!loading && Date.now() >= retryAfter) preload();
+      if (!resuming && (context?.state === 'suspended' || context?.state === 'interrupted')) {
+        resuming = context.resume().catch(() => {}).finally(() => { resuming = null; });
+      }
     }
 
     function stopVoice(voice) {

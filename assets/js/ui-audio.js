@@ -100,6 +100,8 @@
       }
       if (!unlocked && host.navigator?.userActivation?.isActive === false) return;
       unlocked = true;
+      // The workshop can be entered without passing through Comenzar or Despertar.
+      host.QBitsPressAudio?.unlock();
       if (!context) preload();
       if (!context || context.state === 'running' || resuming) return;
       resuming = context.resume().then(() => {

@@ -34,8 +34,8 @@ function setup(missing) {
   });
   const audio = create(host);
   audio.init(preferences.defaults());
-  return {audio, requests, starts, stops, doc, host, ctx, async gesture() {
-    for (const fn of listeners.keydown) fn({type:'keydown', isTrusted:true});
+  return {audio, requests, starts, stops, doc, host, ctx, async gesture(event = {type:'keydown', isTrusted:true}) {
+    for (const fn of listeners[event.type]) fn(event);
     await Promise.resolve();
   }};
 }
@@ -120,4 +120,21 @@ test('existing channel levels survive migration and interface settings round-tri
   assert.equal(loaded.uiVolume,31); assert.equal(loaded.uiSounds,false);
   for(const [key,value] of Object.entries(old)) assert.equal(loaded[key],value);
   assert.equal(preferences.sanitize({uiVolume:110}).uiVolume,100);
+});
+
+test('a trusted game gesture unlocks the press on alternative entries, including with the interface muted', async () => {
+  const {audio, host, starts, doc, gesture} = setup();
+  const machines = host.QBitsPressAudio = require('../assets/js/press-audio.js').create(host);
+  await Promise.all([audio.preload(), machines.preload()]);
+  const key = {}, point = {x: 1, y: 1, z: 0}, ear = [0,1,0];
+  const tick = () => machines.sync(key, {time: .1}, false, point, ear);
+  audio.configure({uiSounds:false});
+  await gesture({type:'keydown', isTrusted:false}); tick();
+  doc.hidden = true; await gesture(); doc.hidden = false; tick();
+  await gesture({type:'pointerdown', pointerType:'touch', isTrusted:true}); tick();
+  assert.deepEqual(starts, []);
+  await gesture({type:'pointerup', pointerType:'touch', isTrusted:true}); tick();
+  await gesture(); tick();
+  machines.sync(key, null, true, point, ear);
+  assert.deepEqual(starts, ['press-loop','press-complete']);
 });
