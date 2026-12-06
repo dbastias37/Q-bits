@@ -5,7 +5,7 @@
   const node=id=>doc.getElementById('touch-'+id);
   const pad=node('navigation'),stick=node('stick'),knob=stick.querySelector('i');
   const sprint=node('sprint'),config=node('config'),settings=node('settings');
-  const cubes=node('cubes');
+  const cubes=node('cubes'),indicator=node('hold');
   const sensitivity=node('sensitivity'),size=node('size'),hand=node('hand');
   const notices=[node('farm'),node('mission')];
   function expandNotice(active){for(const button of notices)button.setAttribute('aria-expanded',String(button===active));}
@@ -21,7 +21,8 @@
   hand.value=preferences.hand==='right'?'right':'left';
   let touch=coarse.matches||(!root.matchMedia('(hover: hover)').matches&&root.navigator.maxTouchPoints>0);
   let shown=false,travel=null,view=null,tap=null,cubeState,handlesCanvasTouch=false,side=0,forward=0,fast=false;
-  const tapSlop=10; // CSS pixels of finger jitter before a tap becomes a swipe.
+  const tapSlop=10,holdDelay=480; // Movement tolerance in CSS pixels, hold time in ms.
+  indicator.style.setProperty('--hold-time',holdDelay+'ms');
   doc.body.dataset.touchInput=String(touch);
   function apply(save=false){
    lookScale=Number(sensitivity.value);
@@ -32,7 +33,29 @@
   }
   function setFast(value){fast=value;sprint.setAttribute('aria-pressed',String(fast));}
   function release(el,id){if(id!=null&&el.hasPointerCapture?.(id))el.releasePointerCapture(id);}
-  function restTap(){const id=tap?.id;tap=null;release(canvas,id);}
+  function clearHold(){
+   root.clearTimeout(tap.timer);tap.target=null;indicator.hidden=true;
+  }
+  function finishHold(){
+   if(!tap?.valid||tap.held)return;
+   const target=tap.target;
+   tap.held=true;clearHold();
+   if(target&&controls.visible()&&controls.canAct()){
+    const hit=controls.holdTarget();
+    if(hit?.part===target.part&&hit.g===target.g)controls.hold(hit,tap.press);
+   }
+  }
+  function startHold(e){
+   tap.target=controls.holdTarget();tap.press=e;
+   if(tap.target){
+    indicator.style.left=e.clientX+'px';indicator.style.top=e.clientY+'px';indicator.hidden=false;
+   }
+   tap.timer=root.setTimeout(finishHold,holdDelay);
+  }
+  function invalidateTap(){
+   if(tap){tap.valid=false;clearHold();}
+  }
+  function restTap(){const id=tap?.id;invalidateTap();tap=null;release(canvas,id);}
   function restStick(){const id=travel?.id;if(tap&&tap.anchor===id)restTap();travel=null;side=forward=0;knob.style.transform='';release(stick,id);}
   function restView(){const id=view?.id;if(tap&&tap.anchor===id)restTap();view=null;release(canvas,id);}
   function closeSettings(){settings.hidden=true;config.setAttribute('aria-expanded','false');}
@@ -40,6 +63,7 @@
   function sync(){
    const visible=touch&&controls.visible();
    if(visible){
+    if(tap?.target&&controls.holdTarget()?.part!==tap.target.part){tap.held=true;clearHold();}
     const state=controls.cubesState();
     if(state!==cubeState){cubeState=state;cubes.hidden=state===null;cubes.setAttribute('aria-pressed',String(state===true));}
    }
@@ -68,8 +92,9 @@
    canvas.addEventListener(type,e=>{
     if(tap?.id===e.pointerId){
      try{
-      if(type==='pointerup'&&tap.valid&&withinTap(e,tap.startX,tap.startY)&&controls.visible()&&controls.canAct()){
-       aimAt(e);controls.primary(e);
+      if(type==='pointerup'&&tap.valid&&!tap.held&&withinTap(e,tap.startX,tap.startY)&&controls.visible()&&controls.canAct()){
+       aimAt(e);
+       if(e.timeStamp-tap.press.timeStamp>=holdDelay)finishHold();else controls.use(e);
       }
      }finally{restTap();}
     }else if(view?.id===e.pointerId)restView();
@@ -84,13 +109,14 @@
    if(!active)return;
    if(e.pointerType==='touch'){
     e.preventDefault();
-    if(tap){tap.valid=false;return;}
+    if(tap){invalidateTap();return;}
     if(view&&travel)return;
     if((view||travel)&&controls.canAct()){
      const rect=canvas.getBoundingClientRect(),anchor=view||travel;
      tap={id:e.pointerId,anchor:anchor.id,anchorX:anchor.x,anchorY:anchor.y,
       startX:e.clientX,startY:e.clientY,left:rect.left,top:rect.top,valid:true};
-     aimAt(e);canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});return;
+     aimAt(e);canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});
+     startHold(e);return;
     }
    }else if(!controls.dragMouse()||e.button!==0||doc.pointerLockElement===canvas)return;
    if(view)return;
@@ -102,15 +128,15 @@
     e.preventDefault();
     if(!tap.valid)return;
     if(withinTap(e,tap.startX,tap.startY)){aimAt(e);return;}
-    if(tap.anchor!==travel?.id){tap.valid=false;return;}
+    if(tap.anchor!==travel?.id){invalidateTap();return;}
     // With a thumb on the stick the same finger can swipe to look instead.
-    view={id:tap.id,x:tap.startX,y:tap.startY};tap=null;
+    view={id:tap.id,x:tap.startX,y:tap.startY};invalidateTap();tap=null;
    }
    if(view?.id!==e.pointerId)return;
    if(!controls.visible()){restView();return;}
    if(tap?.valid&&tap.anchor===view.id){
     if(withinTap(e,tap.anchorX,tap.anchorY)){e.preventDefault();return;}
-    tap.valid=false;
+    invalidateTap();
    }
    const dx=e.clientX-view.x,dy=e.clientY-view.y;
    view.x=e.clientX;view.y=e.clientY;

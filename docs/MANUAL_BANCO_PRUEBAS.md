@@ -315,7 +315,9 @@ En **Escena y acciones → Destino del desarme**, elige piezas sueltas, familias
 
 Mueve la palanca con un pulgar y arrastra el fondo 3D con el otro para girar. **Correr** alterna entre caminar y correr. **Ajustar** permite elegir la mano de movimiento, tres tamaños de palanca y la sensibilidad de giro. Las preferencias quedan en ese navegador. Al soltar la palanca, el personaje se detiene. Los mismos controles están disponibles en el banco y en las partes de la campaña que admiten movimiento. En escritorio, usa WASD y arrastra la escena con el botón principal para mirar en el benchmark.
 
-En el banco libre, toca **Cubos** para construir. Mantén un dedo en la escena o en la palanca. Con el otro toca el suelo donde quieres colocar cada cubo. Si mantienes el segundo dedo quieto, verás la vista previa antes de soltarlo. Puedes colocar varios cubos sin levantar el primer dedo. Vuelve a tocar **Cubos** para terminar. El mismo gesto sirve para colocar una unidad equipada de la barra o un pedido preparado en la tienda.
+En el banco libre, toca **Cubos** para construir. Apoya un dedo en la escena o en la palanca y, con el otro, da un toque breve en el suelo para colocar un cubo. Toca una cara libre de ese cubo para unirle otro. El mismo gesto coloca una unidad equipada de la barra o un pedido de la tienda. Sobre una repisa o el botón de una máquina, el toque permite usarla. Puedes repetir el gesto con el primer dedo apoyado.
+
+Para separar una pieza, mantén el segundo dedo sobre ella hasta que se cierre el círculo. El cubo queda en la sala y conserva su identidad. Desactiva **Cubos** o deja la mano libre y toca la unidad suelta para recogerla. Arrastrar para mirar o levantar el dedo de apoyo cancela una pulsación en curso.
 
 Los avisos aparecen en el borde superior derecho. Toca **Granja** para ver la producción y abrir sus controles, o **Misión** para leer el objetivo y pedir ayuda. Toca el mismo título para plegarlo.
 

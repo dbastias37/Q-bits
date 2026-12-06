@@ -78,7 +78,7 @@
       const script = document.createElement('script');
       const touchUpdate = /\/(game|touch-navigation|inventory-view)\.js$/.test(path);
       const updated = /\/(footsteps|join-audio|settings|preferences|context-menu|radial-menu|tablet-store)\.js$/.test(path);
-      script.src = path + '?v=' + (version || (touchUpdate ? '20261205-touch-1' : updated ? '20261205-spatial-1' : '20261204-huincha-agarre-2'));
+      script.src = path + '?v=' + (version || (touchUpdate ? '20261205-touch-2' : updated ? '20261205-spatial-1' : '20261204-huincha-agarre-2'));
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);

@@ -29,6 +29,16 @@
     }
     #crosshair::before { width: 9px; height: 1px; left: 0; top: 4px; }
     #crosshair::after { width: 1px; height: 9px; left: 4px; top: 0; }
+    #touch-hold {
+      position: fixed; z-index: 36; pointer-events: none; width: 32px; height: 32px;
+      border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #235747;
+      transform: translate(-50%, -50%); animation: touch-hold var(--hold-time) linear both;
+    }
+    @keyframes touch-hold {
+      from { transform: translate(-50%, -50%) scale(1.35); opacity: .55 }
+      to { transform: translate(-50%, -50%) scale(.75); opacity: 1 }
+    }
+    @media (prefers-reduced-motion: reduce) { #touch-hold { animation: none } }
     #hint {
       position: fixed; bottom: max(24px, env(safe-area-inset-bottom));
       left: 50%; transform: translateX(-50%); width: max-content;
@@ -500,7 +510,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <button id="touch-config" type="button" aria-label="Ajustar controles táctiles" aria-expanded="false" aria-controls="touch-settings">Ajustar</button>
     </div>
     <div id="touch-settings" hidden><strong>Controles táctiles</strong>
-      <p>Arrastra un dedo para mirar. Para colocar o usar una pieza, mantén un dedo en la escena o la palanca y toca el lugar con el otro.</p>
+      <p>Arrastra para mirar. Mantén un dedo en la escena o en la palanca. Con el otro, toca para colocar o usar. Mantén pulsado un cubo hasta que desaparezca el círculo para separarlo. Con la mano libre, toca el cubo suelto para recogerlo.</p>
       <label>Sensibilidad de cámara <input id="touch-sensitivity" type="range" min="50" max="200" step="10" value="100"><output id="touch-sensitivity-value">100%</output></label>
       <label>Tamaño de palanca <select id="touch-size"><option value="64">Pequeña</option><option value="80">Mediana</option><option value="96">Grande</option></select></label>
       <label>Mano de movimiento <select id="touch-hand"><option value="left">Izquierda</option><option value="right">Derecha</option></select></label>
@@ -512,6 +522,7 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   <section id="selection-hud" aria-label="Estructuras seleccionadas" hidden></section>
   <div id="qbit-dialogues" aria-live="off"></div>
   <div id="crosshair" aria-hidden="true"></div>
+  <div id="touch-hold" aria-hidden="true" hidden></div>
   <p id="hint" role="status">Clic para entrar · WASD para caminar · Esc para liberar el mouse</p>
   <div id="tools" aria-label="Tableta y catálogo"><span id="tablet-hud-hint">M3 · Tableta</span><div id="selection"></div><div id="mood-selection" hidden><div id="mood-selection-label"></div><div class="mood-segments"><i id="mood-segment-neutral"></i><i id="mood-segment-excited"></i><i id="mood-segment-restless"></i></div></div></div><div id="mood-held-labels" aria-live="off"></div>
   <svg id="menu-link" aria-hidden="true"><path id="menu-link-path" d=""/></svg>
@@ -1160,6 +1171,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   </dialog>
   <script src="assets/js/spatial-audio.js?v=20261205-spatial-1" defer></script>
   <script src="assets/js/ui-audio.js?v=20261205-press-2" defer></script>
-  <script src="assets/js/boot.js?v=20261205-touch-1" defer></script>
+  <script src="assets/js/boot.js?v=20261205-touch-2" defer></script>
 </body>
 </html>

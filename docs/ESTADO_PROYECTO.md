@@ -4,7 +4,7 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco usa Cannon.js 0.6.2 y el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
-**Construcción táctil, 5 de diciembre.** Un dedo sobre el escenario o la palanca permite colocar con el otro en el punto tocado. El banco libre ofrece colocación repetida con **Cubos**. En Chromium con WebGL se guardaron cuatro cubos colocados en vertical y horizontal y se instaló un condensador desde la tienda usando dos dedos. Los avisos de granja y misión se despliegan desde el borde derecho. [Controles para celular](MANUAL_BANCO_PRUEBAS.md#recorrer-la-escena-desde-un-celular).
+**Construcción táctil, 5 de diciembre.** Con un dedo en la escena o la palanca, un toque breve del otro coloca en el suelo o en una cara libre. También abre repisas y acciona máquinas. Para separar una pieza, se mantiene el segundo dedo sobre ella durante 480 ms. El cubo se conserva en la sala y se puede recoger con la mano libre. En Chromium con pantalla táctil emulada y WebGL se colocaron dos cubos, se unió un tercero y se guardaron las piezas individuales tras separarlo. Los avisos de granja y misión se despliegan desde el borde derecho. [Controles para celular](MANUAL_BANCO_PRUEBAS.md#recorrer-la-escena-desde-un-celular).
 
 **Audio espacial de la sala, 5 de diciembre.** La cámara orienta el audio binaural al caminar, girar o inclinar la mirada. Las pisadas siguen al grupo y cada unión se oye en la costura. Los clics de juego y los intercambios físicos de Q-bits se sitúan en la sala. El menú, la música y el guía conservan su mezcla. En Chromium, alejar el motor de 1,5 a 6 m redujo la señal en 12,04 dB y girar media vuelta intercambió el lado predominante.
 

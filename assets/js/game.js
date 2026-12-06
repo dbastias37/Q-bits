@@ -2950,6 +2950,19 @@ function faceBuildAim(draft,dir){
  const n=profile.faceNormals[face],offset=add(part.offset,part.q.vmult(add(profile.faceCenters[face],mul(n,HALF))));
  return {host,offset,q:part.q,normal:n};
 }
+function touchFacePlacement(preview){
+ preview.faceHost=null;
+ if(!touchNavigation?.aim||(!preview.pocketKind&&(!preview.touchRepeat||preview.id!=='cube')))return false;
+ const cell=faceBuildAim(preview,aimDirection());if(!cell)return false;
+ const pose={...partPose(cell.host,cell),shape:'cube',weight:preview.local?.[0]?.weight||1};
+ const kind=preview.pocketKind,cargo=kind&&kind!=='qbit';
+ let issue=faceBuildSupportIssue(cell.host);
+ if(!issue&&kind&&(!pocketInPlay()||!farmPocketPeek(kind)))issue='Este material ya no está disponible.';
+ if(!issue&&(cargo?cargos.length+tubeCargos.size>=room.cargoLimit:scenePartCount()>=room.partLimit))issue='Se alcanzó el límite de la sala.';
+ if(!issue&&!creationPosesClear([pose]))issue='Posición ocupada.';
+ Object.assign(preview,{faceHost:cell.host,point:pose.p,q:pose.q,poses:[pose],drawPoses:[pose],grid:false,valid:!issue,reason:issue||'Suelta para colocar en esta cara'});
+ return true;
+}
 function faceStrokePoint(draft,dir){
  const stroke=draft.stroke,pose=partPose(draft.host,stroke),normal=pose.q.vmult(stroke.normal),eye=V(...camera),dot=normal.dot(dir);
  if(dot>=-.001)return null;
@@ -3071,6 +3084,7 @@ function updateCreationPlacement(hit){
  if(faceBuildActive(preview))return updateFaceBuild(preview);
  if(preview.faceBuild)delete preview.faceBuild;
  if(preview.pocketKind)return farmPocketPlacement(preview,hit);
+ if(hit===undefined&&touchFacePlacement(preview))return preview.valid;
  if(hit===undefined)hit=creationSurfaceAim();
  const {entry,record}=preview;let point=hit?.point?.clone(),turns=preview.turns,link=null;
  if(shiftDown()&&!preview.freeRotation&&record?.conveyors?.length&&point){let nearest=.65;
@@ -3134,6 +3148,11 @@ function confirmPreparedCreation(){
  // Refresh on the actual click: a moving obstacle or released Shift invalidates old previews.
  if(!updateCreationPlacement()){announce(creationPreview.reason);return null;}
  const preview=creationPreview,{entry,record,point,q}=preview;
+ if(preview.faceHost){
+  const added=weldFaceCubes(preview.faceHost,[{id:allocateUnitId(),weight:preview.local[0].weight,shape:'cube',p:point,q}]);
+  if(added){updateCreationPlacement();announce('Cubo unido a la cara');}
+  return added;
+ }
  if(preview.pocketOrder)return farmPocketConfirmMechanism(preview);
  const before=new Set(groups);let made=null;
  if(automationMission&&preview.missionToken)return missionConfirmPlacement(preview);
@@ -10004,6 +10023,9 @@ function updateTarget(quietGeometry=null){
  livePartSelection();
  snap=findSnap();updateCallout();updateCargoCallout();updateMenuConnector();updateInspection();updatePuzzleHUD();updateMoodSelection();updateAlphaHUD();
  if(!gameInputActive()){targetLabel.textContent='';crosshair.classList.remove('ready');return;}
+ if(touchNavigation?.aim?.held||touchNavigation?.aim?.target){
+  setHudText(targetLabel,touchNavigation.aim.held?'Levanta el dedo':'Mantén para separar la pieza');return;
+ }
  if(touchNavigation?.touch&&creationPreview&&!faceBuildActive(creationPreview)){
   crosshair.classList.toggle('ready',creationPreview.valid);
   setHudText(targetLabel,touchNavigation.aim?(creationPreview.valid?'Suelta para colocar':creationPreview.reason):'Mantén un dedo y toca el lugar con el otro');
@@ -12251,19 +12273,74 @@ function clearSelection(){
  multiSelection=[];selected=null;selectedCargo=null;pendingCargo=null;pendingPickup=null;moveChoice=null;routeInspection=null;
  speech.nextHud=0;document.querySelector('#selection').textContent='';
 }
-function onCanvasMouseDown(event){
+function touchHoldTarget(){
+ if(!touchCanAct()||story.scene==='intro'||openingProtected()||held||heldWinch||farmHand||
+    farmDraft||shelfPreview||familyPlacement||powerDraft||trajectoryDraft||robotPoseDraft||sceneAuthoringMarkerDraft||
+    creationPreview&&!(creationPreview.id==='cube'&&!creationPreview.record&&!creationPreview.plan))return null;
+ const hit=aimQubit();
+ if(!hit||hit.g.storyEmerging||faceBuildSupportIssue(hit.g)||aimFamily(aimDirection(),hit.distance))return null;
+ return hit;
+}
+function touchSeparate(target,event){
+ if(missionBlocked('separar piezas'))return;
+ noteSaveActivity();uiAudio?.feedback(event,'game-click-primary',target.point);
+ const module=conveyorForPart(target.part.id);
+ if(module){detachConveyorModule(module);return;}
+ if(target.g.parts.length>1){detachPart(target);return;}
+ if(!pocketUnitKind(target.g)){announce('Abre las acciones de la pieza para desmontar este equipo.');return;}
+ announce('Q-bit suelto · toca con la mano libre para recogerlo');
+}
+function onCanvasMouseDown(event,intent){
  if(tubePlanner||crawlerEditor||mechanismDirectory.observing)return;
  const audible=(event.button===0||event.button===2)&&!radialOpen()&&gameInputActive()&&storyActionAllowed()&&
     !(event.button===2&&story.scene==='intro');
  const previous=pendingCanvasClick;
  pendingCanvasClick=audible?event:null;
  try{
-  handleCanvasMouseDown(event);
+  if(intent==='use')useWorldTarget(event);
+  else handleCanvasMouseDown(event);
   if(pendingCanvasClick&&uiAudio){
    const at=menuConnector?.point||add(V(...camera),mul(aimDirection(),.45));
    uiAudio.feedback(event,event.button===0?'game-click-primary':'game-click-secondary',at);
   }
  }finally{pendingCanvasClick=previous;}
+}
+function useWorldTarget(event){
+ if(!gameInputActive()||!storyActionAllowed()||radialOpen())return;
+ event.preventDefault();
+ const confirm={...event,button:0};
+ if(story.scene==='intro'||familyPlacement||shelfPreview||pendingUnitCreation||farmDraft||
+    sceneAuthoringMarkerDraft||robotPoseDraft||trajectoryDraft||powerDraft){
+  handleCanvasMouseDown(confirm);return;
+ }
+ if(heldWinch){dropWinch();return;}
+ const wall=(mineralFarm||presses.length)&&farmAvailable()&&farmWallHit();
+ if(wall){
+  if(wall.target==='frame'&&!wall.bed.diamond)farmMenu(wall.bed);
+  else farmWallUse(wall,event.shiftKey);
+  return;
+ }
+ if(tubeLines.length&&!held&&!farmHand){const hit=tubeAim();if(hit){tubeMenu(hit);return;}}
+ if(rackInteraction()||openAimedStorage())return;
+ const delivery=!held&&aimHub();
+ if(delivery){if(delivery.button)toggleHubTray(delivery.tray);else openHubMenu(delivery);return;}
+ const feeder=!held&&aimCeilingFeeder();
+ if(feeder){openFeederMenu(feeder);return;}
+ if(held){releaseQubit(shiftDown(),true);return;}
+ if(farmHand){if(farmHit()==='tray')farmDeposit(farmHand);else farmDrop();return;}
+ const piece=aimQubit();
+ if(!piece&&openWorkshopMenu(aimDirection()))return;
+ if(piece&&(piece.part.mood.rail||piece.part.mood.cutter||piece.part.mood.trajectory||
+    isExternalBattery(piece.part)||QBitsWorkshop.hasSensor(piece.part)||rotorForPart(piece.part.id)||conveyorForPart(piece.part.id))){
+  handleSecondary(event,'use');return;
+ }
+ if(farmPocketSelected()&&farmPocketCanCycle()){pocketPlaceEquipped();return;}
+ if(looseWinches.length){const hit=aimLooseWinch();if(hit){gripWinch(hit.s,hit.index,hit.distance);return;}}
+ if(pocketInPlay()){
+  const target=piece?.g||aimCargo(2.7)?.cargo;
+  if(target&&pocketStowUnit(target,true,false)){farmPocketRender();return;}
+ }
+ handleSecondary(event,'use');
 }
 function handleCanvasMouseDown(event){
  if(pocketSweep&&[0,2].includes(event.button))pocketSweep.pending=null;
@@ -12273,7 +12350,7 @@ function handleCanvasMouseDown(event){
  }
  if(event.button===2&&gameInputActive()&&pocketInPlay()&&plainPocketClick(event)&&!faceBuildActive(creationPreview)){
   if(creationPreview?.pocketKind){cancelUnitCreation();farmPocketSelect(null);event.preventDefault();return;}
-  if(!pocketToolBusy()&&!marquee&&(held||farmHand||playerPocket.selected)&&pocketPutAway()){
+  if(!event.menuOnly&&!pocketToolBusy()&&!marquee&&(held||farmHand||playerPocket.selected)&&pocketPutAway()){
    event.preventDefault();return;
   }
  }
@@ -12377,7 +12454,7 @@ function handleCanvasMouseDown(event){
   else if(!brushVisiblePart(direction(),hit))announce('Selecciona un conjunto y recórrelo con Ctrl para marcar sus piezas.');
   return;
  }
- if(event.button===2){if(marquee)finishMarquee(true);handleSecondary(event);return;}
+ if(event.button===2){if(marquee)finishMarquee(true);handleSecondary(event,event.menuOnly?'menu':'default');return;}
  if(!held&&gameInputActive()&&!aimFamily(aimDirection(),2.7)){
   const hit=aimQubit(Math.hypot(room.width,room.length,room.height)),f=hit&&flightForGroup(hit.g);
   if(hit&&hit.distance<=4&&!altDown()&&conveyors.length){
@@ -12497,7 +12574,7 @@ function openWallOrganization(hit){
   {label:'Cerrar',run:()=>captureMouse()}
  ]);
 }
-function handleSecondary(event){
+function handleSecondary(event,mode='default'){
  if(!held&&livePartSelection()){openPartSelectionMenu();return;}
  if(held?.family){const f=held.family;releaseQubit();clearSelection();openFamilyMenu(f);return;}
  const rect=canvas.getBoundingClientRect();
@@ -12525,7 +12602,7 @@ function handleSecondary(event){
    {label:'Cerrar',run:()=>captureMouse()}
   ]);return;
  }
- if(hit&&selected?.g!==hit.g&&gameInputActive()&&plainPocketClick(event)&&!multiSelection.length&&pocketStow(true))return;
+ if(mode==='default'&&hit&&selected?.g!==hit.g&&gameInputActive()&&plainPocketClick(event)&&!multiSelection.length&&pocketStow(true))return;
  if(openReconfigurationMenu(dir)||openProductionMenu(dir)||alphaSecondary(dir))return;
  if(cargoHit){
   selectedCargo=cargoHit.cargo;const c=selectedCargo,team=selectedTeam(),number=team.reduce((n,g)=>n+g.parts.length,0),items=[];
@@ -12597,6 +12674,7 @@ function handleSecondary(event){
   items.push({path:'select',label:'Deseleccionar',run:()=>{clearSelection();captureMouse();}});
   items.push({label:'Cerrar',run:()=>captureMouse()});openCommandMenu(partPose(hit.g,hit.part).p,rotor?(rotor.servo?servoLabel(rotor):'Rotor')+' · lado '+(rotorGroups(rotor)[0]===hit.g?'A':'B'):count+' '+groupUnitLabel({parts:team.flatMap(g=>g.parts)}),items,hit.g);return;
  }
+ if(mode==='use'&&!pendingCargo&&!selectedTeam().length)return;
  const wall=wallAim(dir);if(wall){openWallOrganization(wall);return;}
  const point=floorAim(dir);if(point)openFloorOrders(point);
 }
@@ -21617,10 +21695,12 @@ touchNavigation=window.QBitsTouchNavigation.create(document,canvas,{
  visible:()=>story.ready&&story.mode==='playing'&&!storySuspended()&&!story.transition&&storyLookAllowed()&&!settingsScreen?.isOpen&&!hudInputActive&&
   (panel.hidden||tabletTab==='inventory'&&!!storageContext&&(!!storageContext.shelf||!pocketHasFamily(storageContext.family))),
  canAct:touchCanAct,
+ holdTarget:touchHoldTarget,
+ hold:touchSeparate,
  inputChanged(){farmPocketDirty=true;},
- primary(event){
-  dispatchControlAction('primary',true,'touch',event);
-  dispatchControlAction('primary',false,'touch',event);
+ use(event){
+  noteSaveActivity();
+  onCanvasMouseDown({...controlEvent('Mouse2',event,'touch'),button:2},'use');
  },
  cubesState:touchCubesState,
  toggleCubes(){
@@ -21629,7 +21709,7 @@ touchNavigation=window.QBitsTouchNavigation.create(document,canvas,{
   if(state===false&&startCreationTool('cube'))creationPreview.touchRepeat=true;
  },
  context:event=>{if(storyActionAllowed()&&story.scene!=='intro'&&!playBenchmark?.active){
-  onCanvasMouseDown({button:2,isTrusted:event?.isTrusted,clientX:canvas.clientWidth/2,clientY:canvas.clientHeight/2,preventDefault(){}});
+  onCanvasMouseDown({button:2,menuOnly:true,isTrusted:event?.isTrusted,clientX:canvas.clientWidth/2,clientY:canvas.clientHeight/2,preventDefault(){}});
  }},
  dragMouse:()=>!!playBenchmark?.active||factoryPlant?.phase==='running',
  start:()=>{gamepadActive=false;noteSaveActivity();},
@@ -21784,7 +21864,7 @@ function openAimedStorage(){
  if(!pocketInPlay()&&!campaignFamilyInspection()||!gameInputActive()||pocketToolBusy()||farmHand)return false;
  if(held)return !!held.family&&openStorage({family:held.family});
  const family=aimFamily(aimDirection(),2.7);if(family)return openStorage({family:family.family});
- const hit=aimShelf(direction(),2.7,true);
+ const hit=aimShelf(aimDirection(),2.7,true);
  if(!hit||aimQubit(hit.distance)||aimCargo(hit.distance))return false;
  return openStorage({shelf:hit.shelf,index:hit.cellIndex});
 }
@@ -22276,6 +22356,7 @@ function farmPocketBeginPlacement(){
  announce(minerals.pocketName(kind)+' · '+(touchNavigation?.touch?touchPlaceHint:inputLabel('primary')+' para colocar · '+inputLabel('drop')+' para trazar por caras'));return true;
 }
 function farmPocketPlacement(preview,hit){
+ if(hit===undefined&&touchFacePlacement(preview))return preview.valid;
  const kind=preview.pocketKind,aim=hit===undefined?creationSurfaceAim():hit;
  let pose=null;
  if(!preview.cubeBrush&&ctrlDown()&&hit===undefined){
@@ -22288,7 +22369,7 @@ function farmPocketPlacement(preview,hit){
   p.y+=HALF+.003;pose={p,q};
  }
  preview.poses=preview.drawPoses=pose?[{...pose,shape:'cube'}]:[];preview.grid=false;preview.valid=false;
- if(!pose)preview.reason=touchNavigation?.touch?'Toca el suelo o la parte superior de una pieza cercana.':'Apunta a una superficie horizontal o usa '+inputLabel('drop')+' para trazar sobre una cara.';
+ if(!pose)preview.reason=touchNavigation?.touch?'Toca el suelo o una cara libre de un cubo cercano.':'Apunta a una superficie horizontal o usa '+inputLabel('drop')+' para trazar sobre una cara.';
  else if(!farmPocketPeek(kind)||!pocketInPlay())preview.reason='Este material ya no está disponible.';
  else if(kind==='qbit'?scenePartCount()>=room.partLimit:cargos.length+tubeCargos.size>=room.cargoLimit)preview.reason='Se alcanzó el límite de la sala.';
  else if(!creationPosesClear(preview.poses))preview.reason='Posición ocupada.';
@@ -22297,7 +22378,7 @@ function farmPocketPlacement(preview,hit){
 }
 function farmPocketPlace(preview){
  if(!farmPocketPlacement(preview)){announce(preview.reason);return null;}
- const kind=preview.pocketKind,made=farmPocketDeploy(kind,preview.poses);
+ const kind=preview.pocketKind,made=farmPocketDeploy(kind,preview.poses,preview.faceHost);
  if(made)farmPocketNext(kind);
  return made;
 }
@@ -24288,7 +24369,7 @@ function farmMouse(event){
   const c=cargo.cargo;
   if(event.button===0&&farmPocketSelected())return false;
   if(event.button===0&&(event.ctrlKey||event.metaKey||ctrlDown()))farmSelectOre(c);
-  else if(event.button===2){if(!plainPocketClick(event)||!pocketStow(true))farmMenu(farmBeds()[c.farmBed||0]);}
+  else if(event.button===2){if(event.menuOnly||!plainPocketClick(event)||!pocketStow(true))farmMenu(farmBeds()[c.farmBed||0]);}
   else farmPick(c,cargo);return true;
  }
  const hit=farmHit();if(hit==='tray'||hit==='field'&&event.button===2){farmMenu(hit==='field'?farmBedAt(floorAim()):farmFocus);return true;}

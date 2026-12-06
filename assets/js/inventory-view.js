@@ -310,7 +310,7 @@
         place.hidden=!equipped;actionLabels();
         open.querySelector('kbd').textContent=labels.inventory;
         open.title='Inventario · '+labels.inventory;open.setAttribute('aria-label',open.title);
-        empty.textContent='Mantén '+labels.sweep+' y pasa la mira por Q-bits, minerales o cargas de 1 u para guardarlos. También puedes usar '+labels.stow+' o '+labels.pickup+'.';
+        empty.textContent=labels.touch?'Deja la mano libre, apoya un dedo en la escena o la palanca y toca un Q-bit o un mineral suelto con el otro para guardarlo.':'Mantén '+labels.sweep+' y pasa la mira por Q-bits, minerales o cargas de 1 u para guardarlos. También puedes usar '+labels.stow+' o '+labels.pickup+'.';
         if(panelOpen)updateTablet();
       }
     };
