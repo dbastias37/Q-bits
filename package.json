@@ -1,0 +1,39 @@
+{
+  "name": "q-bits-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "stage": "node desktop/stage.cjs",
+    "build:electron": "electron-builder --win --x64",
+    "build:tauri": "npm run stage && tauri build --target x86_64-pc-windows-msvc"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0",
+    "@tauri-apps/cli": "^2.0.0"
+  },
+  "build": {
+    "appId": "com.qbits.game",
+    "productName": "Q-bits",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "index.html",
+      "assets/**/*",
+      "desktop/main.cjs"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
