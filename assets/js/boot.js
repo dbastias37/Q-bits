@@ -147,7 +147,7 @@
   screen.dataset.stage = 'loading';loading.hidden = false;
   // Optional numerical kernel. Opening a local file or a browser without Wasm
   // keeps the JS solver; compilation never blocks the menu or loading screen.
-  if(typeof location!=='undefined'&&(location.protocol==='https:'||location.protocol==='http:')&&typeof WebAssembly==='object'&&typeof fetch==='function'){
+  if(typeof location!=='undefined'&&(location.protocol==='https:'||location.protocol==='http:'||location.protocol==='qbits:')&&typeof WebAssembly==='object'&&typeof fetch==='function'){
     fetch('assets/physics/contact-sweep.wasm?v=20261130-desarme-1')
       .then(response=>response.ok?response.arrayBuffer():null)
       .then(bytes=>bytes?WebAssembly.compile(bytes):null)
