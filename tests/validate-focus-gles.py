@@ -318,12 +318,15 @@ print(json.dumps({'cabinet_disc_rotation_and_inward_spiral':'PASS'}))
 ore_vertex=scene_vertex.rstrip().removesuffix('}')+'''
  gl_Position=vec4(aPosition.xy,0.,1.);
  vLocal=vec3(.5*aPosition.xy,.5);
- vNormal=vec3(0.,0.,1.);vLocalNormal=vNormal;vPosition=vec3(aPosition.xy,0.);
+ vLocalNormal=vec3(0.,0.,1.);vNormal=rotate(vLocalNormal,uQuaternion);
+ vPosition=rotate(vec3(aPosition.xy,0.)*uDimensions,uQuaternion);
 }'''
 ore=createProgram();attach(ore,compile_stage(0x8B31,ore_vertex,'trayOreFixture'))
 attach(ore,compiled['fragmentSource']);link(ore);getProgram(ore,0x8B82,C.byref(status));assert status.value
 use(ore);attr=getAttrib(ore,b'aPosition');bindBuffer(0x8892,b);enableAttrib(attr);vertexAttribPointer(attr,2,0x1406,0,0,None)
 uniform3f(getUniform(ore,b'uCamera'),0,0,3)
+uniform3f(getUniform(ore,b'uDimensions'),1,1,1)
+uniform4f(getUniform(ore,b'uQuaternion'),0,0,0,1)
 uniform4f(getUniform(ore,b'uTint'),.72,.51,.33,1)
 def ore_pixels(cut,kind=24):
  clear(0x4000);uniform1f(getUniform(ore,b'uKind'),kind);uniform2f(getUniform(ore,b'uTrayEffect'),cut,0)
@@ -362,8 +365,8 @@ part_mark=getAttrib(ore,b'aPartMark')
 assert part_mark>=0
 disable_attr(part_mark)
 set_mark=gl('glVertexAttrib1f',None,C.c_uint,C.c_float)
-def metal_face(kind,eye_x=0,mark=0):
- uniform3f(getUniform(ore,b'uCamera'),eye_x,.25,1.7)
+def metal_face(kind,eye_x=0,mark=0,scale=1):
+ uniform3f(getUniform(ore,b'uCamera'),eye_x*scale,.25*scale,1.7*scale)
  set_mark(part_mark,mark)
  return ore_pixels(0,kind)
 
@@ -385,7 +388,27 @@ uniform4f(getUniform(ore,b'uTint'),.53,.59,.58,1)
 tip=metal_face(5)
 assert metal_face(1,mark=-3)==tip,'sleep must preserve the silver tip'
 assert sum(tip[i][1]>body[i][1]+25 for i in interior)>len(interior)/2,'the silver tip must remain distinct'
-print(json.dumps({'black_metal_view_response_and_batched_materials':'PASS'}))
+
+# Rotate a 90 mm face under an active cooler at full scene and accent lighting.
+# Sample the bevel too; even overlapping room and equipment reflections stay dark.
+uniform3f(getUniform(ore,b'uDimensions'),.045,.045,.045)
+uniform1f(getUniform(ore,b'uLighting'),1)
+uniform1f(getUniform(ore,b'uGlow'),1)
+uniform3f(getUniform(ore,b'uLightPos[0]'),0,.12,.18)
+uniform3f(getUniform(ore,b'uLightColor[0]'),.2,.65,.8)
+peaks={}
+for kind in (1,1.25):
+ peak=0
+ for tilt in (-50,-25,0,25,50):
+  half=math.radians(tilt)/2
+  axis=math.sin(half)/math.sqrt(2)
+  uniform4f(getUniform(ore,b'uQuaternion'),-axis,axis,0,math.cos(half))
+  for eye_x in (0,1.6):
+   face=metal_face(kind,eye_x,scale=.045)
+   peak=max(peak,max(max(pixel[:3]) for pixel in face))
+ peaks[kind]=peak
+ assert peak<=110,(kind,peak,'the brightest reflection on the face or bevel must remain dark')
+print(json.dumps({'black_metal_view_response_and_batched_materials':'PASS','peak_channel_at_full_light':peaks}))
 
 egl('eglMakeCurrent',C.c_uint,C.c_void_p,C.c_void_p,C.c_void_p,C.c_void_p)(d,None,None,None)
 egl('eglDestroyContext',C.c_uint,C.c_void_p,C.c_void_p)(d,ctx)

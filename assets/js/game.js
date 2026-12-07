@@ -375,12 +375,12 @@ const fragmentSource = `
     // The room's ceiling and two long wall panels form a soft environment
     // reflection. The pale floor also catches vertical faces viewed from above.
     float sky=smoothstep(-.50,.85,reflection.y);
-    float ceiling=smoothstep(.70,.97,dot(reflection,normalize(vec3(-.4,.8,.4))));
+    float ceiling=smoothstep(.60,.96,dot(reflection,normalize(vec3(-.4,.8,.4))));
     float wallA=dot(reflection,normalize(vec3(.93,.18,.32)));
     float wallB=dot(reflection,normalize(vec3(-.30,.28,.91)));
-    float panelA=1.-smoothstep(.025,.36,abs(wallA+.12));
-    float panelB=1.-smoothstep(.025,.33,abs(wallB-.16));
-    float floorLight=1.-smoothstep(.025,.32,abs(reflection.y+.46));
+    float panelA=1.-smoothstep(0.,.45,abs(wallA+.12));
+    float panelB=1.-smoothstep(0.,.42,abs(wallB-.16));
+    float floorLight=1.-smoothstep(0.,.40,abs(reflection.y+.46));
     float rim=1.-clamp(dot(n,eye),0.,1.);
     rim*=rim;
     float bevel=0.;
@@ -392,7 +392,10 @@ const fragmentSource = `
     vec3 alloy=coupler?vec3(.083,.097,.102):vec3(.038,.043,.048);
     float grain=mix(1.,.72+.30*texture2D(uSurface,vSurfaceUV*uTextureScale*vec2(.6,3.)).r,uTextureMix);
     float polish=.065*sky+.20*ceiling+.35*panelA+.25*panelB+.13*floorLight+.06*rim+bevel*(.06+.12*sky);
-    return (alloy*(.70+.85*light)+vec3(.92,.97,1.)*polish*(.86+.30*uLighting))*grain;
+    vec3 reflectedLight=vec3(.92,.97,1.)*polish*(.86+.30*uLighting)+accentLight();
+    // Roll off overlapping reflections together so the brightest face still reads as black metal.
+    float peak=max(reflectedLight.r,max(reflectedLight.g,reflectedLight.b));
+    return (alloy*(.70+.85*light)+reflectedLight*(.78/(1.+1.75*peak)))*grain;
   }
   float softShadowFalloff(vec2 local){
     float r2=dot(local,local);
@@ -676,7 +679,7 @@ const fragmentSource = `
     if(couplerBody || (uKind==1. && vPartMark>=0.)){
       vec3 metal=blackMetal(couplerBody);
       if(vPartMark>0.)metal=markedAlbedo(metal);
-      gl_FragColor=vec4(metal+accentLight(),1.);
+      gl_FragColor=vec4(metal,1.);
       return;
     }
     if (uKind > 4.5 || vPartMark < -.5) {
