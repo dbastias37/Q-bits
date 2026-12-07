@@ -320,3 +320,44 @@ for(const hz of [60,120,240])test('catalog arm lifts and delivers an eight-unit 
  assert(load.body.position.distanceTo(start)>.65);assert.deepEqual(load.parts.map(p=>p.id),ids);
  assert(t.externalBatterySummary(base).storedJ<energy);
 });
+
+for(const [hz,weight,offset] of [[60,2,0],[120,2,0],[240,2,0],[60,1,.065]])test('arm centres a '+weight+' u cube from a '+offset+' m offset on the second pedestal at '+hz+' Hz',()=>{
+  const {t}=lab(),height=.32,recipe=t.robotArmBlueprintTemplate();
+  t.applyPreferences({physicsHz:hz});
+  const cell=recipe.groups[0].parts.find(p=>p.shape==='cube');
+  cell.battery={pack:cell.key,enabled:true};
+  assert(t.spawnSavedMechanism(recipe,t.V(0,height,0)));
+  const arm=t.robotArms[0],base=t.rotorPart(arm.baseId).g,footprint=t.bounds(base);
+  base.parts.find(p=>p.mood.externalBattery).mood.energy=1;
+  const model=t.robotKinematics(arm),a=model.point,b=t.robotKinematicSample(model,[Math.PI/2,0,0,0]).point;
+  const pedestal=(x,z,rx,rz)=>t.storyWall(t.V(x,height/2,z),t.V(rx,height/2,rz));
+  pedestal(footprint.center.x,footprint.center.z,footprint.size.x/2,footprint.size.z/2);
+  for(const point of [a,b])pedestal(point.x,point.z,.16,.16);
+  const mid=t.robotKinematicSample(model,[Math.PI/4,0,0,0]).point;
+  const obstacle=t.storyWall(t.V(mid.x,(height+.07)/2,mid.z),t.V(.025,(height+.07)/2,.025));
+  const poses=JSON.stringify(arm.poses),charge=()=>t.externalBatterySummary(base).storedJ;
+  t.configureRobotArm(arm,{repeat:false});
+  assert(t.startRobotArm(arm),arm.status);
+  for(let i=0;i<hz*2&&arm.state!=='wait';i++)t.stepPhysics(1/hz);
+  assert.equal(arm.state,'wait',arm.status);
+  const initial=charge(),cube=t.addQubit([a.x+offset,height+.046,a.z+offset],weight);
+  let picked=false,raised=false;
+  for(let i=0;i<hz*25&&arm.running;i++){
+    t.stepPhysics(1/hz);
+    if(t.robotGrips.get(arm.gripperId)?.g!==cube)continue;
+    picked=true;
+    const box=t.bounds(cube);
+    if(box.min.y>height+.025)raised=true;
+    if(box.min.x<obstacle.max.x&&box.max.x>obstacle.min.x&&box.min.z<obstacle.max.z&&box.max.z>obstacle.min.z){
+      assert(box.min.y>=obstacle.max.y-.002,'the attached load must clear the obstacle');
+    }
+  }
+  assert.equal(arm.cycles,1,arm.status);
+  assert(picked&&raised,'the actual cube was lifted clear of its support');
+  assert.equal(t.robotGrips.size,0);
+  for(let i=0;i<hz;i++)t.stepPhysics(1/hz);
+  assert(Math.abs(t.bounds(cube).min.y-height)<.004,'the cube rests on the destination pedestal');
+  assert(Math.hypot(cube.body.position.x-b.x,cube.body.position.z-b.z)<.045);
+  assert(charge()>0&&charge()<initial,'one battery powered the trip');
+  assert.equal(JSON.stringify(arm.poses),poses);
+});

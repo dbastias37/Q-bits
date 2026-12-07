@@ -21,6 +21,8 @@ Al marcar A aparece una cuadrícula de **3 × 3 celdas de 9 cm**, centrada en la
 
 Prueba con un cubo desplazado una celda hacia un lado. Al iniciar la secuencia, la muñeca busca la pieza compatible más cercana a A que pueda alcanzar. Si necesita corregir la postura, mueve los ejes y comprueba el contacto físico antes de sujetar la carga. Una vez en B la suelta. Las posturas enseñadas se conservan para el siguiente ciclo.
 
+Al recoger junto a un reborde, basta con que haya contacto con una parte despejada de la cara naranja. Si el reborde cubre toda la zona de contacto, la pinza queda abierta.
+
 La pinza respeta el filtro, la carga máxima, los límites de los motores y los obstáculos. Si el objeto sale de la zona o lo recoge otro brazo durante el acercamiento, vuelve a buscar. Si los ejes no pueden llegar, acerca el objeto al centro de la cuadrícula o marca A en un lugar con más espacio. **Comprobar toma** permite consultar la zona con el brazo detenido.
 
 ### Costo de la búsqueda
@@ -47,6 +49,10 @@ Puedes preparar otro cubo con **Convertir cubo en agarre**. Conserva su materia 
 4. Para elegir desde dónde se acerca a A, pulsa **Marcar posición inicial**. La rueda sube y baja la pinza en vertical. Confirma con clic y usa **Ir a posición inicial** para probar. Al arrancar, el brazo visita esa postura una vez. **Quitar posición inicial** recupera el arranque directo hacia A.
 5. Prueba **Ir a A** e **Ir a B** en vacío. La vista previa azul indica que la postura cabe. Al moverse, el brazo comprueba el recorrido desde donde está, con el tamaño de la carga que sostiene. Puede levantar el hombro antes de girar o rodear el obstáculo por el otro lado. Los desvíos más largos consumen más energía. Si el paso queda cerrado, el panel indica qué corregir.
 6. Para ajustar cada articulación con los motores, abre **Rotores y ajuste manual**, elige el paso de **5° / 15° / 45° / 90°** y utiliza −/+. Puedes guardar la postura actual como A o B.
+
+**Recorridos entre pedestales.** Marca A sobre la pieza y B sobre la superficie de entrega. Cuando la carga descansa en un soporte elevado, el brazo comprueba si puede levantarla antes de girar. Durante el traslado revisa el espacio por delante de las articulaciones y la carga. Si aparece un obstáculo, intenta otro recorrido. Cuando el paso queda cerrado, frena y muestra el bloqueo en P. Las posiciones enseñadas se conservan para reiniciar.
+
+Mientras el brazo espera en A con los ejes frenados, los motores consumen 0 W. Mover un eje, intentar vencer una resistencia y sostener una pieza en la pinza consumen energía.
 
 En **Rotores y ajuste manual** puedes configurar rpm, torque y capacidad antes de arrancar. **Ajustar ejes al límite de la pinza** sube los ejes que admiten menos que el ajuste de la pinza. Los motores conservan sus límites de torque. La luz de la base queda verde durante el movimiento, respira en verde cuando espera un objeto y queda roja si se traba. Mira el estado del panel para conocer el motivo.
 
