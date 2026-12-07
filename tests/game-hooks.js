@@ -88,7 +88,19 @@ const productionIntersectsSphere=visibilityFrustum.intersectsSphere;
     ...(typeof startFamilyGrouping==='function'?{startFamilyGrouping,advanceFamilyGrouping,cancelFamilyGrouping,getFamilyGroupingJob:()=>familyGroupingJob}:{}),
     saveStore,saveSession,saveCurrentGame,continueSavedGame,newSavedGame,showSavedGames,refreshSavedGames,requestNewSavedGame,closeSavedGames,autosaveGame,
     getPhysicsStep:()=>FIXED_STEP,
-    drawPreviewReference:(parts,center,q,scale)=>{for(const part of parts){const mesh=unitMeshes[part.shape],p=add(center,q.vmult(mul(V(...part.p),scale))),rotation=q.mult(shelfQuaternion(part.q));bindGeometry(mesh.buffer);gl.uniform1f(uniforms.uKind,5);setPose(p,rotation,V(CUBE_SIZE*scale,CUBE_SIZE*scale,CUBE_SIZE*scale));tint(...(part.mood.externalBattery?[.38,.62,.66,1]:part.shape==='cube'?[.3,.34,.35,1]:[.58,.61,.61,1]));submitDraw(gl.TRIANGLES,0,mesh.count);}},
+    drawPreviewReference:(parts,center,q,scale,color=null)=>{
+     for(const part of parts){
+      const mesh=unitMeshes[part.shape],p=add(center,q.vmult(mul(V(...part.p),scale))),rotation=q.mult(shelfQuaternion(part.q));
+      bindGeometry(mesh.buffer);setPose(p,rotation,V(CUBE_SIZE*scale,CUBE_SIZE*scale,CUBE_SIZE*scale));
+      if(!color&&!part.mood.externalBattery&&part.shape==='coupler'){
+       gl.uniform1f(uniforms.uKind,blackCouplerKind);tint(.20,.23,.24,1);submitDraw(gl.TRIANGLES,0,30);
+       gl.uniform1f(uniforms.uKind,5);tint(.53,.59,.58,1);submitDraw(gl.TRIANGLES,30,12);
+      }else{
+       gl.uniform1f(uniforms.uKind,!color&&!part.mood.externalBattery&&part.shape==='cube'?1:5);
+       tint(...(color||(part.mood.externalBattery?[.38,.62,.66,1]:[.58,.61,.61,1])));submitDraw(gl.TRIANGLES,0,mesh.count);
+      }
+     }
+    },
     ...(typeof beginStagedDisassembly==='function'?{beginStagedDisassembly,updateDisassembly,drawDisassembly,disassemblyJobs,pendingDisassemblyCount,scenePartCount,serializeDisassembly,restoreDisassembly,drawShelfContents,shelfPreviewMesh,buildPreviewMesh,drawPreviewMesh,clearDisassembly}:{}),
     ...(typeof mechanicalTopologyIndex==='function'?{mechanicalTopologyIndex,conveyorContactIndex,invalidateConveyorContacts,conveyorContactLoads,conveyorFrictionPairs,conveyorContactMap,setStepCache:value=>{mechanicalStepCache=value;}}:{}),
     ...(typeof connectServoTips==='function'?{restartMechanism,servoMarches,startServoMarch,stopServoMarch,servoMarchFor,servoMarchMembers,servoMarchAction,servoMarchSnapshot,connectServoTips,configureServo,startServo,servoAngle,rotorEndpoint,servoBlueprintTemplate,prepareServoPart,findServoSnap,drawServoGuides}:{}),

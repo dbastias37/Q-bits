@@ -4,6 +4,8 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco ofrece Cannon.js 0.6.2 y JoltPhysics.js 1.1.2, con el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
+**Metal negro, 7 de diciembre.** Los Q-bits, los cuerpos de los enganches y la carcasa del acoplador reflejan la luz al girar la pieza o rodearla con la cámara. El acabado se conserva al ensamblar un mecanismo y al guardarlo en la repisa. En Chromium con WebGL 1 y 2 se compararon cuatro ángulos del cubo, el rotor, la cinta y el brazo. [Ver el giro del Q-bit y del brazo en el banco](mediciones/materiales/metal-negro.webp).
+
 **Uniones de huinchas, 7 de diciembre.** En la sala se unen dos puntas con un clic y se cierra un aro juntando las puntas de la misma tira. Un tirón corto sobre la banda montada la estira y la devuelve a los rotores. Un tirón sostenido la saca a la mano. Con Shift, una sacudida abre el aro y otra separa las uniones manuales de la tira abierta. En Chromium con Cannon y Jolt se siguieron dos tiras de ocho caras desde la aplanadora hasta la extracción de la oruga y se recuperaron los cuatro Q-bits en sus dos tiras originales. [Controles de las huinchas](MANUAL_BANCO_PRUEBAS.md#aplanadora-de-huinchas).
 
 **Huincha de la aplanadora, 7 de diciembre.** La prensa entrega una tira de 90 mm de ancho y 8 mm de grosor. La ranura, la mano y la mochila muestran la misma sección, con los cantos cerrados y las marcas originales. Al apoyar la tira en el piso o en la mesa, el contacto sigue sus bordes incluso cuando está torcida. En Chromium con Cannon y Jolt se fabricó una tira de 16 caras, se recogió, se dejó en el piso y en la mesa, y se montaron sus cuatro Q-bits en una oruga que avanzó con ambos motores.

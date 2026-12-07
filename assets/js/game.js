@@ -195,6 +195,7 @@ function shadowSphereVisible(p,r,sharp){
 function renderShadowVisible(g){
  return !renderVisibility.enabled||shadowSphereVisible(g.body.position,renderGroupRadius(g),visuals.shadows==='sharp');
 }
+const blackCouplerKind=1.25;
 const vertexSource = `
   attribute vec3 aPosition;
   attribute vec3 aNormal;
@@ -367,6 +368,31 @@ const fragmentSource = `
     vec3 result = vec3(0.0);
     for(int i=0;i<4;i++) { vec3 delta=uLightPos[i]-vPosition; float d=length(delta); result+=uLightColor[i]*(max(0.0,dot(vNormal,delta/max(d,0.001)))+uLighting*.3)*0.045*uGlow/(1.0+d*d*2.0); }
     return result;
+  }
+  vec3 blackMetal(bool coupler) {
+    vec3 n=normalize(vNormal), eye=normalize(uCamera-vPosition);
+    vec3 reflection=reflect(-eye,n);
+    // The room's ceiling and two long wall panels form a soft environment
+    // reflection. The pale floor also catches vertical faces viewed from above.
+    float sky=smoothstep(-.50,.85,reflection.y);
+    float ceiling=smoothstep(.70,.97,dot(reflection,normalize(vec3(-.4,.8,.4))));
+    float wallA=dot(reflection,normalize(vec3(.93,.18,.32)));
+    float wallB=dot(reflection,normalize(vec3(-.30,.28,.91)));
+    float panelA=1.-smoothstep(.025,.36,abs(wallA+.12));
+    float panelB=1.-smoothstep(.025,.33,abs(wallB-.16));
+    float floorLight=1.-smoothstep(.025,.32,abs(reflection.y+.46));
+    float rim=1.-clamp(dot(n,eye),0.,1.);
+    rim*=rim;
+    float bevel=0.;
+    if(!coupler){
+      vec3 border=.5-abs(vLocal)+abs(vLocalNormal);
+      bevel=1.-smoothstep(.002,.026,min(border.x,min(border.y,border.z)));
+    }
+    float light=max(0.,dot(n,normalize(vec3(-.6,1.,.35))));
+    vec3 alloy=coupler?vec3(.083,.097,.102):vec3(.038,.043,.048);
+    float grain=mix(1.,.72+.30*texture2D(uSurface,vSurfaceUV*uTextureScale*vec2(.6,3.)).r,uTextureMix);
+    float polish=.065*sky+.20*ceiling+.35*panelA+.25*panelB+.13*floorLight+.06*rim+bevel*(.06+.12*sky);
+    return (alloy*(.70+.85*light)+vec3(.92,.97,1.)*polish*(.86+.30*uLighting))*grain;
   }
   float softShadowFalloff(vec2 local){
     float r2=dot(local,local);
@@ -645,12 +671,20 @@ const fragmentSource = `
       float edge = smoothstep(0.0, 0.06, min(0.5 - abs(uv.x), 0.5 - abs(uv.y)));
       gl_FragColor = vec4(mix(uTint.rgb, vec3(1.0), 0.22 + wave * 0.035), uTint.a * edge * (0.54 + wave * 0.04 + ripple * 0.025)); return;
     }
+    // The mixed mesh for sleeping pieces encodes its coupler body as -2.
+    bool couplerBody=uKind==1.25 || (vPartMark < -1.5 && vPartMark > -2.5);
+    if(couplerBody || (uKind==1. && vPartMark>=0.)){
+      vec3 metal=blackMetal(couplerBody);
+      if(vPartMark>0.)metal=markedAlbedo(metal);
+      gl_FragColor=vec4(metal+accentLight(),1.);
+      return;
+    }
     if (uKind > 4.5 || vPartMark < -.5) {
       // Partial drawer travel exposes a rigid mesh through the cabinet mouth.
       if (uKind == 5.25 && dot(vPosition,uDrawerPlane.xyz) < uDrawerPlane.w) discard;
       vec3 lightDir = normalize(vec3(-0.6, 1.0, 0.35));
       float light = 0.77 + 0.22 * max(0.0, dot(vNormal, lightDir)) + 0.06 * max(0.0, dot(vNormal, normalize(vec3(0.7,0.2,-0.6))));
-      vec3 albedo = vPartMark < -2.5 ? vec3(.53,.59,.58) : vPartMark < -1.5 ? vec3(.20,.23,.24) : vPartMark < -.5 ? vec3(.48) : markedAlbedo(uTint.rgb);
+      vec3 albedo = vPartMark < -2.5 ? vec3(.53,.59,.58) : vPartMark < -.5 ? vec3(.48) : markedAlbedo(uTint.rgb);
       gl_FragColor = vec4(clamp(albedo * light * surfaceGrain() + accentLight(), 0.0, 1.0), vPartMark < -.5 ? 1.0 : uTint.a);
       return;
     }
@@ -669,22 +703,6 @@ const fragmentSource = `
       gl_FragColor = vec4(vec3(.06),softShadowFalloff(vLocal.xz)*uShadow*uShadows);
       return;
     }
-    if (uKind > 0.5) {
-      vec3 local = abs(vLocal);
-      vec3 edges = vec3(0.5) - local + abs(vLocalNormal);
-      float edgeDistance = min(edges.x, min(edges.y, edges.z));
-      float edgeLight = 0.035 * (1.0 - smoothstep(0.0, 0.018, edgeDistance));
-      vec3 lightDir = normalize(vec3(-0.6, 1.0, 0.35));
-      float light = max(0.0, dot(vNormal, lightDir));
-      float fill = max(0.0, dot(vNormal, normalize(vec3(0.7,0.2,-0.6))));
-      vec3 halfVector = normalize(lightDir + normalize(uCamera - vPosition));
-      float sheen = 0.065 * pow(max(0.0, dot(vNormal, halfVector)), 24.0);
-      float black = 0.035 + 0.13 * light + 0.045 * fill + sheen*(1.+uLighting*2.) + edgeLight;
-      black*=surfaceGrain();black+=uLighting*.025*max(vNormal.y,0.);
-      gl_FragColor = vec4(markedAlbedo(vec3(black))+accentLight(), 1.0);
-      return;
-    }
-
     vec3 boundary = vec3(
       uRoomSize.x * 0.5 - abs(vPosition.x),
       min(vPosition.y, uRoomSize.y - vPosition.y),
@@ -10364,7 +10382,19 @@ function setPose(pos,q=Q(),dimensions=V(CUBE_SIZE,CUBE_SIZE,CUBE_SIZE)){
 }
 function tint(r,g,b,a){gl.uniform4f(uniforms.uTint,r,g,b,a);}
 function drawBox(pos,q,dimensions,color,kind=3){if(!renderSphereVisible(pos,Math.hypot(dimensions.x,dimensions.y,dimensions.z)/2))return;bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,kind);setPose(pos,q,dimensions);tint(...color);submitDraw(gl.TRIANGLES,0,36);}
-function drawUnitMesh(pose,color=null,kind=null){if(pose.part?.mood?.rail){railDrawAt(pose.p,pose.q,pose.part.mood.rail.kind);return;}const shape=unitShape(pose),mesh=unitMeshes[shape];if(!renderSphereVisible(pose.p,(geometryRadii.get(mesh.buffer)||1)*CUBE_SIZE))return;bindGeometry(mesh.buffer);gl.uniform1f(uniforms.uKind,kind??(shape==='cube'?1:5));setPose(pose.p,pose.q);if(shape==='coupler'&&!color&&kind===null){tint(.20,.23,.24,1);submitDraw(gl.TRIANGLES,0,30);tint(.53,.59,.58,1);submitDraw(gl.TRIANGLES,30,12);return;}if(color)tint(...color);else if(shape!=='cube')tint(.48,.48,.48,1);submitDraw(gl.TRIANGLES,0,mesh.count);}
+function drawUnitMesh(pose,color=null,kind=null){
+ if(pose.part?.mood?.rail){railDrawAt(pose.p,pose.q,pose.part.mood.rail.kind);return;}
+ const shape=unitShape(pose),mesh=unitMeshes[shape];
+ if(!renderSphereVisible(pose.p,(geometryRadii.get(mesh.buffer)||1)*CUBE_SIZE))return;
+ bindGeometry(mesh.buffer);setPose(pose.p,pose.q);
+ if(shape==='coupler'&&!color&&kind===null){
+  gl.uniform1f(uniforms.uKind,blackCouplerKind);submitDraw(gl.TRIANGLES,0,30);
+  gl.uniform1f(uniforms.uKind,5);tint(.53,.59,.58,1);submitDraw(gl.TRIANGLES,30,12);return;
+ }
+ gl.uniform1f(uniforms.uKind,kind??(shape==='cube'?1:5));
+ if(color)tint(...color);else if(shape!=='cube')tint(.48,.48,.48,1);
+ submitDraw(gl.TRIANGLES,0,mesh.count);
+}
 function drawUnitFaceGuide(face){
  const points=face.vertices.map(p=>add(p,mul(face.normal,.0007))),data=[];
  for(let i=1;i<points.length-1;i++)for(const p of [points[0],points[i],points[i+1]])data.push(p.x,p.y,p.z,face.normal.x,face.normal.y,face.normal.z);
@@ -10566,7 +10596,7 @@ function drawAssembler(station){
  if(!renderSphereVisible(chamber.p,1.4))return;
  // One opaque inner housing closes both side apertures and the outlet, while
  // the physical load can cross all three faces. The real roof stays visible.
- drawBox(chamber.p,chamber.q,mul(chamber.half,2),[.012,.015,.015,1]);
+ drawBox(chamber.p,chamber.q,mul(chamber.half,2),[1,1,1,1],1);
  const lamp=assemblerLamp(base).p,on=C.running&&A.running&&B.running;
  const alarm=on&&C.assemblySignal==='reject',green=on&&C.assemblySignal==='success';
  const color=alarm?(Math.floor(simTime*4)%2?[1,.08,.045,1]:[.26,.04,.035,1]):green?[.11,.87,.49,1]:[.24,.28,.26,1];
@@ -11375,7 +11405,7 @@ function rigidCubeBatch(g){
  };
  for(const part of solidParts){
   const shape=unitShape(part);
-  if(shape==='coupler'){append('coupler',5,[.20,.23,.24,1],part,0,30);append('tip',5,[.53,.59,.58,1],part,30,12);}
+  if(shape==='coupler'){append('coupler',blackCouplerKind,null,part,0,30);append('tip',5,[.53,.59,.58,1],part,30,12);}
   else append(shape==='cube'?'cube':'tbit',shape==='cube'?1:5,shape==='cube'?null:[.48,.48,.48,1],part,0,unitMeshes[shape].count);
  }
  const batches=[];for(const [key,material]of materials)batches.push({key,kind:material.kind,color:material.color,count:material.data.length/12,buffer:buffer(material.data),ranges:material.ranges});
@@ -19049,14 +19079,21 @@ function buildPreviewMesh(parts,middle){
  // arrays for every vertex when a 2000-piece model is first displayed.
  for(let index=0;index<parts.length;index++){
   const part=parts[index],key=part.mood?.externalBattery?'battery':part.shape==='cube'?'cube':'other',mesh=unitMeshes[part.shape];
-  let batch=materials.get(key);if(!batch){batch={color:key==='battery'?[.38,.62,.66,1]:key==='cube'?[.3,.34,.35,1]:[.58,.61,.61,1],size:0,offset:0,ends:[]};materials.set(key,batch);}
+  let batch=materials.get(key);if(!batch){batch={kind:key==='cube'?1:5,color:key==='battery'?[.38,.62,.66,1]:[.58,.61,.61,1],size:0,offset:0,ends:[]};materials.set(key,batch);}
+  if(key==='other'&&part.shape==='coupler')batch.hasCouplers=true;
   batch.size+=mesh.count*12;entries.push({part,index,batch,mesh});
  }
- for(const batch of materials.values())batch.data=new Float32Array(batch.size);
+ // Use the same signed face marks as sleeping parts. A mixed thumbnail still
+ // fits in its original draw and buffer; all-cube shelves pay no extra storage.
+ for(const batch of materials.values())batch.data=new Float32Array(batch.size+(batch.hasCouplers?batch.size/12:0));
  for(const {part,index,batch,mesh}of entries){
   const q=shelfQuaternion(part.q),x=q.x,y=q.y,z=q.z,w=q.w,xx=x*x,yy=y*y,zz=z*z;
   const m00=1-2*(yy+zz),m01=2*(x*y-z*w),m02=2*(x*z+y*w),m10=2*(x*y+z*w),m11=1-2*(xx+zz),m12=2*(y*z-x*w),m20=2*(x*z-y*w),m21=2*(y*z+x*w),m22=1-2*(xx+yy);
   const data=mesh.data,out=batch.data,px=part.p[0]-middle.x,py=part.p[1]-middle.y,pz=part.p[2]-middle.z;
+  if(batch.hasCouplers&&part.shape==='coupler'){
+   const mark=batch.size+batch.offset/12;
+   out.fill(-2,mark,mark+30);out.fill(-3,mark+30,mark+mesh.count);
+  }
   for(let i=0;i<data.length;i+=6){const vx=data[i],vy=data[i+1],vz=data[i+2],nx=data[i+3],ny=data[i+4],nz=data[i+5];let j=batch.offset;
    out[j++]=px+CUBE_SIZE*(m00*vx+m01*vy+m02*vz);out[j++]=py+CUBE_SIZE*(m10*vx+m11*vy+m12*vz);out[j++]=pz+CUBE_SIZE*(m20*vx+m21*vy+m22*vz);
    out[j++]=m00*nx+m01*ny+m02*nz;out[j++]=m10*nx+m11*ny+m12*nz;out[j++]=m20*nx+m21*ny+m22*nz;
@@ -19064,11 +19101,22 @@ function buildPreviewMesh(parts,middle){
   }
   batch.ends.push({index,end:batch.offset/12});
  }
- const batches=[...materials.values()].map(b=>({color:b.color,count:b.offset/12,ends:b.ends,buffer:buffer(b.data)}));boundGeometry=null;return {batches};
+ const batches=[...materials.values()].map(b=>{
+  const meshBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,meshBuffer);gl.bufferData(gl.ARRAY_BUFFER,b.data,gl.STATIC_DRAW);
+  return {kind:b.kind,color:b.color,count:b.offset/12,ends:b.ends,buffer:meshBuffer,markOffset:b.hasCouplers?b.size*Float32Array.BYTES_PER_ELEMENT:0};
+ });boundGeometry=null;return {batches};
 }
 function drawPreviewMesh(mesh,p,q,scale=1,firstPart=0,color=null){
  for(const batch of mesh.batches){let first=0;if(firstPart){let lo=0,hi=batch.ends.length;while(lo<hi){const mid=(lo+hi)>>1;if(batch.ends[mid].index<firstPart)lo=mid+1;else hi=mid;}first=lo?batch.ends[lo-1].end:0;}
-  if(first===batch.count)continue;bindGeometry(batch.buffer,true);gl.uniform1f(uniforms.uKind,5);setPose(p,q,V(scale,scale,scale));tint(...(color||batch.color));submitDraw(gl.TRIANGLES,first,batch.count-first);
+  if(first===batch.count)continue;
+  bindGeometry(batch.buffer,true);gl.uniform1f(uniforms.uKind,color?5:batch.kind);
+  const marked=batch.markOffset&&!color;
+  if(marked){
+   gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);gl.enableVertexAttribArray(partMarkAttribute);
+   gl.vertexAttribPointer(partMarkAttribute,1,gl.FLOAT,false,0,batch.markOffset);
+  }
+  setPose(p,q,V(scale,scale,scale));tint(...(color||batch.color));submitDraw(gl.TRIANGLES,first,batch.count-first);
+  if(marked){gl.disableVertexAttribArray(partMarkAttribute);gl.vertexAttrib1f(partMarkAttribute,0);}
  }
 }
 function clearShelfPreviewMeshes(shelf){for(const entry of shelf.previewMeshes?.values()||[])disposePreviewMesh(entry.mesh);shelf.previewMeshes?.clear();}

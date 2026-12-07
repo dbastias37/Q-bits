@@ -40,6 +40,7 @@ signatures={
  'getAttribLocation':(I,U,C.c_char_p),'getUniformLocation':(I,U,C.c_char_p),
  'enableVertexAttribArray':(None,U),'disableVertexAttribArray':(None,U),
  'vertexAttribPointer':(None,U,I,U,C.c_ubyte,I,P),
+ 'uniform1i':(None,I,I),'vertexAttrib1f':(None,U,F),
  'uniform1f':(None,I,F),'uniform2f':(None,I,F,F),'uniform3f':(None,I,F,F,F),'uniform4f':(None,I,F,F,F,F),
  'viewport':(None,I,I,I,I),'clearColor':(None,F,F,F,F),'clear':(None,U),
  'enable':(None,U),'disable':(None,U),'depthMask':(None,C.c_ubyte),'blendFunc':(None,U,U),
@@ -90,7 +91,7 @@ def replay(command):
   elif name=='bindBuffer':args[1]=handles[args[1]]
   elif name=='bindVertexArray':args[0]=handles[args[0]] if args[0] is not None else 0
   elif name.startswith('uniform'):args[0]=locations[args[0]]
-  elif name in ('enableVertexAttribArray','disableVertexAttribArray','vertexAttribPointer'):
+  elif name in ('enableVertexAttribArray','disableVertexAttribArray','vertexAttribPointer','vertexAttrib1f'):
    args[0]=attributeLocations[args[0]]
    if name=='vertexAttribPointer':args[-1]=P(args[-1])
   if name not in functions:raise RuntimeError('Unimplemented '+name)

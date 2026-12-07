@@ -356,6 +356,37 @@ for kind in (24,25):
  assert ore_pixels(0,kind)==whole,'an adjacent matching mineral must stay intact'
 print(json.dumps({'tray_dissolve':'PASS','visible_at_half':kept,'pixels':W*H}))
 
+# Keep the face fixed in screen space so a camera move measures the material
+# independently of changing silhouettes, shadows and antialiased edges.
+part_mark=getAttrib(ore,b'aPartMark')
+assert part_mark>=0
+disable_attr(part_mark)
+set_mark=gl('glVertexAttrib1f',None,C.c_uint,C.c_float)
+def metal_face(kind,eye_x=0,mark=0):
+ uniform3f(getUniform(ore,b'uCamera'),eye_x,.25,1.7)
+ set_mark(part_mark,mark)
+ return ore_pixels(0,kind)
+
+interior=[y*W+x for y in range(6,H-6) for x in range(6,W-6)]
+for kind in (1,1.25):  # Q-bit and dark coupler body
+ front,oblique=metal_face(kind),metal_face(kind,1.6)
+ for face in (front,oblique):
+  assert all(p[3]==255 for p in face),'black metal must stay opaque'
+  assert sum(max(face[i][:3])<80 for i in interior)>len(interior)/3,'preserve the dark base'
+ delta=[oblique[i][1]-front[i][1] for i in interior]
+ for direction in (-1,1):
+  assert sum(direction*d>25 for d in delta)>len(delta)/20,'the highlight must leave one area and enter another'
+
+# Mixed batches of sleeping pieces identify their material by a vertex tag.
+# The body and silver tip must match the two draws of an individual coupler.
+body=metal_face(1.25)
+assert metal_face(1,mark=-2)==body,'sleep must preserve the coupler finish'
+uniform4f(getUniform(ore,b'uTint'),.53,.59,.58,1)
+tip=metal_face(5)
+assert metal_face(1,mark=-3)==tip,'sleep must preserve the silver tip'
+assert sum(tip[i][1]>body[i][1]+25 for i in interior)>len(interior)/2,'the silver tip must remain distinct'
+print(json.dumps({'black_metal_view_response_and_batched_materials':'PASS'}))
+
 egl('eglMakeCurrent',C.c_uint,C.c_void_p,C.c_void_p,C.c_void_p,C.c_void_p)(d,None,None,None)
 egl('eglDestroyContext',C.c_uint,C.c_void_p,C.c_void_p)(d,ctx)
 egl('eglDestroySurface',C.c_uint,C.c_void_p,C.c_void_p)(d,surf)
