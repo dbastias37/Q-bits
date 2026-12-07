@@ -80,7 +80,7 @@
       const physicsUpdate=/\/(delivery-hub|diagnostics|game|physics-manager|play-benchmark|preferences|settings)\.js$/.test(path);
       const touchUpdate = /\/(game|touch-navigation|inventory-view)\.js$/.test(path);
       const updated = /\/(footsteps|join-audio|settings|preferences|context-menu|radial-menu|tablet-store)\.js$/.test(path);
-      script.src = path + '?v=' + (version || (physicsUpdate ? '20261207-jolt-2' : touchUpdate ? '20261205-touch-2' : updated ? '20261205-spatial-1' : '20261204-huincha-agarre-2'));
+      script.src = path + '?v=' + (version || (physicsUpdate ? '20261207-rest-1' : touchUpdate ? '20261205-touch-2' : updated ? '20261205-spatial-1' : '20261204-huincha-agarre-2'));
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);

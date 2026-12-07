@@ -3709,7 +3709,7 @@ function flightGuidance(f,center,height,velocity,dt,clearance=height){
     if(point.wait>0){trip.phase='wait';trip.remaining=point.wait;}else advance();
    }
   }
- }else if(trip.phase==='descend'&&flightTouchdown(f,clearance,velocity)){
+ }else if(trip.phase==='descend'&&flightTouchdown(f,velocity)){
   trip.phase='ground';f.spool=0;
  }else if(trip.phase==='wait'||trip.phase==='ground'){
   if(trip.phase==='ground')f.spool=0;
@@ -3717,12 +3717,12 @@ function flightGuidance(f,center,height,velocity,dt,clearance=height){
  }
  return guidance;
 }
-function flightTouchdown(f,height,velocity){
+function flightTouchdown(f,velocity){
  if(Math.abs(velocity.y)>=.12)return false;
- if(height<.012)return true;
+ // Keep descent thrust until a real upward contact carries the aircraft or its load.
  const bodies=new Set(f.component.map(g=>g.body));
  for(const grip of robotGrips.values())if(f.component.includes(robotGripperHit(grip.id)?.g))bodies.add(grip.body);
- return world.contacts.some(c=>bodies.has(c.bi)!==bodies.has(c.bj)&&(bodies.has(c.bi)?-c.ni.y:c.ni.y)>.85);
+ return world.contacts.some(c=>c.enabled!==false&&bodies.has(c.bi)!==bodies.has(c.bj)&&(bodies.has(c.bi)?-c.ni.y:c.ni.y)>.85);
 }
 function startFlight(flight){
  if(traceCall)traceCall('startFlight');
@@ -3744,6 +3744,34 @@ function startFlight(flight){
  for(const g of flight.component){stopRoute(g);leaveHaul(g);g.body.wakeUp();}
  configureFlight(flight,config);flight.enabled=true;flight.landing=false;flight.spool=0;flight.hold=null;flight.contact=null;flight.status='Despegando';rememberMechanismRun(flight.component[0],'flight',flight);announce('Dron · altura '+flightConfig(flight).height.toFixed(2)+' m');return true;
 }
+function applyFlightThrust(f,s){
+ const thrust=Math.hypot(s.fx,s.fy,s.fz);
+ // A route may keep its timer running on the ground with the propellers off.
+ // Only physical thrust should wake the chassis and anything in its gripper.
+ if(thrust===0)return;
+ // The rail carriage is kinematic. Its share of thrust lifts its payload in the guide frame.
+ const force=mul(V(s.fx,s.fy,s.fz),s.thrustShare);
+ for(const grip of robotGrips.values())if(f.component.includes(robotGripperHit(grip.id)?.g))grip.body.wakeUp();
+ for(const member of f.component){const body=member.body;if(body.type!==CANNON.Body.DYNAMIC)continue;body.wakeUp();body.applyForce(mul(force,body.mass/Math.max(.001,s.baseMass)),body.position);}
+ // Assisted attitude holds the carrier upright; the rigid assemblies and
+ // articulated arm retain their Cannon bodies, payload and collision response.
+ const roots=new Set(f.modules.map(m=>m.g));for(const root of roots){const hub=f.modules.find(m=>m.g===root).hub,up=partPose(root,hub).q.vmult(V(0,1,0)),axis=up.cross(V(0,1,0)),b=root.body,budget=thrust*.1/roots.size;
+  // Scale the controller with the available thrust and carrier inertia: a
+  // fixed 0.5 N·m gain cannot balance even one cube on an extended gripper.
+  // The same thrust-derived torque ceiling still applies, including at zero
+  // power; this changes forces, never the bodies' poses or angular velocity.
+  const assist=f.armReference&&root===f.modules[0].g;
+  const inertia=Math.max(.0001,b.inertia.x,b.inertia.y,b.inertia.z);
+  const stiffness=assist?Math.max(budget*8,inertia*64):Math.max(.5,budget),damping=2*Math.sqrt(stiffness*inertia);
+  let yawTorque=-b.angularVelocity.y*damping*.35;
+  if(assist){
+   const right=partPose(root,hub).q.vmult(V(1,0,0));
+   const yawError=Math.atan2(right.z,right.x)-f.armReference.yaw;
+   yawTorque=Math.sin(yawError)*stiffness-b.angularVelocity.y*damping;
+  }
+  const torque=V(axis.x*stiffness-b.angularVelocity.x*damping,yawTorque,axis.z*stiffness-b.angularVelocity.z*damping),size=torque.norm();if(size>budget)torque.scale(budget/size,torque);b.torque.vadd(torque,b.torque);
+ }
+}
 function updateFlights(dt){
  if(traceCall)traceCall('updateFlights');
  if(!Number.isFinite(dt)||dt<=0)return;
@@ -3754,33 +3782,12 @@ function updateFlights(dt){
   for(const member of f.component)for(const part of member.parts)robotWorkingParts.add(part);
   f.spool=Math.min(1,f.spool+dt*2);const s=flightSnapshot(f,dt);f.power=s;
   if(['limit','battery','empty','blocked','held','fixed'].includes(s.reason)){stopFlight(f,flightProblem(s));continue;}
-  if(f.landing&&flightTouchdown(f,s.clearance,s.velocity)){stopFlight(f,'Aterrizado · apaga la batería para recargar');continue;}
+  if(f.landing&&flightTouchdown(f,s.velocity)){stopFlight(f,'Aterrizado · apaga la batería para recargar');continue;}
   // A single energy debit for the entire physical network. Other powered tools
   // debit the remaining reservoir later in the step; no cell can be spent twice.
   const fraction=s.supply.storedJ>0?s.spentJoules/s.supply.storedJ:0;
   for(const cell of s.supply.cells){cell.mood.energy=Math.max(0,cell.mood.energy*(1-fraction));cell.mood.idle=0;}
-  // The rail carriage is kinematic. Its share of thrust lifts its payload in the guide frame.
-  const force=mul(V(s.fx,s.fy,s.fz),s.thrustShare);
-  for(const grip of robotGrips.values())if(f.component.includes(robotGripperHit(grip.id)?.g))grip.body.wakeUp();
-  for(const member of f.component){const body=member.body;if(body.type!==CANNON.Body.DYNAMIC)continue;body.wakeUp();body.applyForce(mul(force,body.mass/Math.max(.001,s.baseMass)),body.position);}
-  // Assisted attitude holds the carrier upright; the rigid assemblies and
-  // articulated arm retain their Cannon bodies, payload and collision response.
-  const roots=new Set(f.modules.map(m=>m.g));for(const root of roots){const hub=f.modules.find(m=>m.g===root).hub,up=partPose(root,hub).q.vmult(V(0,1,0)),axis=up.cross(V(0,1,0)),b=root.body,budget=Math.hypot(s.fx,s.fy,s.fz)*.1/roots.size;
-   // Scale the controller with the available thrust and carrier inertia: a
-   // fixed 0.5 N·m gain cannot balance even one cube on an extended gripper.
-   // The same thrust-derived torque ceiling still applies, including at zero
-   // power; this changes forces, never the bodies' poses or angular velocity.
-   const assist=f.armReference&&root===f.modules[0].g;
-   const inertia=Math.max(.0001,b.inertia.x,b.inertia.y,b.inertia.z);
-   const stiffness=assist?Math.max(budget*8,inertia*64):Math.max(.5,budget),damping=2*Math.sqrt(stiffness*inertia);
-   let yawTorque=-b.angularVelocity.y*damping*.35;
-   if(assist){
-    const right=partPose(root,hub).q.vmult(V(1,0,0));
-    const yawError=Math.atan2(right.z,right.x)-f.armReference.yaw;
-    yawTorque=Math.sin(yawError)*stiffness-b.angularVelocity.y*damping;
-   }
-   const torque=V(axis.x*stiffness-b.angularVelocity.x*damping,yawTorque,axis.z*stiffness-b.angularVelocity.z*damping),size=torque.norm();if(size>budget)torque.scale(budget/size,torque);b.torque.vadd(torque,b.torque);
-  }
+  applyFlightThrust(f,s);
   f.phase=(f.phase+s.rpm*Math.PI/30*dt)%(Math.PI*2);f.status=s.reason==='overload'?flightProblem(s):f.landing?'Aterrizando':f.trip?({lift:'Despegue o ajuste de altura',travel:'En ruta',wait:'Parada en vuelo',pick:'Esperando carga en la pinza',descend:'Descenso',ground:'Parada en tierra'}[f.trip.phase]+' · punto '+(f.trip.index+1)+'/'+f.trip.points.length):s.height<s.config.height-.06?'Subiendo':'En vuelo';
   if(s.exhausted)stopFlight(f,'Batería agotada · sin sustentación');
  }
@@ -7444,12 +7451,12 @@ function rotorProjectedPose(rotor,moving,base,quaternion=moving.body.quaternion)
  const q=correction.mult(quaternion);q.normalize();return {p:sub(tip.point,q.vmult(frame.pivot)),q,pivot:tip.point,axis:mul(tip.axis,-1)};
 }
 // A stopped articulated assembly sleeps as one cohort only after its real
-// floor contacts support its center of mass and every collider stays within
-// 2 mm for 0.6 s. Recent contact hulls bridge substep vertex changes; their
+// supporting contacts contain its center of mass and every collider stays within
+// its small translation/rotation window for 0.6 s. Recent hulls bridge vertex changes; their
 // poses, shapes and floor signature expire before they can suspend a load.
-// Tables, moving supports and slopes keep Cannon's ordinary sleep behavior.
+// A stationary external support is watched even after its contact equations vanish.
 const mechanicalRestRecords=new Map(),mechanicalFloorSupports=new Map();
-let mechanicalRestStep=[],mechanicalRestRefine=false;
+let mechanicalRestStep=[],mechanicalRestIterations=0;
 function restBodyPose(body){return [body.position.x,body.position.y,body.position.z,body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w];}
 function restPoseUnchanged(body,pose){
  const p=body.position,q=body.quaternion;
@@ -7512,7 +7519,7 @@ function rememberSleepingSupports(body){
   const shape=lower===contact.bi?contact.si:contact.sj;
   if(shape&&!record.shapes.has(shape)){
    const index=lower.shapes.findIndex(s=>s===shape||s.convexPolyhedronRepresentation===shape);
-   if(index>=0)record.shapes.set(shape,{index,shape:lower.shapes[index]});
+   if(index>=0)record.shapes.set(shape,{index,shape:lower.shapes[index],offset:lower.shapeOffsets[index].clone(),orientation:lower.shapeOrientations[index].clone()});
   }
   record.loads.add(body);
   let supports=sleepingOn.get(body);
@@ -7537,7 +7544,12 @@ world.addEventListener('removeBody',event=>{
  wakeLooseIsland(event.body);wakeSleepingLoads(event.body);forgetSleepingSupports(event.body);
 });
 function changedSupportShape(body,shapes){
- for(const entry of shapes.values())if(body.shapes[entry.index]!==entry.shape||entry.shape.collisionResponse===false)return true;
+ for(const {index,shape,offset,orientation} of shapes.values()){
+  const p=body.shapeOffsets[index],q=body.shapeOrientations[index];
+  if(body.shapes[index]!==shape||shape.collisionResponse===false||
+     p.x!==offset.x||p.y!==offset.y||p.z!==offset.z||
+     q.x!==orientation.x||q.y!==orientation.y||q.z!==orientation.z||q.w!==orientation.w)return true;
+ }
  return false;
 }
 function checkMovedSupports(){
@@ -7549,6 +7561,13 @@ function checkMovedSupports(){
      held?.items?.some(item=>item.g.body===b))wakeSleepingLoads(b);
  }
 }
+function mechanicalSupportsChanged(record){
+ for(const [body,support] of record.supports){
+  if(body.world!==world||body.type===CANNON.Body.DYNAMIC&&body.sleepState!==CANNON.Body.SLEEPING||
+     !restPoseUnchanged(body,support.pose)||!restMemberUnchanged(support.group,support.stamp))return true;
+ }
+ return false;
+}
 function wakeMechanicalRest(){
  if(traceCall)traceCall('wakeMechanicalRest');
  if(!idleMoodBatch?.passiveWorld){
@@ -7559,7 +7578,7 @@ function wakeMechanicalRest(){
  const floorStamp=restFloorStamp();
  for(const [key,record] of mechanicalRestRecords){
   const floorChanged=!world.bodies.includes(floor)||floorStamp.length!==record.floorStamp.length||!floorStamp.every((v,i)=>v===record.floorStamp[i]);
-  if(floorChanged||!restTopologyUnchanged(record)||record.members.some((g,i)=>!groups.includes(g)||!restMemberUnchanged(g,record.stamps[i])||g.body.force.norm2()>1e-12||g.body.torque.norm2()>1e-12||g.body.sleepState===CANNON.Body.SLEEPING&&(g.body.velocity.norm2()+g.body.angularVelocity.norm2()>1e-12||record.sleepPose&&!restPoseUnchanged(g.body,record.sleepPose[i])))){
+  if(floorChanged||mechanicalSupportsChanged(record)||!restTopologyUnchanged(record)||record.members.some((g,i)=>!groups.includes(g)||!restMemberUnchanged(g,record.stamps[i])||g.body.force.norm2()>1e-12||g.body.torque.norm2()>1e-12||g.body.sleepState===CANNON.Body.SLEEPING&&(g.body.velocity.norm2()+g.body.angularVelocity.norm2()>1e-12||record.sleepPose&&!restPoseUnchanged(g.body,record.sleepPose[i])))){
    discardMechanicalRest(key,record,true);
   }
  }
@@ -7570,8 +7589,9 @@ function restSupportHull(points){
  for(let i=ps.length-1;i>=0;i--){const p=ps[i];while(upper.length>1&&cross(upper[upper.length-2],upper[upper.length-1],p)<=1e-12)upper.pop();upper.push(p);}
  lower.pop();upper.pop();return lower.concat(upper);
 }
-function restHullContains(points,x,z){
- const hull=restSupportHull(points);if(hull.length<3)return false;
+function restHullContains(points,x,z){return insideRestHull(restSupportHull(points),x,z);}
+function insideRestHull(hull,x,z){
+ if(hull.length<3)return false;
  return hull.every((a,i)=>{const b=hull[(i+1)%hull.length];return (b.x-a.x)*(z-a.z)-(b.z-a.z)*(x-a.x)>.001*Math.hypot(b.x-a.x,b.z-a.z);});
 }
 // A 9 cm part can rotate by a fraction of a degree without travelling. Cannon
@@ -7634,15 +7654,23 @@ function checkLooseSleep(){
  }
  if(!sameFloor)looseFloorStamp=null;
 }
-// Follow a retained support only through loose material down to this floor.
-function anchoredLooseBody(body,cache){
- if(body===floor||looseRestIslands.has(body))return true;
+function restContactFriction(c){
+ const a=c.si?.material||c.bi.material,b=c.sj?.material||c.bj.material;
+ if(a?.friction===0||b?.friction===0)return 0;
+ if(a?.friction>=0&&b?.friction>=0)return a.friction*b.friction;
+ return (a&&b&&world.getContactMaterial(a,b)||world.defaultContactMaterial).friction;
+}
+// A fixed shelf or a sleeping body with retained lower contacts can carry a load.
+// A loose body in free fall, a guided platform and a running belt cannot.
+function anchoredRestSupport(body,cache,movingSupports){
+ if(movingSupports.has(body)||body.world!==world||!body.collisionResponse)return false;
  if(cache.has(body))return cache.get(body);
  const queue=[body],seen=new Set(queue);
  for(const current of queue){
-  if(current===floor||looseRestIslands.has(current)||cache.get(current)===true){cache.set(body,true);return true;}
+  if(movingSupports.has(current)||current.world!==world||!current.collisionResponse)continue;
+  if((current.type===CANNON.Body.STATIC&&current.collisionResponse)||looseRestIslands.has(current)||cache.get(current)===true){cache.set(body,true);return true;}
   const g=current.qubitGroup;
-  if(!g||g.parts.length!==1||g.virtualConveyor||g.route||g.robotHeld||g.robotGrip||cache.get(current)===false||
+  if(!g||g.virtualConveyor||g.route||g.robotHeld||g.robotGrip||cache.get(current)===false||
      current.type!==CANNON.Body.DYNAMIC||current.sleepState!==CANNON.Body.SLEEPING)continue;
   for(const lower of sleepingOn.get(current)||[])if(!seen.has(lower)){seen.add(lower);queue.push(lower);}
  }
@@ -7650,7 +7678,7 @@ function anchoredLooseBody(body,cache){
  return false;
 }
 function settleLoosePiles(){
- if(!awakeGroups.size||groups.length<128||story.scene!=='lab'||puzzle.active||!world.allowSleep||
+ if(!awakeGroups.size||story.scene!=='lab'||puzzle.active||!world.allowSleep||
     !world.contacts.length||simTime+1e-9<nextLooseRestSample)return;
  nextLooseRestSample=simTime+.1;
  if(world.gravity.y>=0||world.gravity.x||world.gravity.z||!floor.world||!floor.collisionResponse||
@@ -7689,38 +7717,53 @@ function settleLoosePiles(){
  // During free fall no part has completed the observation window. Avoid
  // building a contact graph that cannot possibly put a body to sleep.
  if(!hasStableBody)return;
- const nodes=new Map(),anchors=new Map();
+ const nodes=new Map(),anchors=new Map(),movingSupports=new Set();
+ for(const conveyor of conveyors)if(conveyor.running)movingSupports.add(conveyor.surfaceBody);
  for(const b of candidates){
   const sample=looseRestSamples.get(b);
-  nodes.set(b,{b,sample,stable:sample.stable,neighbors:new Set(),above:new Set(),feet:[],blocked:false,grounded:false});
+  nodes.set(b,{b,sample,stable:sample.stable,neighbors:new Set(),above:new Map(),feet:[],bearing:[],blocked:false,grounded:false});
  }
  for(const c of world.contacts){
   if(c.enabled===false||!c.bi.collisionResponse||!c.bj.collisionResponse)continue;
   const a=nodes.get(c.bi),b=nodes.get(c.bj);
   if(!a&&!b)continue;
+  if(restContactFriction(c)<=0){if(a)a.blocked=true;if(b)b.blocked=true;continue;}
   if(a&&b){
    a.neighbors.add(b);b.neighbors.add(a);
-   if(c.ni.y>.35)a.above.add(b);
-   else if(c.ni.y<-.35)b.above.add(a);
+   const up=c.ni.y;
+   if(Math.abs(up)>=.9999){
+    const lower=up>0?a:b,upper=up>0?b:a,offset=up>0?c.rj:c.ri;
+    let points=lower.above.get(upper);
+    if(!points)lower.above.set(upper,points=[]);
+    points.push({x:upper.b.position.x+offset.x,z:upper.b.position.z+offset.z});
+   }
    continue;
   }
   const n=a||b,other=a?c.bj:c.bi,up=a?-c.ni.y:c.ni.y;
-  // A resting material support has already recorded its own lower contacts.
-  // Foreign moving bodies, sloped surfaces and guided mechanisms stay native.
-  if(!anchoredLooseBody(other,anchors)){
+  // Only fixed surfaces and bodies with a retained path to one can support
+  // a sleeper. Leave moving, sloped and powered contacts to the solver.
+  if(!anchoredRestSupport(other,anchors,movingSupports)){
    n.blocked=true;continue;
   }
-  if(up<=.35)continue;
+  if(up<.9999)continue;
   const offset=a?c.ri:c.rj,p=n.b.position;
-  n.feet.push({x:p.x+offset.x,z:p.z+offset.z,support:other});n.grounded=true;
+  const foot={x:p.x+offset.x,z:p.z+offset.z,support:other};
+  n.feet.push(foot);n.bearing.push(foot);n.grounded=true;
  }
  // Qualify only material with a continuous chain of load-bearing contacts
- // to the floor. A loose part still bouncing at the edge of a pile does not
+ // to a fixed support. A loose part still bouncing at the edge of a pile does not
  // invalidate the separately supported pieces underneath it.
  const supported=new Set(),queue=[];
- for(const n of nodes.values())if(n.stable&&!n.blocked&&n.grounded){supported.add(n);queue.push(n);}
- for(const n of queue)for(const upper of n.above){
-  if(upper.stable&&!upper.blocked&&!supported.has(upper)){supported.add(upper);queue.push(upper);}
+ // An upper cube can overhang even when the combined mass is above the
+ // floor. Only lower contacts already connected to a fixed support can bear it.
+ function addSupported(n){
+  if(n.stable&&!n.blocked&&!supported.has(n)&&restHullContains(n.bearing,n.b.position.x,n.b.position.z)){
+   supported.add(n);queue.push(n);
+  }
+ }
+ for(const n of nodes.values())if(n.grounded)addSupported(n);
+ for(const n of queue)for(const [upper,points] of n.above){
+  upper.bearing.push(...points);addSupported(upper);
  }
  for(const n of queue)n.sample.supported=true;
  while(supported.size){
@@ -7740,17 +7783,43 @@ function clearMechanicalRest(){
  for(const b of looseRestIslands.keys()){b.qbitsContactWake=null;b.qbitsRestRecord=null;}
  looseRestIslands.clear();looseRestSamples=new WeakMap();nextLooseRestSample=0;looseFloorStamp=null;
  sleepingOn.clear();sleepingLoads.clear();
- mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
+ mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestIterations=0;
 }
 function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   if(traceCall)traceCall('prepareMechanicalRest');
- mechanicalRestStep=[];mechanicalRestRefine=false;
- if(!rotors.some(r=>!r.virtualConveyor?.virtual)){for(const [key,record]of mechanicalRestRecords)discardMechanicalRest(key,record,true);return;}
+ mechanicalRestStep=[];mechanicalRestIterations=0;
+ if(!rotors.length&&!mechanicalRestRecords.size)return;
+ // Virtual rollers already share their chassis. A lone belt can sleep natively.
+ // Enrol these chassis only when two independent mechanisms actually meet.
+ const beltBases=new Set(),topology=rotors.length?mechanicalTopologyIndex():null;
+ if(conveyors.length&&awakeGroups.size)for(const c of physicsWorld.contacts){
+  const a=c.bi.qubitGroup,b=c.bj.qubitGroup;
+  if(c.enabled===false||!a||!b||!topology?.byGroup.has(a)||!topology.byGroup.has(b)||mechanicalComponentGroups(a)===mechanicalComponentGroups(b))continue;
+  beltBases.add(a);beltBases.add(b);
+ }
+ if(!beltBases.size&&!mechanicalRestRecords.size&&!rotors.some(r=>!r.virtualConveyor?.virtual))return;
  const floorStamp=restFloorStamp(),normal=floor.quaternion.mult(floor.shapeOrientations[0]||Q()).vmult(V(0,0,1)),floorValid=physicsWorld.bodies.includes(floor)&&floor.collisionResponse&&floor.type===CANNON.Body.STATIC&&floor.shapes.length===1&&floor.shapes[0] instanceof CANNON.Plane&&floor.shapes[0].collisionResponse!==false&&Math.abs(normal.y-1)+Math.abs(normal.x)+Math.abs(normal.z)<1e-8&&world.gravity.y<0&&Math.abs(world.gravity.x)+Math.abs(world.gravity.z)<1e-8&&world.defaultContactMaterial.friction>0;
  const seen=new Set(),visited=new Set(),heldGroups=new Set((held?.items||[]).map(i=>i.g)),active=new Set();
  for(const r of rotors)if(r.enabled)for(const g of rotorGroups(r))active.add(g);
+ const anchors=new Map(),quietPeers=new Map(),movingSupports=new Set(conveyors.filter(c=>c.running).map(c=>c.surfaceBody));
+ const passiveGroup=g=>{
+  const b=g.body,m=gravityInForce?b.mass:0;
+  return b.type===CANNON.Body.DYNAMIC&&b.allowSleep&&b.collisionResponse&&!active.has(g)&&!heldGroups.has(g)&&
+   !g.route&&!g.haulJob&&!g.blueprintJob&&!g.robotHeld&&!g.robotGrip&&!g.storySocket&&!g.storyFloat&&!g.storyEmerging&&
+   !g.parts.some(p=>p.mood.flight?.enabled)&&b.torque.norm2()<=1e-12&&
+   Math.abs(b.force.x-m*world.gravity.x)+Math.abs(b.force.y-m*world.gravity.y)+Math.abs(b.force.z-m*world.gravity.z)<=1e-6;
+ };
+ const quietPeer=body=>{
+  const g=body.qubitGroup;if(!g||!topology?.byGroup.has(g))return false;
+  const component=mechanicalComponentGroups(g);
+  if(!quietPeers.has(component))quietPeers.set(component,component.every(m=>m.virtualConveyor||
+   passiveGroup(m)&&m.body.velocity.norm2()<.3**2&&m.body.angularVelocity.norm2()*m.body.boundingRadius**2<.4**2));
+  return quietPeers.get(component);
+ };
  for(const rotor of rotors){
-  if(rotor.virtualConveyor?.virtual)continue;const pair=rotorGroups(rotor);if(pair.some(g=>!g)||pair.every(g=>visited.has(g)))continue;
+  const base=rotor.virtualConveyor?.virtual?.baseGroup;
+  if(base&&(!beltBases.has(base)&&!mechanicalRestRecords.has(base)||visited.has(base)))continue;
+  const pair=base?[base]:rotorGroups(rotor);if(pair.some(g=>!g)||pair.every(g=>visited.has(g)))continue;
   const members=rotorConnectedGroups(pair).filter(g=>!g.virtualConveyor);for(const g of members)visited.add(g);
   const key=members.reduce((a,g)=>g.body.id<a.body.id?g:a,members[0]);seen.add(key);
   let record=mechanicalRestRecords.get(key);
@@ -7758,57 +7827,132 @@ function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
    discardMechanicalRest(key,record,true);record=null;
   }
   if(!floorValid)continue;
-  const externalForce=g=>{const b=g.body,m=gravityInForce?b.mass:0;return Math.abs(b.force.x-m*world.gravity.x)+Math.abs(b.force.y-m*world.gravity.y)+Math.abs(b.force.z-m*world.gravity.z)>1e-6||b.torque.norm2()>1e-12;};
-  const passive=members.every(g=>g.body.type===CANNON.Body.DYNAMIC&&g.body.allowSleep&&g.body.collisionResponse&&restSupportFriction(g.body)>0&&(g.body.collisionFilterGroup&floor.collisionFilterMask)&&(g.body.collisionFilterMask&floor.collisionFilterGroup)&&!active.has(g)&&!g.route&&!g.haulJob&&!g.blueprintJob&&!g.robotHeld&&!g.robotGrip&&!g.storySocket&&!g.storyFloat&&!g.storyEmerging&&!heldGroups.has(g)&&!g.parts.some(p=>p.mood.flight?.enabled)&&!externalForce(g));
+  const passive=world.allowSleep&&members.every(g=>passiveGroup(g)&&restSupportFriction(g.body)>0);
   if(!passive){if(record)discardMechanicalRest(key,record);continue;}
-  if(!record){const joints=rotors.filter(r=>!r.virtualConveyor?.virtual&&rotorGroups(r).some(g=>members.includes(g))).map(r=>({r,constraint:r.constraint,a:r.aId,b:r.bId}));record={members,stamps:members.map(restMemberStamp),joints,topology:mechanicalTopologyIndex(),floorStamp,elapsed:0,reference:null,refineUntil:0,refineUsed:false};mechanicalRestRecords.set(key,record);}
+  if(!record){
+   const joints=rotors.filter(r=>!r.virtualConveyor?.virtual&&rotorGroups(r).some(g=>members.includes(g)))
+    .map(r=>({r,constraint:r.constraint,a:r.aId,b:r.bId}));
+   record={members,supports:new Map(),stamps:members.map(restMemberStamp),joints,topology:mechanicalTopologyIndex(),floorStamp,
+    elapsed:0,reference:null,refineUntil:0,refineUsed:false,contactRefineUntil:0,useContactPrecision:false};
+   mechanicalRestRecords.set(key,record);
+  }
   const sleeping=members.every(g=>g.body.sleepState===CANNON.Body.SLEEPING);
   if(record.sleeping&&sleeping&&record.sleepPose.every((pose,i)=>restPoseUnchanged(members[i].body,pose)))continue;
-  if(record.sleeping){record.elapsed=0;record.reference=null;record.refineUsed=false;record.sleeping=false;}
-  const bodies=new Set(members.map(g=>g.body)),points=new Map(),touching=new Set();let foreign=false;
+  if(record.sleeping){
+   record.elapsed=0;record.reference=null;record.refineUsed=false;record.sleeping=false;
+   record.contactRefineUntil=0;record.useContactPrecision=false;
+  }
+  const bodies=new Set(members.map(g=>g.body)),points=new Map(),touching=new Set();
+  const lateral=new Set(),bracePoints=[];
+  const coarseChain=gravityInForce&&dt>1/100&&record.joints.length>1&&physicsWorld.contacts.length<=64&&physicsWorld.solver.equations.length<=256;
+  let chainContact=false,groundedPeer=false,foreign=false,peerContact=false,friction=world.defaultContactMaterial.friction;
   for(const c of physicsWorld.contacts){
    if(c.enabled===false)continue;
    const a=bodies.has(c.bi),b=bodies.has(c.bj);if(a===b)continue;const body=a?c.bi:c.bj,other=a?c.bj:c.bi;
-   if(other!==floor){if(other.type===CANNON.Body.DYNAMIC&&other.sleepState!==CANNON.Body.SLEEPING)foreign=true;continue;}
-   if(Math.abs(c.ni.y)<.9999)continue;const g=body.qubitGroup,offset=a?c.ri:c.rj;let list=points.get(g);if(!list)points.set(g,list=[]);list.push({x:body.position.x+offset.x,z:body.position.z+offset.z});touching.add(g);
+   if(coarseChain&&quietPeer(other)&&!movingSupports.has(other)){
+    chainContact=true;
+    // Use an anchored peer or its live contact with the floor.
+    // In midair touching a second mechanism earns no contact refinement.
+    groundedPeer||=anchoredRestSupport(other,anchors,movingSupports)||(conveyorContactIndex(physicsWorld).get(other)||[]).some(contact=>
+     contact.enabled!==false&&Math.abs(contact.ni.y)>.9999&&(contact.bi===floor||contact.bj===floor)&&restContactFriction(contact)>0);
+   }
+   if(other!==floor&&!anchoredRestSupport(other,anchors,movingSupports)){
+    if(quietPeer(other)){
+     peerContact=true;if(Math.abs(c.ni.y)<.35){
+      lateral.add(other.qubitGroup);const p=a?c.ri:c.rj;bracePoints.push({x:body.position.x+p.x,z:body.position.z+p.z});
+     }
+    }
+    else if(other.type!==CANNON.Body.STATIC||movingSupports.has(other))foreign=true;
+    continue;
+   }
+   if((a?-c.ni.y:c.ni.y)<.9999)continue;
+   const contactFriction=restContactFriction(c);if(contactFriction<=0)continue;
+   friction=Math.min(friction,contactFriction);
+   if(other!==floor&&!record.supports.has(other)){
+    const group=other.qubitGroup||{body:other};
+    record.supports.set(other,{group,stamp:restMemberStamp(group),pose:restBodyPose(other)});
+   }
+   const g=body.qubitGroup,offset=a?c.ri:c.rj;let list=points.get(g);if(!list)points.set(g,list=[]);list.push({x:body.position.x+offset.x,z:body.position.z+offset.z});touching.add(g);
   }
   const support=[];
   for(const g of members){
    let saved=mechanicalFloorSupports.get(g);if(!saved||saved.parts!==g.parts)saved={batches:[],parts:g.parts};
    saved.batches=saved.batches.filter(batch=>(g.body.sleepState===CANNON.Body.SLEEPING||simTime-batch.at<.15)&&restPoseDistanceSquared(g.body,batch.pose)<.002*.002);
-   const current=points.get(g);if(current)saved.batches.push({points:restSupportHull(current),pose:restBodyPose(g.body),at:simTime});
-   if(saved.batches.length){mechanicalFloorSupports.set(g,saved);for(const batch of saved.batches)support.push(...batch.points);touching.add(g);}else mechanicalFloorSupports.delete(g);
+   const current=points.get(g);if(current)saved.batches.push({points:restSupportHull(current),pose:restBodyPose(g.body),at:simTime,friction});
+   if(saved.batches.length){mechanicalFloorSupports.set(g,saved);for(const batch of saved.batches){support.push(...batch.points);friction=Math.min(friction,batch.friction);}touching.add(g);}else mechanicalFloorSupports.delete(g);
   }
   let mass=0,x=0,z=0;for(const g of members){mass+=g.body.mass;x+=g.body.mass*g.body.position.x;z+=g.body.mass*g.body.position.z;}
-  const supported=!foreign&&restHullContains(support,x/mass,z/mass);
+  const feet=restSupportHull(support),supported=!foreign&&insideRestHull(feet,x/mass,z/mass);
   // A sleeping, grounded chassis can hold links whose hinge projection cancels
   // gravity drift without clearing their residual solver velocity. Permit that
-  // bounded residual only while the support sleeps; the full 2 mm / 0.6 s pose
+  // bounded residual only while the support sleeps; the full 0.6 s pose
   // window still has to prove equilibrium before any other member can sleep.
   const linearLimit=supported&&members.some(g=>touching.has(g)&&g.body.sleepState===CANNON.Body.SLEEPING)?.25:.08;
   const slow=members.every(g=>g.body.velocity.norm()<linearLimit&&g.body.angularVelocity.norm()*Math.max(.045,g.body.boundingRadius)<.06);
-  const refine=dt>1/100&&physicsWorld.contacts.length<=64&&physicsWorld.solver.equations.length<=256&&!foreign&&touching.size&&members.every(g=>g.body.velocity.norm()<.3&&g.body.angularVelocity.norm()*Math.max(.045,g.body.boundingRadius)<.4);
-  if(refine&&!record.refineUsed){record.refineUntil=simTime+3;record.refineUsed=true;}
-  if(refine&&simTime<record.refineUntil){mechanicalRestRefine=true;}
+  const refine=(dt>1/100||gravityInForce&&peerContact&&dt>=1/120)&&physicsWorld.contacts.length<=64&&physicsWorld.solver.equations.length<=256&&!foreign&&touching.size&&members.every(g=>g.body.velocity.norm()<.3&&g.body.angularVelocity.norm()*Math.max(.045,g.body.boundingRadius)<.4);
+  if(refine&&!record.refineUsed){record.refineUntil=simTime+(peerContact?1.25:3);record.refineUsed=true;}
+  if(refine&&simTime<record.refineUntil)mechanicalRestIterations=Math.max(mechanicalRestIterations,96);
+  // An articulated load wedged against a grounded chassis can keep rocking
+  // after the first solve window. Give unresolved hinges one bounded retry.
+  if(chainContact&&(groundedPeer||touching.size)&&!record.contactRefineUntil)record.contactRefineUntil=simTime+6;
+  if(coarseChain&&simTime>=record.contactRefineUntil-3&&simTime<record.contactRefineUntil&&(groundedPeer||touching.size)){
+   if(record.elapsed<.1&&members.some(g=>g.body.sleepState===CANNON.Body.AWAKE))record.useContactPrecision=true;
+   if(record.useContactPrecision)mechanicalRestIterations=144;
+  }
   record.supported=supported;record.slow=slow;record.foreign=foreign;
-  if(!supported||!slow){record.elapsed=0;record.reference=null;}
+  record.lateral=lateral;record.feet=feet;
+  record.braced=supported||lateral.size&&restHullContains([...feet,...bracePoints],x/mass,z/mass);
+  record.mass=mass;record.momentX=x;record.momentZ=z;
+  // Static friction must be sufficient to stop even the fastest admitted
+  // member within the measurement window before we tolerate horizontal creep.
+  record.restFriction=friction*(-world.gravity.y)*.6>=linearLimit;
   mechanicalRestStep.push(record);
  }
  for(const [key,record]of mechanicalRestRecords)if(!seen.has(key))discardMechanicalRest(key,record,true);
 }
 function finishMechanicalRest(dt){
  if(traceCall)traceCall('finishMechanicalRest');
+ if(!mechanicalRestStep.length)return;
  let slept=false;
- for(const record of mechanicalRestStep){
-  const {members}=record;
-  if(!record.supported||!record.slow)continue;
-  const poses=members.map(g=>restBodyPose(g.body));
-  const fits=record.reference&&poses.every((p,i)=>{
-   const old=record.reference[i],radius=Math.max(.045,members[i].body.boundingRadius),dp=(p[0]-old[0])**2+(p[1]-old[1])**2+(p[2]-old[2])**2,dot=Math.min(1,Math.abs(p[3]*old[3]+p[4]*old[4]+p[5]*old[5]+p[6]*old[6]));return dp+8*(1-dot)*radius*radius<.002*.002;
-  });
-  if(!fits){record.reference=poses;record.elapsed=0;continue;}
-  record.elapsed+=dt;if(record.elapsed<.6)continue;
-  for(const g of members)g.body.sleep();record.sleeping=true;record.sleepPose=poses;slept=true;
+ const byGroup=new Map(),seen=new Set();
+ for(const r of mechanicalRestStep)if(r.lateral.size&&r.feet.length&&r.braced&&!r.foreign)for(const g of r.members)byGroup.set(g,r);
+ for(const seed of mechanicalRestStep){
+  if(seen.has(seed))continue;
+  const records=[seed];seen.add(seed);
+  // Two adjacent mechanisms can rock on their inside edges while bracing
+  // each other. Both need actual feet and a shared, stable support polygon.
+  for(const r of records)if(byGroup.has(r.members[0]))for(const g of r.lateral){
+   const other=byGroup.get(g);if(other&&!seen.has(other)){seen.add(other);records.push(other);}
+  }
+  let supported=seed.supported;
+  if(records.length>1){
+   const mass=records.reduce((n,r)=>n+r.mass,0);
+   supported=restHullContains(records.flatMap(r=>r.feet),records.reduce((n,r)=>n+r.momentX,0)/mass,records.reduce((n,r)=>n+r.momentZ,0)/mass);
+  }
+  if(!supported||records.some(r=>!r.slow)){
+   for(const r of records){r.elapsed=0;r.reference=null;}
+   continue;
+  }
+  for(const r of records){
+   const fits=r.reference&&r.members.every((g,i)=>{
+    const pose=r.reference[i],p=g.body.position,travel=restPoseDistanceSquared(g.body,pose);
+    // Allow up to 4 mm of lateral solver creep in 0.6 s on a grippy
+    // support. Vertical motion and rotation retain the 2 mm surface limit.
+    const lateral=(p.x-pose[0])**2+(p.z-pose[2])**2;
+    return travel-(r.restFriction ? .75*lateral : 0)<.002**2;
+   });
+   if(!fits){r.reference=r.members.map(g=>restBodyPose(g.body));r.elapsed=0;}
+   else r.elapsed+=dt;
+  }
+  if(records.some(r=>r.elapsed<.6))continue;
+  for(const r of records){
+   for(const g of r.members)g.body.sleep();
+   r.sleeping=true;r.sleepPose=r.members.map(g=>restBodyPose(g.body));
+  }
+  if(records.length>1)for(const r of records)for(const g of r.lateral){
+   if(byGroup.has(g))r.supports.set(g.body,{group:g,stamp:restMemberStamp(g),pose:restBodyPose(g.body)});
+  }
+  slept=true;
  }
  if(slept)syncVirtualConveyors();
 }
@@ -7844,7 +7988,7 @@ function articulationSolverBudget(dt,physicsWorld,equationCount){
  // Coarse steps and heavier payloads also need refinement across the four hinges.
  const loadedArm=robotGrips.size>0&&robotArms.some(arm=>arm.running&&robotGrips.get(arm.gripperId)?.weight>1);
  const workingArm=loadedArm||dt>1/100&&robotArms.some(arm=>arm.running||arm.jogging);
- if((mechanicalRestRefine||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&equationCount<=256)return loadedArm&&dt>1/100?144:96;
+ if((mechanicalRestIterations||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&equationCount<=256)return loadedArm&&dt>1/100?144:Math.max(96,mechanicalRestIterations);
  return 0;
 }
 const solveRotorContacts=world.solver.solve;
@@ -9687,7 +9831,7 @@ function settleSupportedGroups(dt,contacts,driven,articulated){
   return quiet;
  }
  for(const contact of contacts){
-  const up=contact.ni.y;if(Math.abs(up)<.995)continue;
+  const up=contact.ni.y;if(contact.enabled===false||!contact.bi.collisionResponse||!contact.bj.collisionResponse||Math.abs(up)<.995||restContactFriction(contact)<=0)continue;
   const body=up>0?contact.bj:contact.bi,base=up>0?contact.bi:contact.bj,g=body.qubitGroup;
   if(!g||body.type!==CANNON.Body.DYNAMIC||body.sleepState===CANNON.Body.SLEEPING||driven.has(body)||driven.has(base)||g.robotHeld||g.route||g.haulJob||g.blueprintJob||(held?.items||[]).some(i=>i.g===g))continue;
   if(Math.abs(body.velocity.y)>.03||body.velocity.norm2()>.0064||body.angularVelocity.norm2()>.0225||base.velocity.norm2()>.0001||base.angularVelocity.norm2()>.0025||g.parts.some(p=>p.mood.flight?.enabled))continue;
@@ -18377,7 +18521,10 @@ function updateFeederDrops(dt){
    p.elapsed=0;p.grounded=false;continue;
   }
   if(b.aabbNeedsUpdate)b.computeAABB();
-  p.grounded=Math.abs(b.aabb.lowerBound.y)<.004&&(!!world.collisionMatrix.get(b,floor)||p.grounded&&b.sleepState===CANNON.Body.SLEEPING);
+  // The feeder timer runs less often than physics. The new floor contact
+  // may already have gone to sleep between two timer updates.
+  const sleepingOnFloor=b.sleepState===CANNON.Body.SLEEPING&&(p.grounded||sleepingOn.get(b)?.has(floor));
+  p.grounded=Math.abs(b.aabb.lowerBound.y)<.004&&(!!world.collisionMatrix.get(b,floor)||!!sleepingOnFloor);
   // Keep observing floor contact through a grip or selection. A body can
   // already be asleep when it is released, with no new Cannon contact pair.
   if(!p.grounded||g===selected?.g||g===multiSelection[0]||selectedSet?.has(g)||cubeIsHeld(g)||
