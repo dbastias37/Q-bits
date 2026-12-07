@@ -35,7 +35,8 @@ for(const hz of [60,120,240])test('a diagonal pickup delivers the filtered cube 
  assert.equal(t.robotGrips.size,0);
  assert.equal(t.robotPanelSnapshot().arm.phase,'grab');
  until(t,()=>arm.state==='carry'||!arm.running);
- assert.equal(t.robotGrips.get(arm.gripperId)?.g,target,arm.status);
+ const captured=t.robotGrips.get(arm.gripperId)?.g;
+ assert(captured===target,`${arm.status} · expected body ${target.body.id}, captured ${captured?.body.id??'none'}`);
  until(t,()=>!arm.running);
  assert.equal(arm.cycles,1,arm.status);
  assert.equal(t.robotGrips.size,0);

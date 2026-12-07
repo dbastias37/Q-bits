@@ -14,10 +14,10 @@ function steps(t, count, after) {
   }
 }
 
-async function run(name, fixture) {
+async function run(name, fixture, observe) {
   const game = openLab();
   const engine = await useEngine(game, name);
-  try { return fixture(game); } catch (error) {
+  try { return fixture(game, observe); } catch (error) {
     error.message = `${name}: ${error.message}`;
     throw error;
   } finally { engine.dispose(); }
@@ -39,32 +39,42 @@ function fall({ t }) {
   return { trace, id, mass };
 }
 
-function conveyor({ t }) {
+function conveyor({ t }, observe) {
   const { c, cargo } = fixtures(t).belt(0, 0, true);
   const base = t.rotorPart(c.baseId);
   const end = base.p.vadd(base.q.vmult(c.path.at(-1)));
   const ids = Array.from(t.groups, g => Array.from(g.parts, p => p.id));
-  let arrived = false;
+  let arrived = false, ticks = 0;
+  const charge = t.externalBatterySummary(base.g).storedJ;
   steps(t, 480, () => {
+    ticks++;
     const pos = cargo.body.position;
     arrived = Math.hypot(pos.x - end.x, pos.z - end.z) < .035 && pos.y > end.y;
     return arrived;
   });
   assert(arrived, `cargo ${cargo.body.position} failed to reach ${end}`);
+  const joules = charge - t.externalBatterySummary(base.g).storedJ;
+  assert(joules > 0);
+  observe({ arrivalSeconds: ticks * dt, batteryDebitJ: joules });
   assert.deepEqual(Array.from(t.groups, g => Array.from(g.parts, p => p.id)), ids);
   return { id: cargo.parts[0].id, direction: c.direction, ids };
 }
 
-function wrist({ t }) {
+function wrist({ t }, observe) {
   assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(), t.V()));
   const arm = t.robotArms[0], tip = t.rotorPart(arm.gripperId);
   t.setSelected({ g: tip.g, part: tip.part });
   t.configureRobotArm(arm, { repeat: false });
   const cargo = t.addQubit([tip.p.x + .09, .046, tip.p.z + .09]);
   t.configureGripper(arm.gripperId, { mode: 'piece', targetId: cargo.parts[0].id });
+  const model = t.robotKinematics(arm), pose = arm.poses.place;
+  const angles = t.robotArmRotors(arm).map((r, i) => t.robotTargetError(r, pose[i]));
+  for (const link of model.chain) angles[link.index] *= link.sign;
+  const goal = t.robotKinematicSample(model, angles).point;
   assert(t.startRobotArm(arm));
-  let captured = false;
+  let captured = false, ticks = 0;
   steps(t, 3600, () => {
+    ticks++;
     captured ||= t.robotGrips.get(arm.gripperId)?.g === cargo;
     return !arm.running;
   });
@@ -72,11 +82,15 @@ function wrist({ t }) {
   assert.equal(arm.running, false, arm.status);
   assert.equal(arm.cycles, 1, arm.status);
   assert.equal(t.robotGrips.size, 0);
+  const error = Math.hypot(cargo.body.position.x - goal.x, cargo.body.position.z - goal.z);
+  // Existing wrist acceptance radius is half one Q-bit (robot-wrist-sensor.test.cjs).
+  assert(error < .045, `release error ${error} m`);
+  observe({ cycleSeconds: ticks * dt, releaseErrorM: error });
   return { arm: arm.gripperId, cargo: cargo.parts[0].id, cycles: arm.cycles };
 }
 
 const plantHz = Number(process.env.QBITS_PLANT_HZ || 240);
-function plant({ t, api }) {
+function plant({ t, api }, observe) {
   assert([60,120,240].includes(plantHz));
   t.applyPreferences({ physicsHz: plantHz });
   Object.assign(t.story, { started: false, mode: 'menu' });
@@ -88,6 +102,7 @@ function plant({ t, api }) {
     t.advanceSimulation(1 / 60);
     if (plant.tray.done > receipts.length) receipts.push(plant.credits);
   }
+  observe({ seconds: plant.clock, credits: plant.credits, receipts, phase: plant.phase });
   assert.equal(plant.phase, 'complete', `factory phase ${plant.phase}, credits ${plant.credits}, trays ${plant.tray.done}`);
   assert.deepEqual(receipts, [2, 4, 18]);
   const ids = [...plant.issued[0], ...plant.issued[1]];
@@ -99,9 +114,9 @@ function plant({ t, api }) {
 }
 
 for (const [name, fixture] of Object.entries({ fall, conveyor, wrist, plant })) {
-  test(`${name === 'plant' ? plantHz : 60} Hz ${name} (${engines.join(' and ')})`, async () => {
+  test(`${name === 'plant' ? plantHz : 60} Hz ${name} (${engines.join(' and ')})`, async context => {
     const outcomes = [];
-    for (const engine of engines) outcomes.push(await run(engine, fixture));
+    for (const engine of engines) outcomes.push(await run(engine, fixture, values => context.diagnostic(JSON.stringify({ engine, ...values }))));
     if (outcomes.length < 2) return;
     const [reference, candidate] = outcomes;
     if (name !== 'fall') { assert.deepEqual(candidate, reference); return; }

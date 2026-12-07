@@ -8,7 +8,7 @@ export function loadJolt() {
     // The official threaded build cannot deliver the game's synchronous JS
     // material and contact callbacks on worker threads. See PHYSICS_COMPATIBILITY.
     loading = import('./jolt-physics.wasm.js')
-      .then(module => module.default())
+      .then(module => module.default({onAbort(){ loading = undefined; }}))
       .then(J => ({J, version, workers: 0}))
       .catch(error => {
         loading = undefined;

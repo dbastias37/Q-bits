@@ -1,15 +1,18 @@
 // Jolt reports native contacts while bodies are locked. Copy the manifold here
 // and deliver the game's JS events only after native Step has returned.
-export function createContacts({J, C, world, physics, facade, contactPolicy, pairPolicy, internalContact, scale = 1}) {
+export function createContacts({J, C, world, physics, lookupNative, readVector, contactPolicy, pairPolicy, internalContact, scale = 1}) {
   const listener = new J.ContactListenerJS();
-  const disabled = new Set();
+  const disabled = new Set(), waking = new Set();
+  const constrained = new Set();
   const current = new Map();
   let activePairs = new Set(world.contacts.map(c => key(c.bi.id,c.bj.id)));
   let stepSeconds = 0;
   const pool = [];
+  const coordinates = new Float64Array(15);
 
   function key(a, b) {
-    return a < b ? a + ':' + b : b + ':' + a;
+    const lo = Math.min(a,b), hi = Math.max(a,b);
+    return hi < 0x4000000 ? hi*(hi+1)/2+lo : lo+':'+hi;
   }
 
   function shapeAt(body, raw, id) {
@@ -32,12 +35,11 @@ export function createContacts({J, C, world, physics, facade, contactPolicy, pai
     // belt. The original narrowphase skips contacts within the same belt.
     return a && b && !(a.crawlerWheel && a.crawlerWheel === b.crawlerWheel) &&
       (a.collisionFilterGroup & b.collisionFilterMask) !== 0 &&
-      (b.collisionFilterGroup & a.collisionFilterMask) !== 0 && !disabled.has(key(a.id, b.id));
+      (b.collisionFilterGroup & a.collisionFilterMask) !== 0 && (!disabled.size || !disabled.has(key(a.id,b.id)));
   }
 
   listener.OnContactValidate = (p1, p2) => {
-    const a = facade(J.wrapPointer(p1, J.Body).GetID().GetIndexAndSequenceNumber());
-    const b = facade(J.wrapPointer(p2, J.Body).GetID().GetIndexAndSequenceNumber());
+    const a = lookupNative(p1)?.source, b = lookupNative(p2)?.source;
     return allowed(a, b) ? J.ValidateResult_AcceptAllContactsForThisBodyPair :
       J.ValidateResult_RejectAllContactsForThisBodyPair;
   };
@@ -46,10 +48,29 @@ export function createContacts({J, C, world, physics, facade, contactPolicy, pai
     return a + ':' + subA + '/' + b + ':' + subB;
   }
 
+  function centeredFloorImpact(body,shape,normal) {
+    if (body.type!==C.Body.DYNAMIC || constrained.has(body) || body.shapes.length!==1 || shape?.type!==C.Shape.types.BOX ||
+        body.shapeOffsets[0].norm2()!==0 || body.angularVelocity.norm2()>1e-15 || body.torque.norm2()>1e-15) return false;
+    const thrust=body.force.dot(normal);
+    if (body.force.norm2()-thrust*thrust>1e-12) return false;
+    const speed=body.velocity.dot(normal);
+    if (body.velocity.norm2()-speed*speed>1e-12 || Math.abs(speed)<.35) return false;
+    const local=body.shapeOrientations[0].conjugate().vmult(body.vectorToLocalFrame(normal));
+    return Math.max(Math.abs(local.x),Math.abs(local.y),Math.abs(local.z))>1-1e-10;
+  }
+  function contactWake(sleeper, other, contact) {
+    if (sleeper.sleepState !== C.Body.SLEEPING || !sleeper.allowSleep ||
+        other.type === C.Body.STATIC || other.sleepState !== C.Body.AWAKE) return;
+    const speed2 = other.velocity.norm2()+other.angularVelocity.norm2();
+    if (speed2 >= 2*other.sleepSpeedLimit**2 &&
+        (!sleeper.qbitsContactWake || sleeper.qbitsContactWake(other,contact))) waking.add(sleeper);
+  }
+
   function copyContact(p1, p2, pManifold, pSettings) {
-    const rawA = J.wrapPointer(p1, J.Body), rawB = J.wrapPointer(p2, J.Body);
-    const idA = rawA.GetID().GetIndexAndSequenceNumber(), idB = rawB.GetID().GetIndexAndSequenceNumber();
-    const a = facade(idA), b = facade(idB);
+    const recordA = lookupNative(p1), recordB = lookupNative(p2);
+    const rawA = recordA.body, rawB = recordB.body;
+    const idA = recordA.nativeId, idB = recordB.nativeId;
+    const a = recordA.source, b = recordB.source;
     const settings = J.wrapPointer(pSettings, J.ContactSettings);
     if (!allowed(a, b)) { settings.mIsSensor = true; return; }
     const manifold = J.wrapPointer(pManifold, J.ContactManifold);
@@ -66,31 +87,56 @@ export function createContacts({J, C, world, physics, facade, contactPolicy, pai
     settings.mIsSensor = !response;
     const manifoldId = manifoldKey(idA, subA.GetValue(), idB, subB.GetValue());
     const contacts = current.get(manifoldId) || [];
-    const n = manifold.mWorldSpaceNormal, nx = n.GetX(), ny = n.GetY(), nz = n.GetZ();
-    const posA = rawA.GetPosition(), ax = posA.GetX(), ay = posA.GetY(), az = posA.GetZ();
-    const posB = rawB.GetPosition(), bx = posB.GetX(), by = posB.GetY(), bz = posB.GetZ();
+    const heap = J.HEAPF32;
+    readVector(manifold.mWorldSpaceNormal,coordinates,0,3,heap);
+    readVector(rawA.GetPosition(),coordinates,3,3,heap);
+    readVector(rawB.GetPosition(),coordinates,6,3,heap);
+    const nx=coordinates[0], ny=coordinates[1], nz=coordinates[2];
+    const ax=coordinates[3], ay=coordinates[4], az=coordinates[5];
+    const bx=coordinates[6], by=coordinates[7], bz=coordinates[8];
     const count = manifold.mRelativeContactPointsOn1.size();
     let written = 0, hidden = count > 0;
     for (let i = 0; i < count; ++i) {
-      const pa = manifold.GetWorldSpaceContactPointOn1(i);
-      const x = pa.GetX(), y = pa.GetY(), z = pa.GetZ();
-      const pb = manifold.GetWorldSpaceContactPointOn2(i);
-      const u = pb.GetX(), v = pb.GetY(), w = pb.GetZ();
-      // Speculative points before physical contact can solve in Jolt, but must
-      // never make the game fire a conveyor, weight sensor or collision sound.
-      if ((u-x)*nx + (v-y)*ny + (w-z)*nz > 1e-6 * scale) continue;
+      readVector(manifold.GetWorldSpaceContactPointOn1(i),coordinates,9,3,heap);
+      readVector(manifold.GetWorldSpaceContactPointOn2(i),coordinates,12,3,heap);
+      const x=coordinates[9], y=coordinates[10], z=coordinates[11];
+      const u=coordinates[12], v=coordinates[13], w=coordinates[14];
+      const separation = ((u-x)*nx + (v-y)*ny + (w-z)*nz) / scale;
       const contact = contacts[written] || pool.pop() || new C.ContactEquation(a, b);
       contact.bi = a; contact.bj = b; contact.si = si; contact.sj = sj;
       contact.ni.set(nx, ny, nz);
       contact.ri.set((x-ax)/scale, (y-ay)/scale, (z-az)/scale);
       contact.rj.set((u-bx)/scale, (v-by)/scale, (w-bz)/scale);
-      contact.enabled = response;
-      contact.restitution = settings.mCombinedRestitution;
+      // Reject the internal side of a plate even when a neighboring point
+      // is only speculative. Its premature normal impulse can block a seam.
       hidden = hidden && !!internalContact?.(contact);
-      contactPolicy?.(contact, stepSeconds, settings);
+      // The linear cast may reflect both bodies before intersecting their
+      // endpoint poses. Publish a speculative point only when its closing
+      // speed actually sweeps across the measured gap within this substep.
+      // A stationary near miss (especially a sensor) remains separated.
+      if (separation > 1e-6 && (!response || contact.getImpactVelocityAlongNormal()*stepSeconds < separation)) {
+        if (contacts[written] !== contact) pool.push(contact);
+        continue;
+      }
+      contact.enabled = response;
+      // A linear cast can reduce a perfectly centered plane/box impact to
+      // one corner. The symmetric face's net torque about its center is zero.
+      if (i===0 && response) {
+        if (si?.type===C.Shape.types.PLANE && centeredFloorImpact(b,sj,contact.ni)) settings.mInvInertiaScale2=0;
+        if (sj?.type===C.Shape.types.PLANE && centeredFloorImpact(a,si,contact.ni)) settings.mInvInertiaScale1=0;
+      }
+      contactPolicy?.(contact, stepSeconds, settings, written === 0);
+      contact.restitution = settings.mCombinedRestitution;
+      if (a.sleepState === C.Body.SLEEPING) contactWake(a,b,contact);
+      if (b.sleepState === C.Body.SLEEPING) contactWake(b,a,contact);
       contacts[written++] = contact;
     }
-    if (hidden && written === count) {
+    // Cannon computes zero solve mass/inertia for a body that remains asleep.
+    if (a.sleepState === C.Body.SLEEPING && !waking.has(a))
+      settings.mInvMassScale1 = settings.mInvInertiaScale1 = 0;
+    if (b.sleepState === C.Body.SLEEPING && !waking.has(b))
+      settings.mInvMassScale2 = settings.mInvInertiaScale2 = 0;
+    if (hidden) {
       settings.mIsSensor = true;
       written = 0;
     }
@@ -110,10 +156,13 @@ export function createContacts({J, C, world, physics, facade, contactPolicy, pai
   physics.SetContactListener(listener);
 
   return {
+    shouldWake(body) { return waking.has(body); },
     sync(dt) {
+      waking.clear();
       stepSeconds = dt;
-      disabled.clear();
+      disabled.clear(); constrained.clear();
       for (const link of world.constraints) {
+        constrained.add(link.bodyA); constrained.add(link.bodyB);
         if (!link.collideConnected) disabled.add(key(link.bodyA.id, link.bodyB.id));
       }
     },
@@ -125,10 +174,12 @@ export function createContacts({J, C, world, physics, facade, contactPolicy, pai
         for (const c of contacts) {
           if (!allowed(c.bi, c.bj) || c.bi.world !== world || c.bj.world !== world) continue;
           world.contacts.push(c);
-          world.collisionMatrix.set(c.bi,c.bj,true);
           const pair = key(c.bi.id, c.bj.id);
-          if (!activePairs.has(pair) && !pairs.has(pair)) events.push(c);
-          pairs.add(pair);
+          if (!pairs.has(pair)) {
+            world.collisionMatrix.set(c.bi,c.bj,true);
+            if (!activePairs.has(pair)) events.push(c);
+            pairs.add(pair);
+          }
         }
       }
       activePairs = pairs;

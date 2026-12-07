@@ -8476,6 +8476,7 @@ function updateGrab(dt){
    // Match the physical body's positional response to the faster hand target.
    // Keep the original coefficients once: switching back to slow is exact, and
    // repeated frames never compound the multiplier or increase the grip force.
+   item.joint.qbitsGrabSpeed=grabSpeed;
    item.gripResponseBase||=item.joint.equations.map(equation=>equation.a);
    for(let i=0;i<item.joint.equations.length;i++){const equation=item.joint.equations[i];if(item.orientationGrip?.equations.includes(equation))continue;equation.a=item.gripResponseBase[i]*grabSpeed;equation.maxForce=force;equation.minForce=-force;}
   }
@@ -25811,18 +25812,58 @@ function leaveFactoryPlant(){
  gameScene('intro');story.started=false;saveSession.labActive=false;saveSession.campaignActive=false;showMain();touchNavigation?.sync();
 }
 
+// Cannon assigns each stance contact the same share of the walker's available
+// friction impulse. Jolt multiplies the material coefficient by its normal
+// impulse. Convert the shared budget using the current supporting contact count.
+const joltWalkingFriction=new Map();
+function prepareJoltWalkingFriction(){
+ joltWalkingFriction.clear();
+ for(const march of servoMarches){
+  if(!march.walk||march.phase!=='march')continue;
+  const {feet,mass}=march.walk,sine=Math.sin(2*Math.PI*march.elapsed/march.period);
+  let stance=0,swing=0;
+  for(const c of world.contacts){
+   if(!c.enabled)continue;
+   const foot=c.bi===floor?c.bj:c.bj===floor?c.bi:null,phase=feet.get(foot);
+   if(phase){if(phase*sine<0)stance++;else swing++;}
+  }
+  const total=stance+swing||feet.size,mu=world.defaultContactMaterial.friction;
+  for(const [foot,phase] of feet){
+   const loaded=phase*sine<0;
+   const share=loaded?1/Math.max(1,stance):Math.min(foot.mass/mass,.04/Math.max(1,swing));
+   joltWalkingFriction.set(foot,mu*total*share);
+  }
+ }
+}
 let joltBeltPairs;
 const joltBeltSkins=new Map();
 window.QBitsPhysics?.attach(world,{
- solverBudget:(dt,count)=>articulationSolverBudget(dt,world,count),
+ solverBudget:(dt,count)=>{
+  const refinement=articulationSolverBudget(dt,world,count);
+  if(refinement||world.contacts.length>64||count>256)return refinement;
+  // Native Jolt distributes position and velocity iterations separately.
+  // Give an active arm the same per-second budget as its 60 Hz Cannon path.
+  if(robotArms.some(arm=>arm.running||arm.jogging))return Math.ceil(96*60*dt);
+  return 0;
+ },
  beforeStep:dt=>{
   prepareContactBehavior(dt,world,false);
+  prepareJoltWalkingFriction();
   joltBeltPairs=conveyors.length?conveyorFrictionPairs(world):null;
   joltBeltSkins.clear();
-  for(const conveyor of conveyors)if(conveyor.surfaces?.length>1){
-   const poses=conveyorSurfacePoses(conveyor);
-   for(const pose of poses)joltBeltSkins.set(pose.surface.shape,{pose,poses});
+  // A joined extension shares its chassis with the original belt. Test the
+  // union of all its plates, including seams between consecutive modules.
+  if(conveyors.length){
+   const bySupport=new Map();
+   for(const conveyor of conveyors){
+    const support=conveyor.surfaceBody;if(!support)continue;
+    let plates=bySupport.get(support);if(!plates)bySupport.set(support,plates=[]);
+    for(const pose of conveyorSurfacePoses(conveyor))plates.push(pose);
+   }
+   for(const poses of bySupport.values())if(poses.length>1)
+    for(const pose of poses)joltBeltSkins.set(pose.surface.shape,{pose,poses});
   }
+  return joltWalkingFriction.size>0;
  },
  // Adjacent plates in a bend occupy overlapping volumes on the same body.
  // A vertical face inside the neighbouring plate is internal to the union.
@@ -25837,9 +25878,18 @@ window.QBitsPhysics?.attach(world,{
   });
  },
  pairPolicy:(a,b,material)=>{
+  const foot=a===floor?b:b===floor?a:null;
+  if(joltWalkingFriction.has(foot))material.mCombinedFriction=joltWalkingFriction.get(foot);
   if(joltBeltPairs?.get(a)?.has(b)||joltBeltPairs?.get(b)?.has(a))material.mCombinedFriction=0;
  },
- contactPolicy:(contact,dt,material)=>{
+ contactPolicy:(contact,dt,material,firstPoint)=>{
+  // Stock Cannon clamps a tangential impulse to mu * reducedMass * |g|
+  // for loose material. Jolt clamps it to mu * normalImpulse. Convert
+  // using the support or impact speed, evaluated once for the manifold.
+  if(firstPoint&&looseMaterialShape(contact.bi.qubitGroup)&&looseMaterialShape(contact.bj.qubitGroup)){
+   const gravity=world.gravity.norm(),approach=Math.max(0,contact.getImpactVelocityAlongNormal());
+   material.mCombinedFriction*=gravity?gravity/Math.max(approach,gravity*dt):0;
+  }
   if(story.scene==='lab'&&Math.abs(contact.ni.y)>.97&&Math.abs(contact.getImpactVelocityAlongNormal())<.35)material.mCombinedRestitution=0;
   for(const conveyor of conveyors)if(conveyor.running&&conveyor.speed>=.002&&conveyorSurfaceContact(conveyor,contact)){
    material.mCombinedFriction=0;break;

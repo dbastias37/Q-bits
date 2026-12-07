@@ -37,6 +37,26 @@ function finitePose(b) {
   return Number.isFinite(b.quaternion.w);
 }
 
+// Both the conveyor editor and the crawler replace compound geometry in place.
+function captureShapeLayout(b) {
+  const layout = new Float64Array(b.shapes.length*7);
+  for (let i=0;i<b.shapes.length;i++) {
+    const p=b.shapeOffsets[i], q=b.shapeOrientations[i], at=7*i;
+    layout[at]=p.x; layout[at+1]=p.y; layout[at+2]=p.z;
+    layout[at+3]=q.x; layout[at+4]=q.y; layout[at+5]=q.z; layout[at+6]=q.w;
+  }
+  return layout;
+}
+function geometryChanged(b,r,C) {
+  if (r.type !== b.type || (b.type===C.Body.DYNAMIC && r.zeroMass !== (b.mass===0)) || r.shapes.length !== b.shapes.length) return true;
+  for (let i=0;i<b.shapes.length;i++) {
+    const at=7*i,p=b.shapeOffsets[i],q=b.shapeOrientations[i],s=r.layout;
+    if(r.shapes[i]!==b.shapes[i]||s[at]!==p.x||s[at+1]!==p.y||s[at+2]!==p.z||
+      s[at+3]!==q.x||s[at+4]!==q.y||s[at+5]!==q.z||s[at+6]!==q.w)return true;
+  }
+  return false;
+}
+
 export async function createJoltAdapter(world, C, hooks = {}, progress = () => {}) {
   const started = performance.now();
   return createJoltAdapterWithRuntime(await loadJolt(),world,C,hooks,progress,started);
@@ -45,11 +65,29 @@ export async function createJoltAdapter(world, C, hooks = {}, progress = () => {
 export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks = {},progress = () => {},started = performance.now()) {
   const jolt = makeInterface(J, workers);
   const physics = jolt.GetPhysicsSystem(), bodyInterface = physics.GetBodyInterface();
-  const records = new Map(), ids = new Map();
+  const records = new Map(), pointers = new Map();
   const s = {p:new J.RVec3(), q:new J.Quat(0,0,0,1), v:new J.Vec3(), w:new J.Vec3()};
+  // Single-precision Jolt exposes its Vec3, RVec3 and Quat as contiguous
+  // floats. Check the actual loaded ABI before using one read per vector.
+  const layoutMatches = (value, components) => {
+    const start = J.getPointer(value) >>> 2;
+    return components.every((v,i)=>J.HEAPF32[start+i] === v);
+  };
+  s.p.Set(3,-5,7); s.v.Set(2,-3,4); s.q.Set(.5,-.5,.5,.5);
+  const packed = layoutMatches(s.p,[3,-5,7]) && layoutMatches(s.v,[2,-3,4]) && layoutMatches(s.q,[.5,-.5,.5,.5]);
+  function readVector(value,dst,at,count,heap) {
+    if (packed) {
+      const index = J.getPointer(value) >>> 2;
+      dst[at] = heap[index]; dst[at+1] = heap[index+1]; dst[at+2] = heap[index+2];
+      if (count===4) dst[at+3] = heap[index+3];
+    } else {
+      dst[at]=value.GetX(); dst[at+1]=value.GetY(); dst[at+2]=value.GetZ();
+      if (count===4) dst[at+3]=value.GetW();
+    }
+  }
   const shapes = createShapeStore(J, C, s);
   const ctx = {J, C, world, physics, bodyInterface, scale:1, native:b => records.get(b)?.body,
-    facade:id => ids.get(id), solverBudget:hooks.solverBudget, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
+    lookupNative:pointer => pointers.get(pointer), readVector, solverBudget:hooks.solverBudget, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
   let constraints, contacts, disposed = false, published = false;
   const stats = {version, threads:1 + workers, stepMs:0, syncMs:0, bodyCreationMs:0, initMs:0};
   const inactive = J.EActivation_DontActivate;
@@ -57,7 +95,15 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
   const settings = physics.GetPhysicsSettings();
   // A Q-bit is 90 mm across. Both tolerances are below one millimetre.
   settings.mPenetrationSlop = .0001;
-  settings.mSpeculativeContactDistance = .0005;
+  const contactDistance = .0005;
+  let activeDistance = contactDistance;
+  settings.mSpeculativeContactDistance = contactDistance;
+  // The 1 mm upstream coplanarity threshold spans ten penetration slops at
+  // Q-bit scale; it merges distinct support faces as a passive arm settles.
+  settings.mManifoldTolerance = settings.mPenetrationSlop / 10;
+  // Restitution is selected per contact by Q-bits, including its quiet-ground
+  // threshold. Jolt's separate default 1 m/s cutoff would override that rule.
+  settings.mMinVelocityForRestitution = 0;
   settings.mNumVelocitySteps = world.solver.iterations;
   physics.SetPhysicsSettings(settings);
   let lastGravity = {x:NaN, y:NaN, z:NaN};
@@ -69,7 +115,13 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
   }
   function create(b, batch) {
     if (!modes.has(b.type) || !finitePose(b)) throw new Error('Cuerpo inválido en el escenario (' + b.id + ').');
-    const start = performance.now(), shape = shapes.create(b), mode = modes.get(b.type);
+    const zeroMass = b.type === C.Body.DYNAMIC && b.mass === 0;
+    if (b.type === C.Body.DYNAMIC && !(Number.isFinite(b.mass) && b.mass >= 0))
+      throw new Error('Masa dinámica inválida (' + b.id + ').');
+    // Q-bits can keep a formally dynamic servo link at zero inverse mass
+    // when it is blocked. Jolt represents prescribed motion as kinematic.
+    const start = performance.now(), shape = shapes.create(b);
+    const mode = zeroMass ? J.EMotionType_Kinematic : modes.get(b.type);
     let creation;
     try { creation = new J.BodyCreationSettings(shape, setVec(s.p,b.position), setQuat(s.q,b.quaternion), mode, b.type === C.Body.STATIC ? 0 : 1); }
     finally { shape.Release(); }
@@ -86,8 +138,8 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
       creation.mLinearVelocity = setVec(s.v, b.velocity);
       creation.mAngularVelocity = setVec(s.w, b.angularVelocity);
       creation.mApplyGyroscopicForce = false;
-      if (b.type === C.Body.DYNAMIC) {
-        if (!(b.mass > 0)) throw new Error('Masa dinámica inválida (' + b.id + ').');
+      if (zeroMass) creation.mCollideKinematicVsNonDynamic = true;
+      if (b.type === C.Body.DYNAMIC && !zeroMass) {
         creation.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
         creation.mMassPropertiesOverride.mMass = b.mass;
         creation.mMotionQuality = J.EMotionQuality_LinearCast;
@@ -96,10 +148,11 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
       if (!J.getPointer(body)) throw new Error('Jolt agotó la capacidad de cuerpos.');
     } finally { J.destroy(creation); }
     const id = body.GetID();
-    const r = {body, id, type:b.type, mass:NaN, fixed:null, sensor:!b.collisionResponse, shapes:b.shapes.slice(),
+    const r = {body, id, type:b.type, zeroMass, mass:NaN, fixed:null, sensor:!b.collisionResponse, group:b.collisionFilterGroup,mask:b.collisionFilterMask,shapes:b.shapes.slice(),layout:captureShapeLayout(b),
       p:b.position.clone(), q:b.quaternion.clone(), v:b.velocity.clone(), w:b.angularVelocity.clone(), sleep:b.sleepState,
       inv:b.invInertia.clone(), initialized:false, state:new Float64Array(13), moved:false};
-    ids.set(id.GetIndexAndSequenceNumber(), b);
+    r.source = b; r.nativeId = id.GetIndexAndSequenceNumber();
+    pointers.set(J.getPointer(body), r);
     records.set(b, r);
     const active = b.type !== C.Body.STATIC && b.sleepState !== C.Body.SLEEPING;
     if (batch) batch[Number(active)].push(r);
@@ -109,7 +162,7 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
   }
   function remove(b, r) {
     constraints?.detachBody(b);
-    ids.delete(r.id.GetIndexAndSequenceNumber());
+    pointers.delete(J.getPointer(r.body));
     if (r.added) bodyInterface.RemoveBody(r.id);
     bodyInterface.DestroyBody(r.id);
     records.delete(b);
@@ -135,14 +188,17 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     let missing;
     for (const b of world.bodies) {
       let r = records.get(b);
-      if (r && (r.type !== b.type || r.shapes.length !== b.shapes.length || r.shapes.some((shape, i) => shape !== b.shapes[i]))) { remove(b, r); r = null; }
+      if (r && geometryChanged(b,r,C)) { remove(b, r); r = null; }
       if (!r) (missing ||= []).push(b);
     }
     if (missing?.length > 1) insertBatch(missing);
     else if (missing) create(missing[0]);
   }
   function send(b, r, dt) {
-    const dynamic = b.type === C.Body.DYNAMIC;
+    const dynamic = b.type === C.Body.DYNAMIC && !r.zeroMass;
+    // The shared rotor projection reads the effective solver mass of both
+    // anchors. Mirror Cannon's sleeping/kinematic rules before every solve.
+    if (world.constraints.length) b.updateSolveMassProperties();
     if (dynamic && (r.mass !== b.mass || r.fixed !== b.fixedRotation || different(r.inv, b.invInertia))) {
       const mp = r.body.GetMotionProperties();
       mp.SetInverseMass(b.invMass);
@@ -151,6 +207,10 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
       s.q.Set(0,0,0,1);
       mp.SetInverseInertia(s.v, s.q);
       r.mass = b.mass; r.fixed = b.fixedRotation; r.inv.copy(b.invInertia);
+    }
+    if (r.group !== b.collisionFilterGroup || r.mask !== b.collisionFilterMask) {
+      r.group=b.collisionFilterGroup; r.mask=b.collisionFilterMask;
+      bodyInterface.InvalidateContactCache(r.id);
     }
     if (r.sensor !== !b.collisionResponse) {
       r.sensor = !b.collisionResponse;
@@ -174,7 +234,12 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
       mp.SetAngularDamping(-Math.expm1(Math.log1p(-b.angularDamping) * dt)/dt);
       r.linearDamping = b.linearDamping; r.angularDamping = b.angularDamping; r.dt = dt;
     }
-    if (different(r.v,b.velocity) || different(r.w,b.angularVelocity)) {
+    if (r.zeroMass) {
+      const linear = Math.pow(1-b.linearDamping,dt), angular = Math.pow(1-b.angularDamping,dt);
+      s.v.Set(b.velocity.x*linear,b.velocity.y*linear,b.velocity.z*linear);
+      s.w.Set(b.angularVelocity.x*angular,b.angularVelocity.y*angular,b.angularVelocity.z*angular);
+      bodyInterface.SetLinearAndAngularVelocity(r.id,s.v,s.w);
+    } else if (different(r.v,b.velocity) || different(r.w,b.angularVelocity)) {
       bodyInterface.SetLinearAndAngularVelocity(r.id, setVec(s.v,b.velocity), setVec(s.w,b.angularVelocity));
     }
     if (dynamic && (b.force.x || b.force.y || b.force.z || b.torque.x || b.torque.y || b.torque.z)) {
@@ -182,17 +247,24 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     }
     r.sleep = b.sleepState; r.initialized = true;
   }
-  function readNative(b, r) {
+  function readNative(b, r, heap) {
     r.moved = b.type !== C.Body.STATIC && r.body.IsActive();
     if (!r.moved) return;
+    // Jolt can reactivate an entire native island. Q-bits wakes a parked
+    // body only on explicit gameplay actions or qualifying real impacts.
+    if (b.sleepState === C.Body.SLEEPING && !contacts.shouldWake(b)) {
+      bodyInterface.SetPositionAndRotation(r.id,setVec(s.p,b.position),setQuat(s.q,b.quaternion),inactive);
+      bodyInterface.DeactivateBody(r.id);
+      r.moved = false;
+      return;
+    }
     // Validate the entire step before publishing its first transform. A
     // failed native step leaves every shared body at its last valid pose.
-    const state = r.state, p = r.body.GetPosition(), q = r.body.GetRotation();
-    state[0]=p.GetX(); state[1]=p.GetY(); state[2]=p.GetZ();
-    state[3]=q.GetX(); state[4]=q.GetY(); state[5]=q.GetZ(); state[6]=q.GetW();
-    const v = r.body.GetLinearVelocity(), w = r.body.GetAngularVelocity();
-    state[7]=v.GetX(); state[8]=v.GetY(); state[9]=v.GetZ();
-    state[10]=w.GetX(); state[11]=w.GetY(); state[12]=w.GetZ();
+    const state = r.state;
+    readVector(r.body.GetPosition(),state,0,3,heap);
+    readVector(r.body.GetRotation(),state,3,4,heap);
+    readVector(r.body.GetLinearVelocity(),state,7,3,heap);
+    readVector(r.body.GetAngularVelocity(),state,10,3,heap);
     for (let i=0;i<state.length;i++) if (!Number.isFinite(state[i]))
       throw new Error('Jolt produjo un estado inválido en el cuerpo ' + b.id + '.');
   }
@@ -230,19 +302,36 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     published = false;
     let start = performance.now();
     topology(); updateGravity();
-    hooks.beforeStep?.(dt);
-    constraints.sync(dt);
-    for (const [b, r] of records) send(b,r,dt);
+    for (const subsystem of world.subsystems) subsystem.update();
+    if (world._listeners?.preStep?.length) world.dispatchEvent({type:'preStep'});
+    const walking = hooks.beforeStep?.(dt);
+    // The gait loads only feet that reach the floor. The vertical distance
+    // available under gravity within a fixed step scales with dt squared.
+    const distance = walking ? contactDistance*Math.min(1,(60*dt)**2) : contactDistance;
+    if (distance !== activeDistance) {
+      settings.mSpeculativeContactDistance = distance;
+      physics.SetPhysicsSettings(settings);
+      activeDistance = distance;
+    }
+    const collisionSteps = constraints.sync(dt);
+    for (const [b, r] of records) {
+      if (b.preStep) b.preStep();
+      send(b,r,dt);
+    }
     contacts.sync(dt);
     const syncStart = start;
     start = performance.now();
     world.dt = dt;
-    jolt.Step(dt,1);
+    jolt.Step(dt,collisionSteps);
     const ended = performance.now();
     stats.stepMs = ended - start;
-    for (const [b, r] of records) readNative(b,r);
+    const active = physics.GetNumActiveBodies(J.EBodyType_RigidBody);
+    if (active) {
+      const heap = J.HEAPF32;
+      for (const [b, r] of records) readNative(b,r,heap);
+    }
     published = true;
-    for (const [b, r] of records) receive(b,r);
+    if (active) for (const [b, r] of records) receive(b,r);
     contacts.afterStep(dt);
     constraints.afterStep(dt);
     world.clearForces();
@@ -250,7 +339,10 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     world.time += dt;
     world.stepnumber++;
     world.dispatchEvent({type:'postStep'});
-    if (world.allowSleep) for (const b of world.bodies) b.sleepTick(world.time);
+    for (const b of world.bodies) {
+      if (b.postStep) b.postStep();
+      if (world.allowSleep) b.sleepTick(world.time);
+    }
     stats.syncMs = (start - syncStart) + performance.now() - ended;
   }
   function dispose() {

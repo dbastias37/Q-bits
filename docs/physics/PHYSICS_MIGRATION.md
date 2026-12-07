@@ -6,6 +6,27 @@ La referencia es `1783af0899d517c564abe2c71c908b7172e8c8fb` en `dbastias37/Q-bit
 
 Desde la raíz del repositorio, `python3 -m http.server 8080` sirve el mismo juego en `http://localhost:8080`. En Configuración → Rendimiento → Motor de físicas, elige el motor y guarda. Cannon.js es el predeterminado. Los guardados anteriores conservan sus preferencias. Se puede cambiar también desde la pausa. F2 y F3 muestran el motor y datos del mundo. El benchmark del juego permite comparar pasadas.
 
+## Estado de la entrega
+
+La implementación está en la [PR 115](https://github.com/dbastias37/Q-bits/pull/115), en borrador. Se verificó la versión pública en Chromium en el [sitio de Render](https://q-bits.onrender.com). Respondió HTTP 200, mostró el menú, cargó Cannon.js 0.6.2 y terminó el arranque sin errores de consola. El HTML publicado coincidió con el del commit de referencia. La selección de Jolt y su recuperación se comprobaron en la versión de la rama servida por HTTP. La publicación en producción queda pendiente de las diferencias funcionales documentadas.
+
+En el banco de la planta autónoma, a los 240 Hz predeterminados, ambos motores entregaron las mismas seis piezas en tres traslados y abonaron 18 dodecaedros. Cannon completó en 105 segundos simulados y Jolt en 104,2. En el ensayo con 2.000 cubos y cámara en movimiento, Chromium con SwiftShader dibujó 4,76 y 4,78 cuadros por segundo. El informe de rendimiento identifica el árbol y el entorno de cada medición, incluye tamaños de muestra, percentiles y memoria, y distingue el tiempo del juego del tiempo en WASM. [Mediciones](PHYSICS_BENCHMARKS.md)
+
+## Archivos de la integración
+
+| Estado | Archivos | Función |
+|---|---|---|
+| Creados | `assets/js/physics/physics-manager.js` | Selección, captura y validación del escenario, recuperación y mediciones de motor. |
+| Creados | `assets/js/physics/jolt-adapter.mjs`, `jolt-shapes.mjs`, `jolt-contacts.mjs`, `jolt-constraints.mjs` | Mundo WebAssembly, masas y amortiguamiento, geometría, filtros, eventos, motores, agarres y frenos. |
+| Creados | `assets/vendor/jolt/runtime.mjs`, sus dos distribuciones oficiales JS/WASM y `LICENSE` | Carga local, versión fijada, recursos del runtime y licencia. |
+| Modificados | `index.html`, `assets/css/settings.css`, `assets/js/boot.js`, `settings.js`, `preferences.js` | Selector en la configuración existente, persistencia, bloqueo de interacción y presentación de fallos. |
+| Modificados | `assets/js/game.js`, `diagnostics.js`, `play-benchmark.js` | Conexión al único reloj del juego, políticas mecánicas compartidas, paneles F2/F3 y comparación en el banco. |
+| Modificados | `tests/game-harness.cjs`, `benchmark-cpu-browser.cjs`, `boot.test.cjs`, `preferences.test.cjs`, `robot-wrist-sensor.test.cjs` | Selección de motor bajo prueba, tiempos de navegador y mensajes de error de identidad en la pinza. |
+| Creados | `tests/physics/` | Banco pareado, escenas comparables, precarga de Jolt para las pruebas originales, transición, ciclo de memoria, navegador y control de workers. |
+| Creados o actualizados | `docs/physics/`, `docs/ESTADO_PROYECTO.md`, `THIRD_PARTY_NOTICES.md` | Auditoría, matriz por mecanismo, mediciones comprimidas, estado de continuidad y atribución. |
+
+Los nombres abreviados en cada fila corresponden al mismo directorio que el primer archivo de esa fila. El [diff completo](https://github.com/dbastias37/Q-bits/pull/115/files) enumera los archivos de ambas distribuciones y cada registro de medición.
+
 ## Mundo compartido
 
 `assets/js/game.js` conserva piezas, geometría, mandos, energía, misiones, inventario, audio y referencias de los mecanismos. Hay un solo reloj y un solo paso físico por subpaso. El gestor cambia la implementación de `world.internalStep`. Los vectores, cuerpos, relaciones, AABB, SAP y raycasts que leen los sistemas del juego siguen en JavaScript. Así, una consulta entre dos subpasos también ve un objeto que se acaba de colocar o mover con la mano. El paso original de Cannon queda disponible para la recuperación.
@@ -43,3 +64,11 @@ La distribución usa recursos relativos del mismo origen. Electron y Tauri puede
 - Las mediciones de RAF y las pruebas de Configuración usan Chromium con WebGL. El perfil de CPU de Node excluye renderizado y presentación de pantalla.
 
 Los resultados por escenario, diferencias numéricas, controles de recuperación y limitaciones están en [compatibilidad](PHYSICS_COMPATIBILITY.md) y [mediciones](PHYSICS_BENCHMARKS.md).
+
+Para reproducir el límite de los workers, ejecutar cada control en un proceso Node independiente. La escena contiene 2.048 esferas solapadas y diez pasos a 60 Hz. El control monohilo recibió 40.000 avisos. El control con dos workers y sin listener completó los diez pasos. Con dos workers y el listener JavaScript, Chromium aislado emitió un error desde el worker y la prueba de Node terminó con rechazo o bloqueo. Se puede limitar este último proceso a 15 segundos con la utilidad `timeout` de Linux.
+
+```sh
+node tests/physics/worker-contacts.mjs single
+node tests/physics/worker-contacts.mjs threaded-control
+timeout 15 node tests/physics/worker-contacts.mjs threaded-contacts
+```

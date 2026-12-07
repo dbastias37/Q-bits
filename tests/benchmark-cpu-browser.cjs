@@ -63,7 +63,9 @@ frame=function(time){
   // Pause the RAF chain between the warm-up and measured interval so CDP's
   // main-thread CPU counter has the same boundaries as the GPU sample.
   window.__auditCounters('start').then(()=>{
-   r.measuring=true;r.last=r.start=previousTime=performance.now();requestAnimationFrame(frame);
+   // RAF timestamps can precede performance.now() if the main thread is busy.
+   // Take the clock boundary from the same source as the measured intervals.
+   requestAnimationFrame(time=>{r.measuring=true;r.last=r.start=previousTime=time;requestAnimationFrame(frame);});
   },r.reject);return;
  }
  if (${args.camera==='sweep'}) { yaw = .14 * Math.sin(r.frames / 30); redraw = true; }

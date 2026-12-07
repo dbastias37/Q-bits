@@ -6,6 +6,30 @@ En `1783af0899d517c564abe2c71c908b7172e8c8fb`, `node --test --test-concurrency=6
 
 La planta del commit original, con la preferencia predeterminada de 240 Hz y cuadros de 1/60 s por `advanceSimulation`, entregó sus seis piezas y abonó 18 dodecaedros a los 105 s simulados. Con la preferencia de 60 Hz emitió dos piezas, registró cero traslados por riel y cero créditos en 140 s. Este fallo se reprodujo antes de usar Jolt. El ensayo histórico de la planta de `tests/factory-plant.test.cjs` llama directamente a `stepSimulation(1/60)` con la preferencia predeterminada.
 
+## Nueva medición de 2.000 piezas en la revisión 4ad1f48
+
+Las ocho fuentes medidas coinciden byte por byte con `4ad1f48`. GitHub publicó ese mismo árbol `9a0a0c8b806cc83e2bd6249af4fc5ddd14f2e76b` como commit `52e30ede80d9490c5010bd4d0a17182a0b9bfd6a` en la rama `physics-jolt`. Esta revisión incorpora cambios posteriores al barrido inicial. [Revisión pública medida](https://github.com/dbastias37/Q-bits/commit/52e30ede80d9490c5010bd4d0a17182a0b9bfd6a) Se repitieron los dos escenarios con los mismos 150 pasos de calentamiento y 60 pasos medidos por repetición. Los percentiles de pared de esta corrida reflejan una fuerte competencia por el procesador. La CPU del proceso se obtiene del contador de tiempo de ejecución de Node. RSS, heap y capacidad de WASM se expresan en MiB y se solapan, por lo que se informan por separado. [Datos y huellas de revisión](measurements/release-2000.json.gz)
+
+| Escena | Motor | CPU ms/paso | Total p95 ms | Total p99 ms | RSS MiB | Heap JS MiB | WASM MiB | Despiertos al final |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Reposo | cannon | 0.59 | 4.94 | 13.69 | 259.3 | 125.3 | — | 0 |
+| Reposo | jolt | 1.52 | 13.10 | 18.27 | 256.4 | 116.5 | 128 | 0 |
+| Caída | cannon | 34.24 | 110.89 | 185.36 | 303.3 | 118.1 | — | 1600 |
+| Caída | jolt | 68.36 | 455.83 | 572.87 | 325.8 | 155.6 | 128 | 1914 |
+
+Tras soltar 2.000 piezas desde sus posiciones iniciales, Cannon terminó el intervalo con 8.800 puntos de contacto y Jolt con 9.796. Las pruebas compararon la misma escena inicial aun cuando sus estados finales difirieron. En este ensayo ninguno completó la caída dentro de 16,67 ms por paso de juego. La generación del escenario y la inicialización del WASM se miden antes del intervalo cronometrado.
+
+Para separar el efecto de la carga compartida se volvió a medir la cámara en movimiento con 2.000 cubos en el árbol público `52e30ed`, una vez concluidas las dos suites completas del entorno. Se usaron 20 RAF de calentamiento y dos repeticiones de 45 RAF, 90 dibujos por motor, con WebGL 2 por software y la misma resolución. [Medición de la revisión pública](measurements/release-camera.json.gz)
+
+| Motor | FPS de dibujo | Peor RAF (Hz) | RAF p95 ms | RAF p99 ms | CPU principal ms/RAF |
+|---|---:|---:|---:|---:|---:|
+| cannon | 4.76 | 3.16 | 300.00 | 316.70 | 4.50 |
+| jolt | 4.78 | 1.67 | 499.90 | 599.90 | 5.03 |
+
+## Optimización del puente de contactos de Jolt
+
+Se aislaron dos versiones del adaptador sobre la misma simulación de caída de 2.000 cubos. La reutilización de datos de contacto redujo la mediana de CPU por paso de 40.21 a 35.18 ms (12.5 %). La mediana del p95 total pasó de 73.73 a 64.66 ms. Los seis ensayos terminaron con los mismos 8,085 puntos de contacto. Se ejecutaron sobre el núcleo lógico 6, alternando el orden A/B, con la misma semilla y WASM, 150 pasos de calentamiento y 60 pasos de medición. La corrección posterior de CCD caja/plano se mantuvo fuera de las dos variantes. [Datos íntegros del ensayo A/B](measurements/contacts-ab.json.gz)
+
 ## Comparación en Node
 
 El mismo código de juego se ejecutó con ambos motores sobre una copia fija de la rama de trabajo. El JSON conserva los SHA-256 de las fuentes concretas para identificar la revisión de desarrollo. Semilla 731, 60 Hz, 150 pasos de calentamiento y 60 pasos medidos en cada una de tres repeticiones independientes. El orden Cannon/Jolt se invirtió en la segunda repetición. Para medir la caída se soltó de nuevo el mismo conjunto de cubos al terminar el calentamiento. Cada ensayo arrancó un proceso Node 24.22.3 sobre AMD EPYC 9V45 con afinidad al núcleo lógico 7. El host fue compartido. La columna CPU suma usuario y sistema por paso del juego. P95 abarca todo `stepSimulation` y las columnas Jolt separan `JoltInterface.Step` de la sincronización con JavaScript. Se muestra la mediana entre las tres repeticiones. El DOM y la GPU se simularon.
@@ -74,6 +98,22 @@ Con cámara fija, una sala en reposo puede reutilizar su última imagen y produc
 | 500 | jolt | 60 | 7.3 | 3.5 | 216.6 | 283.3 | 4.2 |
 | 1000 | cannon | 60 | 7.0 | 3.8 | 233.3 | 266.6 | 3.9 |
 | 1000 | jolt | 60 | 7.0 | 4.0 | 216.7 | 250.0 | 4.8 |
+| 2000 | cannon | 60 | 0.7 | 0.2 | 3766.6 | 4299.9 | 6.6 |
+| 2000 | jolt | 60 | 0.7 | 0.3 | 2783.3 | 3150.0 | 7.8 |
+
+Una sesión de 2.000 piezas con cámara en movimiento agotó el plazo inicial de 45 s durante la recogida y entregó un solo RAF. Para esa densidad se volvió a ejecutar el par completo con un plazo de 120 s y las mismas escenas, calentamiento y cantidad de cuadros. La muestra interrumpida se conserva en el JSON inicial. [Repetición de cámara a 2.000 piezas](measurements/camera-2000-repeat.json.gz)
+
+## Contratos de resultado
+
+En la prueba de caída libre se comparan 24 posiciones antes del primer contacto y sus velocidades, con límites definidos de 1 mm y 0,01 m/s. El cubo terminó apoyado en el suelo con los dos motores. La cinta recta llegó al extremo al mismo paso de 60 Hz, a los 2,5667 s. El débito de la batería fue de 0,499200 J con Cannon y 0,499203 J con Jolt. La muñeca inteligente completó su ciclo en 3,783 s con Cannon y 3,867 s con Jolt. La carga quedó a 7,86 mm y 10,22 mm de B, respectivamente, dentro del radio original de 45 mm. En la planta con la frecuencia predeterminada de 240 Hz, una corrida posterior con Jolt registró sus tres traslados, los seis identificadores y 18 créditos a los 104,2 s simulados. El original con Cannon completó a los 105 s.
+
+En un primer pase de las suites de la rama de trabajo con el adaptador de Jolt se ejecutaron 2.344 casos, con 2.236 aprobados, 103 fallidos y 5 TODO. Entre ellos había pruebas de física real, pruebas de JS independientes, pruebas que inspeccionan detalles internos exclusivos de Cannon y errores de instrumentación. El archivo incluye la ubicación y el nombre de cada fallo. Los resultados pertenecen a las huellas de versión guardadas en él. [Primer pase completo](measurements/jolt-full.json.gz)
+
+En el árbol público `52e30ed` el runner de Jolt registró 2.338 resultados. Pasaron 2.258, quedaron 75 fallos y 5 TODO. El proceso de `robot-wrist-sensor.test.cjs` recibió SIGKILL y el runner registró un resultado de archivo. Al dividir la prueba por nombre, seis de sus siete casos pasaron. En el caso de 120 Hz la pinza quedó bloqueada y la comparación de identidad intentó imprimir dos grafos de objetos físicos. Con la misma aserción de identidad expresada como un booleano y los IDs en el mensaje se obtuvo el fallo legible. Una repetición posterior a los cambios del adaptador pasó los siete casos. El total cuenta los resultados que emitió Node; el runner puede terminar un archivo antes de enumerar todos sus casos. El resumen contiene las pruebas fallidas y la huella SHA-256 de cada fuente física. [Segunda ejecución completa de Jolt](measurements/jolt-release.json.gz)
+
+En el mismo árbol, la suite original con Cannon registró 2.344 casos, 2.339 aprobados, 0 fallos y 5 TODO. [Segunda ejecución completa de Cannon](measurements/cannon-release.json.gz)
+
+Se repitieron los 75 casos que habían fallado en esa revisión, con las correcciones posteriores del adaptador y la misma condición de identidad en la prueba de muñeca. Pasaron 44 y 31 siguieron fallando. Esta repetición focalizada incluye contratos del juego y detalles de implementación de Cannon. Entre los pendientes observados están el paso de una carga por las tres entradas/salidas del acoplador con extensiones, un arrastre simultáneo con giro contra pared delgada y el segundo corte de piezas sobre cinta. [Repetición de 75 casos](measurements/recheck.json.gz)
 
 ## Reproducción y datos
 

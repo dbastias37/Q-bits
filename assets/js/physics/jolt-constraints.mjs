@@ -2,6 +2,8 @@
 // force or torque per second. The conversion therefore uses the actual substep.
 export function createConstraints({J, C, world, physics, native, motorImpulse, solverBudget, scale = 1}) {
   const records = new Map();
+  let releasedArticulation = false, stepListener;
+  const activeMotors = [];
   const vec = new J.Vec3(), point = new J.RVec3();
   const dot = (a, b) => a.x*b.x + a.y*b.y + a.z*b.z;
   const pair = (a, b) => a.id < b.id ? a.id + ':' + b.id : b.id + ':' + a.id;
@@ -26,6 +28,7 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
     } finally { J.destroy(settings); }
   }
   function remove(record) {
+    if (record.articulatedGrip) releasedArticulation = true;
     for (const item of record.items) physics.RemoveConstraint(item.handle);
   }
   function createHinge(joint, brake) {
@@ -60,18 +63,19 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
   function createGrip(joint, rows) {
     const s = new J.SixDOFConstraintSettings();
     s.mSpace = J.EConstraintSpace_LocalToBodyCOM;
-    anchor(s, 'mPosition1', joint.pivotA, native(joint.bodyA));
-    anchor(s, 'mPosition2', joint.pivotB, native(joint.bodyB));
+    // Jolt differentiates body 1's moving translation axes at the target
+    // point. Keep those axes on the hand so the dynamic part receives its
+    // impulse at its actual local pivot, as in Cannon PointToPoint.
+    anchor(s, 'mPosition1', joint.pivotB, native(joint.bodyB));
+    anchor(s, 'mPosition2', joint.pivotA, native(joint.bodyA));
     if (rows.length === 3) {
-      // The game's lock keeps A.x perpendicular to B.y, A.y to B.z and
-      // A.z to B.x. Recover its target frames even halfway through a grab.
-      put(s, 'mAxisX1', toLocal(joint.bodyA, rows[0].axisA));
-      put(s, 'mAxisY1', toLocal(joint.bodyA, rows[1].axisA));
-      put(s, 'mAxisX2', toLocal(joint.bodyB, rows[2].axisB));
-      put(s, 'mAxisY2', toLocal(joint.bodyB, rows[0].axisB));
+      put(s, 'mAxisX1', toLocal(joint.bodyB, rows[2].axisB));
+      put(s, 'mAxisY1', toLocal(joint.bodyB, rows[0].axisB));
+      put(s, 'mAxisX2', toLocal(joint.bodyA, rows[0].axisA));
+      put(s, 'mAxisY2', toLocal(joint.bodyA, rows[1].axisA));
     }
     for (let axis=0; axis<6; ++axis) s.MakeFreeAxis(axis);
-    return add(s, joint.bodyA, joint.bodyB, J.SixDOFConstraint);
+    return add(s, joint.bodyB, joint.bodyA, J.SixDOFConstraint);
   }
   function createGear(eq) {
     const s = new J.GearConstraintSettings();
@@ -91,14 +95,12 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
       settings.mMinForceLimit = eq.minForce * factor;
       settings.mMaxForceLimit = eq.maxForce * factor;
     }
-    // Recover the physical stiffness and damping time from the published
-    // SPOOK parameters. For Q-bits rows these are set at its fixed timestep.
-    const relaxation = eq.qbitsSpook?.relaxation ?? eq.b / (4*(1-eq.b));
-    const stiffness = eq.qbitsSpook?.stiffness ?? 4/(eq.eps*dt*dt*(1+4*relaxation));
+    // Match the row bias a and softness eps used in this very step.
     const spring = settings.mSpringSettings;
+    const unit = rotation ? scale*scale : 1;
     spring.mMode = J.ESpringMode_StiffnessAndDamping;
-    spring.mStiffness = stiffness * (rotation ? scale*scale : 1);
-    spring.mDamping = spring.mStiffness * relaxation * dt;
+    spring.mStiffness = eq.a * unit/(dt*eq.eps);
+    spring.mDamping = Math.max(0,1-dt*eq.a) * unit/(dt*eq.eps);
   }
   function gripMotor(joint, record, rows, dt) {
     const grip = record.items[0].handle;
@@ -124,7 +126,25 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
     } else hinge.SetMotorState(J.EMotorState_Off);
   }
 
+  function syncMotorMeter(steps) {
+    if (motorImpulse && steps > 1 && activeMotors.length) {
+      if (stepListener) return;
+      stepListener = new J.PhysicsStepListenerJS();
+      stepListener.OnStep = pointer => {
+        const context = J.wrapPointer(pointer,J.PhysicsStepListenerContext);
+        if (context.mIsFirstStep) return;
+        // At the start of the next substep the previous motor impulse is
+        // complete. The last one is collected after the native update returns.
+        for (const r of activeMotors) r.partialImpulse += r.items[0].handle.GetTotalLambdaMotor();
+      };
+      physics.AddStepListener(stepListener);
+    } else if (stepListener) {
+      physics.RemoveStepListener(stepListener); J.destroy(stepListener); stepListener = null;
+    }
+  }
   function sync(dt) {
+    activeMotors.length = 0;
+    let heldChain = false, contactBodies, contactSteps = 1;
     const auxiliary = new Map(), wanted = new Set(world.constraints);
     for (const [joint, record] of records) if (!wanted.has(joint)) {
       remove(record); records.delete(joint);
@@ -142,6 +162,14 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
     const budget = solverBudget?.(dt,rowCount) || 0;
     for (const joint of wanted) {
       let record = records.get(joint);
+      if (joint.bodyA.invMass === 0 && joint.bodyB.invMass === 0 &&
+          !joint.equations.some(eq => eq.bi.invMass || eq.bj.invMass)) {
+        if (record) { remove(record); records.delete(joint); }
+        // Neither body accepts impulse. The logical joint and its motor
+        // command remain available to the game's stall/timeout detector.
+        if(joint instanceof C.HingeConstraint) hinges.add(pair(joint.bodyA,joint.bodyB));
+        continue;
+      }
       if (joint instanceof C.HingeConstraint) {
         const key = pair(joint.bodyA, joint.bodyB);
         hinges.add(key);
@@ -150,13 +178,19 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
           if (record) { remove(record); records.delete(joint); }
           record = {items:[createHinge(joint, brake)], brake}; records.set(joint,record);
         }
-        if (record.budget !== budget) {
+        // Removing the hand resets the gameplay velocities. Let the remaining
+        // hinges finish that first unloaded solve at their previous precision,
+        // so their warm-start impulses cancel before ordinary iterations resume.
+        if (record.budget !== budget && !(releasedArticulation && record.budget > budget)) {
           const hinge = record.items[0].handle;
           hinge.SetNumVelocityStepsOverride(budget);
           hinge.SetNumPositionStepsOverride(Math.ceil(budget/4));
           record.budget = budget;
         }
         hingeMotor(joint, record, auxiliary.get(key), dt);
+        if (motorImpulse && joint.motorEquation.enabled && !record.brake) {
+          record.motor = joint.motorEquation; record.partialImpulse = 0; activeMotors.push(record);
+        }
       } else if (joint instanceof C.PointToPointConstraint) {
         const rows = angularRows(joint);
         const signature = [joint.pivotA.x,joint.pivotA.y,joint.pivotA.z,
@@ -166,6 +200,17 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
           record = {items:[createGrip(joint, rows)],signature}; records.set(joint,record);
         }
         gripMotor(joint, record, rows, dt);
+        // A fast hand increases positional response without increasing its
+        // force cap. Resolve contact at that rate near obstacles.
+        if (joint.qbitsGrabSpeed > contactSteps) {
+          if (!contactBodies) {
+            contactBodies = new Set();
+            for (const c of world.contacts) if (c.enabled) { contactBodies.add(c.bi); contactBodies.add(c.bj); }
+          }
+          if (contactBodies.has(joint.bodyA)) contactSteps = Math.ceil(joint.qbitsGrabSpeed);
+        }
+        record.articulatedGrip = rows.length === 3 && joint.bodyB.type === C.Body.KINEMATIC && rows.some(eq => eq.enabled);
+        if (record.articulatedGrip) heldChain = true;
       } else if (joint.equations.every(eq => eq instanceof C.RotationalMotorEquation)) {
         if (!record) {
           record = {items:[]}; records.set(joint,record);
@@ -178,16 +223,21 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
     }
     for (const key of auxiliary.keys()) if (!hinges.has(key))
       throw Error('El freno angular requiere su bisagra.');
+    // A manual grip can transmit the inertia of a full chain through a small
+    // wrist. While it is held, subdivide the native world update at Q-bits'
+    // original 240 Hz precision. Gameplay and the JS clock still tick once.
+    releasedArticulation = false;
+    const steps = heldChain ? Math.max(contactSteps, Math.ceil(dt * 240 - 1e-8)) : contactSteps;
+    syncMotorMeter(steps);
+    return steps;
   }
   return {
     sync,
     afterStep() {
-      if (!motorImpulse) return;
-      for (const [joint, record] of records) {
-        const motor = joint.motorEquation;
-        if (!motor?.enabled || record.brake) continue;
+      for (const record of activeMotors) {
+        const motor = record.motor;
         // WASM f32 can round a saturated cap above the f64 torque budget.
-        const impulse = -record.items[0].handle.GetTotalLambdaMotor()/(scale*scale);
+        const impulse = -(record.partialImpulse + record.items[0].handle.GetTotalLambdaMotor())/(scale*scale);
         motorImpulse(motor, Math.max(motor.minForce,Math.min(motor.maxForce,impulse)));
       }
     },
@@ -197,6 +247,7 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
       }
     },
     dispose() {
+      syncMotorMeter(1);
       for (const record of records.values()) remove(record);
       records.clear(); J.destroy(vec); J.destroy(point);
     }
