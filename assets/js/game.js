@@ -4944,34 +4944,56 @@ function gripperCandidate(body,component,config,detailed=false){
  }else candidate.matches=gripperMatches(config,candidate);
  return candidate.matches||detailed?candidate:null;
 }
-function gripperFaceDistance(hit,candidate,reach=.13,anchor=null){
+function gripperFaceDistance(hit,candidate,reach=.13,anchor=null,contactClear=null){
  const inverse=hit.q.inverse(),normal=hit.q.vmult(V(0,-1,0)),solids=gripperSolids(hit,candidate,HALF,reach,.016);let nearest=Infinity;
- // Inspect each solid, not a group's bounding box: hollow forms keep their holes.
+ // Probe the exposed part of each solid inside the orange pad, including a
+ // narrow diagonal overlap between the usual centre and corner samples.
+ const pad=.039;
  for(const pose of solids){
   const local=corners(pose).map(p=>inverse.vmult(sub(p,hit.p))),min=V(Infinity,Infinity,Infinity),max=V(-Infinity,-Infinity,-Infinity);
   for(const p of local)for(const axis of ['x','y','z']){min[axis]=Math.min(min[axis],p[axis]);max[axis]=Math.max(max[axis],p[axis]);}
-  if(min.x>HALF-.005||max.x< -HALF+.005||min.z>HALF-.005||max.z< -HALF+.005||max.y> -HALF+.015)continue;
-  for(const x of [0,-.03,.03])for(const z of [0,-.03,.03]){
-   const origin=add(hit.p,hit.q.vmult(V(x,-HALF+.015,z))),contact=rayPart(origin,normal,pose,reach,pose.half||HALF);
-   if(!contact)continue;
+  if(min.x>=pad||max.x<=-pad||min.z>=pad||max.z<=-pad||min.y>=-HALF+.015)continue;
+  const samples=axis=>{const middle=(Math.max(-pad,min[axis])+Math.min(pad,max[axis]))/2;return [0,-.03,.03,middle];};
+  const xs=samples('x'),zs=samples('z');
+  for(const x of xs)for(const z of zs){
+   const origin=add(hit.p,hit.q.vmult(V(x,-HALF+.015,z))),contact=rayPart(origin,normal,pose,reach+.015,pose.half||HALF);
+   if(!contact||contact.normal.norm2()<.5)continue;
    const distance=Math.max(0,contact.distance-.015);
-   if(distance<nearest-1e-8){nearest=distance;if(anchor)anchor.copy(contact.point);}
+   if(distance>=nearest-1e-8||contactClear&&!contactClear(distance,contact.point))continue;
+   nearest=distance;if(anchor)anchor.copy(contact.point);
   }
  }
  return nearest;
 }
-function gripperPathClear(hit,candidate,component){
- const gap=candidate.distance;if(gap<.002)return true;
- const probe={p:add(hit.p,hit.q.vmult(V(0,-HALF-gap/2,0))),q:hit.q,half:V(.033,Math.max(.0005,gap/2-.0005),.033)};
- if(puzzleObstacleBounds().some(w=>obbOverlap(probe,{p:w.p,q:w.q||Q(),half:w.half},.0002)))return false;
- const region=collisionPoseBounds(probe);
- return !robotBodiesInBounds(region).some(body=>{
-  if(body===candidate.body)return false;
-  const g=body.qubitGroup;
-  if(g&&!component.includes(g))return physicalCollisionParts(g).some(e=>boundsOverlap(region,e)&&obbOverlap(probe,e.pose,.0002));
-  if(body.familyRef)return obbOverlap(probe,familyPose(body.familyRef),.0002);
-  return body.cargoRef&&obbOverlap(probe,cargoPose(body.cargoRef),.0002);
- });
+function robotBodyObstacleParts(body){
+ if(body.qubitGroup)return physicalCollisionParts(body.qubitGroup);
+ if(body.cargoRef)return [collisionEntry(cargoPose(body.cargoRef))];
+ if(body.familyRef)return [collisionEntry(familyPose(body.familyRef))];
+ return robotFixtureParts(body);
+}
+function gripperPathClear(hit,candidate,component,reach){
+ const normal=hit.q.vmult(V(0,-1,0)),region=gripperAreaBounds(hit,HALF,reach,.001);
+ const obstacles=[],fixtures=new Set();
+ for(const body of robotBodiesInBounds(region)){
+  // An IK preview sees the arm in its old position. The route planner checks
+  // its links in the predicted posture before the wrist moves there.
+  if(body===candidate.body||body===floor||roomWalls.has(body)||!hit.g&&component.includes(body.qubitGroup))continue;
+  const parts=robotBodyObstacleParts(body);
+  if(parts.length)fixtures.add(body);
+  for(const e of parts)if(boundsOverlap(region,e))obstacles.push(e.pose);
+ }
+ for(const w of [...puzzleObstacleBounds(),...alphaObstacles()]){
+  if(!fixtures.has(w.body)&&boundsOverlap(region,w))obstacles.push({p:w.p,q:w.q||Q(),half:w.half});
+ }
+ const clear=(gap,point)=>{
+  if(gap<=.0005)return true;
+  const probe={p:sub(point,mul(normal,gap/2)),q:hit.q,half:V(.002,gap/2,.002)};
+  return !obstacles.some(pose=>obbOverlap(probe,pose,.0002));
+ };
+ if(clear(candidate.distance,candidate.contact))return true;
+ const anchor=V(),distance=gripperFaceDistance(hit,candidate,reach,anchor,clear);
+ if(distance>reach+.00001)return false;
+ candidate.distance=distance;candidate.contact=anchor;return true;
 }
 function gripperSupply(hit){
  const external=externalBatterySummary(hit.g);return external.active?{...external,parts:external.cells}: {active:false,parts:[hit.part],storedJ:hit.part.mood.energy*gameBatteryCapacity(hit.part)};
@@ -5016,7 +5038,7 @@ function gripperCheck(partOrId,detailed=false,nearby=null){
   const contact=V(),distance=gripperFaceDistance(hit,candidate,search,contact);if(distance<Infinity)candidates.push({...candidate,distance,contact});
  }
  candidates.sort((a,b)=>a.distance-b.distance||(a.part?.id||a.cargo.id)-(b.part?.id||b.cargo.id));
- const chosen=candidates.find(c=>!c.busy&&c.matches&&c.weight<=capacity&&c.distance<=limit&&gripperPathClear(hit,c,component));
+ const chosen=candidates.find(c=>!c.busy&&c.matches&&c.weight<=capacity&&c.distance<=limit&&gripperPathClear(hit,c,component,reach));
  if(chosen){
   const problem=arm&&robotPowerProblem(arm);
   if(problem)return fail('energy',problem);
@@ -5028,7 +5050,7 @@ function gripperCheck(partOrId,detailed=false,nearby=null){
  if(!nearest.matches)return fail('filter','El objeto no coincide con el filtro. Elige Cualquier sólido y pulsa Aplicar filtro y alcance.');
  if(nearest.weight>config.capacity)return fail('load','Objeto demasiado pesado: '+nearest.weight.toFixed(1)+' / '+config.capacity+' u. Reduce la carga o ajusta el agarre.');
  if(nearest.distance>limit)return fail('distance','Objeto a '+(nearest.distance*100).toFixed(1)+' cm de la cara naranja. Alcance: '+rangeText+'. Acerca el objeto o ajusta el brazo.');
- if(arm&&nearest.weight>capacity&&gripperPathClear(hit,nearest,component))return fail('rotor-load',robotPayloadProblem(arm,nearest.weight));
+ if(arm&&nearest.weight>capacity&&gripperPathClear(hit,nearest,component,reach))return fail('rotor-load',robotPayloadProblem(arm,nearest.weight));
  return fail('blocked','Hay un obstáculo entre la cara naranja y el objeto. Deja libre el contacto.');
 }
 function gripperGrab(partOrId,feedback=null){
@@ -5125,7 +5147,7 @@ function registerRobotArm(gripperId){
 }
 function configureRobotArm(arm,patch={}){if(!robotArms.includes(arm)||patch.repeat!==undefined&&typeof patch.repeat!=='boolean')return false;if(patch.repeat!==undefined)arm.repeat=patch.repeat;return true;}
 function stopRobotArm(arm,reason='Detenido',blocked=false){
- if(!robotArms.includes(arm))return false;arm.running=false;arm.jogging=false;arm.waypoints=[];arm.state=blocked?'blocked':'idle';arm.status=reason;redraw=true;
+ if(!robotArms.includes(arm))return false;arm.running=false;arm.jogging=false;arm.waypoints=[];arm.routeObstacles=null;arm.state=blocked?'blocked':'idle';arm.status=reason;redraw=true;
  arm.pickFrame=null;arm.placeFrame=null;arm.pickTarget=null;arm.pickMisses=null;arm.dropAnchor=null;
  // Stopping is safe inside a weld transaction, while an old body may already
  // be absent. Do not refresh/prune the shared topology until rebuilding ends.
@@ -5257,8 +5279,8 @@ function robotAlignPickup(arm,hit,spot){
  const s=solution.sample;if(!s||s.normal.dot(spot.normal)<.95)return false;
  const probe={p:sub(s.point,mul(s.normal,HALF)),q:s.links.at(-1).rotation.mult(hit.part.q)};
  const candidate={g:spot.body.qubitGroup,cargo:spot.body.cargoRef,body:spot.body};
- candidate.distance=gripperFaceDistance(probe,candidate);
- if(candidate.distance>gripperReach(hit.part.mood.gripper)||!gripperPathClear(probe,candidate,rotorConnectedGroups([hit.g])))return false;
+ candidate.contact=V();candidate.distance=gripperFaceDistance(probe,candidate,.13,candidate.contact);
+ if(candidate.distance>gripperReach(hit.part.mood.gripper)||!gripperPathClear(probe,candidate,rotorConnectedGroups([hit.g]),gripperReach(hit.part.mood.gripper)))return false;
  if(!robotSetRoute(arm,solution.pose||robotAnglesToPose(model,solution.angles),{local:true}))return false;
  arm.pickTarget=spot;arm.state='align';arm.status='Objeto detectado · alineando la pinza';return true;
 }
@@ -5268,13 +5290,20 @@ function robotScanPickup(arm,hit,base){
  const check=gripperCheck(arm.gripperId,false,bodies);
  if(check.code==='energy'||check.code==='held-arm'){stopRobotArm(arm,check.message,true);return;}
  const spot=frame&&robotNearbyPickup(arm,hit,frame,bodies);
+ const liveSpot=frame&&check.ok&&robotPickupSpot(hit,check.candidate,config);
  const aligned=spot&&check.ok&&check.candidate.body===spot.body&&
-  (spot.lateral<=.018**2||robotPickupSpot(hit,check.candidate,config)?.lateral<=.018**2);
+  (spot.lateral<=.018**2||liveSpot?.lateral<=.018**2);
  if(spot&&!aligned){
   if(robotAlignPickup(arm,hit,spot))return;
   robotMissedPickup(arm,spot);
  }
- if(check.ok)robotCarryPickup(arm,hit,check.candidate);
+ if(check.ok){
+  // An exposed edge may already be graspable even when the wrist cannot
+  // reach the centre. Deliver the detected piece's centre to the taught B.
+  // Measure the offset at the current pad: a flying base can drift relative
+  // to the taught pickup frame even when the cube is centred under the wrist.
+  robotCarryPickup(arm,hit,check.candidate,liveSpot?.lateral>.018**2?liveSpot:null);
+ }
  else if(['blocked','rotor-load'].includes(check.code)&&!spot)stopRobotArm(arm,check.message,true);
  else if(frame&&bodies.some(b=>arm.pickMisses?.has(b)))arm.status='La muñeca no alcanza el objeto · acércalo al centro de A o despeja el paso';
  else arm.status=frame?'Esperando en A · deja un objeto compatible dentro de la cuadrícula':check.message;
@@ -5332,7 +5361,13 @@ function updateRobotArms(dt){
   const errors=members.map((r,i)=>Math.abs(robotTargetError(r,arm.target[i]))),max=Math.max(...errors),speed=Math.max(...members.map(r=>Math.abs(r.actualRpm||0)));
   arm.settled=max<.05&&speed<1.2?arm.settled+dt:0;
   if(max<arm.lastError-.003){arm.lastError=max;arm.stuck=0;}else arm.stuck+=dt;
-  if(arm.elapsed>arm.deadline||max>.1&&(arm.stuck>3||arm.stuck>.4&&members.some(r=>r.stalled))){
+  arm.routeScan-=dt;
+  let obstructed=false;
+  if(arm.routeScan<=0){
+   arm.routeScan=.2;
+   obstructed=max>.08&&arm.state!=='align'&&!robotRouteAheadClear(arm,members);
+  }
+  if(obstructed||arm.elapsed>arm.deadline||max>.1&&(arm.stuck>3||arm.stuck>.20&&members.some(r=>r.stalled))){
    if(arm.state==='align'){robotAbandonPickup(arm);continue;}
    if(!arm.routeRetried&&arm.destination){robotSetRoute(arm,arm.destination,{retry:true});continue;}
    stopRobotArm(arm,'Movimiento bloqueado · revisa espacio, fuerza y carga',true);continue;
@@ -5373,7 +5408,11 @@ function driveRobotArms(dt){
    const brakingAngle=(12*2*Math.PI/60)/(5*reduction);
    let speed=-limit*clamp(error/brakingAngle,-1,1);
    if(aligning)speed=-Math.sign(error)*Math.min(Math.abs(speed),Math.abs(error)/duration);
-   rotor.driveVelocity=speed;rotor.constraint.enableMotor();rotor.constraint.setMotorSpeed(speed);rotor.constraint.setMotorMaxForce(rotor.maxTorque*reduction*dt);
+   // Ramp the motor command over 180 ms at its configured output speed.
+   // The wrist already synchronizes all axes during its final pickup approach.
+   const previous=rotor.driveVelocity||0,maxChange=limit*dt/.18;
+   rotor.driveVelocity=aligning?speed:previous+clamp(speed-previous,-maxChange,maxChange);
+   rotor.constraint.enableMotor();rotor.constraint.setMotorSpeed(rotor.driveVelocity);rotor.constraint.setMotorMaxForce(rotor.maxTorque*reduction*dt);
   }
  }
 }
@@ -5427,7 +5466,7 @@ function robotKinematics(arm){
  if(parent!==grip.g)return null;
  const normal=grip.q.vmult(V(0,-1,0)),point=add(grip.p,mul(normal,HALF));
  const reach=chain.reduce((sum,link,i)=>sum+link.pivot.distanceTo(chain[i+1]?.pivot||point),0);
- return {chain,point,normal,reach,relative:robotReadPose(arm)};
+ return {base:base.g.body,chain,point,normal,reach,relative:robotReadPose(arm)};
 }
 
 function robotKinematicSample(model,angles){
@@ -5450,52 +5489,104 @@ function robotAnglesToPose(model,angles){
  return pose;
 }
 
-function robotRouteScene(model,grip){
- const moving=new Set(model.chain.map(link=>link.child)),obstacles=[];
+// Furniture, tray rims and pipe mouths can be compound physics bodies without a
+// Q-bit group. Keep each rotated box separate so openings remain traversable.
+function robotFixtureParts(body){
+ if(!body.collisionResponse||!body.collisionFilterGroup||!body.collisionFilterMask)return [];
+ const entries=[];
+ for(let i=0;i<body.shapes.length;i++){
+  const shape=body.shapes[i];if(!shape.halfExtents||shape.collisionResponse===false)continue;
+  entries.push(collisionEntry({p:body.pointToWorldFrame(body.shapeOffsets[i]),q:body.quaternion.mult(body.shapeOrientations[i]),half:shape.halfExtents}));
+ }
+ return entries;
+}
+function robotRouteScene(model,grip,{record=null,previous=null}={}){
+ const moving=new Set(model.chain.map(link=>link.child)),obstacles=[],fixtures=new Set(),inverseBase=model.base.quaternion.inverse();
  const reach=model.reach+Math.max(...model.chain.map(link=>link.position.distanceTo(link.pivot)+link.child.body.boundingRadius))+(grip?.body.boundingRadius||0);
  const pad=V(reach,reach,reach),center=model.chain[0].pivot,region={min:sub(center,pad),max:add(center,pad)};
  for(const body of robotBodiesInBounds(region)){
-  const g=body.qubitGroup,c=body.cargoRef;
-  if(g&&!moving.has(g)&&g!==grip?.g&&!g.virtualConveyor)obstacles.push(...physicalCollisionParts(g));
-  if(c&&c!==grip?.cargo)obstacles.push(collisionEntry(cargoPose(c)));
-  if(body.familyRef)obstacles.push(collisionEntry(familyPose(body.familyRef)));
+  const g=body.qubitGroup;
+  if(body===floor||roomWalls.has(body)||body===grip?.body||moving.has(g)||g?.virtualConveyor)continue;
+  // Compare in the base frame so that a rail-mounted arm also detects a
+  // stationary pedestal moving into its swing as the carriage travels.
+  const p=model.base.pointToLocalFrame(body.position),q=inverseBase.mult(body.quaternion);
+  if(previous){
+   const was=previous.get(body);
+   if(was&&was.shapeCount===body.shapes.length&&was.parts===g?.parts&&was.p.distanceSquared(p)<.003**2&&
+    Math.abs(was.q.x*q.x+was.q.y*q.y+was.q.z*q.z+was.q.w*q.w)>.99999)continue;
+  }
+  const parts=robotBodyObstacleParts(body);if(!parts.length)continue;
+  if(record)record.set(body,{p,q,parts:g?.parts,shapeCount:body.shapes.length});
+  fixtures.add(body);obstacles.push(...parts);
  }
- for(const wall of [...puzzleObstacleBounds(),...alphaObstacles()]){
+ if(!previous)for(const wall of [...puzzleObstacleBounds(),...alphaObstacles()]){
+  if(fixtures.has(wall.body))continue;
   const entry=collisionEntry({p:wall.p,q:wall.q||Q(),half:wall.half});if(boundsOverlap(region,entry))obstacles.push(entry);
  }
  const wrist=model.chain.at(-1),inverse=wrist.rotation.inverse();
  const load=grip?{offset:inverse.vmult(sub(grip.body.position,wrist.position)),q:inverse.mult(grip.body.quaternion)}:null;
- return (angles,clearance=0)=>{
+ const loadPoses=(p,q)=>grip.g?rigidQueryPoses(grip.g,p,q):[{...cargoPose(grip.cargo),p,q}];
+ const supportBelow=(poses,distance)=>{
+  const below=poses.map(s=>collisionEntry({...s,p:sub(s.p,V(0,distance,0))}));
+  return below.some(e=>e.min.y<-.0015)||collisionEntriesOverlap(below,obstacles,.001);
+ };
+ const clear=(angles,clearance=0)=>{
   const sample=robotKinematicSample(model,angles),occupied=[];
-  const clear=solids=>!solids.some(e=>e.min.y<-.0015||e.max.y>room.height||!inRoomFootprint(e))&&!collisionEntriesOverlap(solids,obstacles,.001)&&!occupied.some(previous=>collisionEntriesOverlap(solids,previous,.001));
+  const free=solids=>{
+   if(collisionEntriesOverlap(solids,obstacles,.001))return false;
+   if(previous)return true; // This scan only compares obstacles changed since planning.
+   return !solids.some(e=>e.min.y<-.0015||e.max.y>room.height||!inRoomFootprint(e))&&!occupied.some(other=>collisionEntriesOverlap(solids,other,.001));
+  };
   for(const {link,position,rotation} of sample.links){
    const solids=rigidQueryPoses(link.child,position,rotation).concat(conveyorGroupSurfaces(link.child,position,rotation)).map(collisionEntry);
-   if(!clear(solids))return false;
+   if(!free(solids))return false;
    occupied.push(solids);
   }
   if(load){
    const end=sample.links.at(-1),p=add(end.position,end.rotation.vmult(load.offset)),q=end.rotation.mult(load.q);
-   const solids=grip.g?rigidQueryPoses(grip.g,p,q):[{...cargoPose(grip.cargo),p,q}];
-   if(!clear(solids.map(collisionEntry)))return false;
-   if(clearance>0){
-    const below=solids.map(s=>collisionEntry({...s,p:sub(s.p,V(0,clearance,0))}));
-    if(collisionEntriesOverlap(below,obstacles,.001))return false;
-   }
+   const solids=loadPoses(p,q);
+   // The attachment locks the payload to this last rigid link at contact.
+   // Their relative pose is constant, including any solver contact slop.
+   occupied.pop();
+   if(!free(solids.map(collisionEntry))||clearance>0&&supportBelow(solids,clearance))return false;
   }
   return true;
  };
+ return {clear,hasObstacles:obstacles.length>0,loadOnSupport:()=>load&&supportBelow(loadPoses(grip.body.position,grip.body.quaternion),.025)};
+}
+
+// Inspect a short segment ahead of the running motors. Objects may enter a
+// taught route after it was planned. Physical contacts remain active between scans.
+function robotRouteAheadClear(arm,members){
+ const model=robotKinematics(arm);if(!model)return false;
+ const limits=members.map(robotJointSpeed),angles=members.map((r,i)=>robotTargetError(r,arm.target[i]));
+ const {clear,hasObstacles}=robotRouteScene(model,robotGrips.get(arm.gripperId),{previous:arm.routeObstacles});
+ if(!hasObstacles)return true;
+ for(const link of model.chain)angles[link.index]*=link.sign;
+ for(const seconds of [.08,.16,.24,.32,.40,.48]){
+  if(!clear(angles.map((angle,i)=>clamp(angle,-limits[i]*seconds,limits[i]*seconds))))return false;
+ }
+ return true;
 }
 
 // Plan in hinge space. A folded posture on either side allows a lift, a
 // base rotation and a descent without dragging the wrist or payload sideways.
-function robotPlanRoute(arm,target,localPickup=false){
+function robotPlanRoute(arm,target,localPickup=false,avoidTarget=null,record=null){
  const model=robotKinematics(arm);if(!model)return null;
  const members=robotArmRotors(arm),end=members.map((r,i)=>robotTargetError(r,target[i]));
  for(const link of model.chain)end[link.index]*=link.sign;
- const grip=robotGrips.get(arm.gripperId),zero=end.map(()=>0),clear=robotRouteScene(model,grip);
+ const grip=robotGrips.get(arm.gripperId),zero=end.map(()=>0),{clear,loadOnSupport}=robotRouteScene(model,grip,{record});
+ const failed=avoidTarget&&members.map((r,i)=>robotTargetError(r,avoidTarget[i]));
+ if(failed)for(const link of model.chain)failed[link.index]*=link.sign;
  const edge=(a,b,clearance=0)=>{
   const delta=a.map((v,i)=>b[i]-v),span=Math.max(...delta.map(Math.abs));
   if(span>Math.PI+.00001)return false;
+  if(failed&&span>.001&&a.every(v=>Math.abs(v)<.001)){
+   // Reject the stalled direction at the current pose, even if the idealized
+   // hinge geometry still calls it clear (for example under load).
+   const dot=delta.reduce((sum,v,i)=>sum+v*failed[i],0);
+   if(dot>.94*Math.hypot(...delta)*Math.hypot(...failed))return false;
+  }
   const samples=Math.max(1,Math.ceil(delta.reduce((sum,v)=>sum+Math.abs(v),0)*model.reach/.025));
   for(let j=1;j<=samples;j++)if(!clear(a.map((v,i)=>v+delta[i]*j/samples),clearance))return false;
   return true;
@@ -5518,6 +5609,16 @@ function robotPlanRoute(arm,target,localPickup=false){
    }
   }
  }
+ if(!endpointClear&&grip&&target===arm.poses.place){
+  // A loaded wrist sags slightly and the payload can already touch the
+  // destination pedestal in the unloaded taught posture. Approach from above.
+  const requested=robotKinematicSample(model,end);
+  for(const lift of [.006,.014,.024,.035]){
+   const solution=solveRobotPose(model,add(requested.point,V(0,lift,0)),requested.normal,end,true);
+   if(!solution.pose||!clear(solution.angles))continue;
+   end.splice(0,end.length,...solution.angles);target=solution.pose;endpointClear=true;break;
+  }
+ }
  if(!endpointClear){
   // Approaching a loose pickup can leave the braked wrist a few mm lower
   // under gravity. Allow a small lift within the servo settling tolerance.
@@ -5533,11 +5634,11 @@ function robotPlanRoute(arm,target,localPickup=false){
   }
   if(!adjusted)return null;
  }
- // Clear the support before swinging a heavy payload. Turning while dragging
- // it along the floor can stall an otherwise adequately powered base motor.
- if(grip&&grip.weight>1&&shoulder&&Math.abs(end[base.index])>.12){
-  const low=grip.g?bounds(grip.g).min.y:cargoBounds(grip.cargo).min.y;
-  if(low<.025)for(const bend of [-.35,.35,-.18,.18]){
+ // Clear a raised support before swinging the load. Heavy loads also need
+ // this lift on the room floor to avoid stalling the base motor.
+ const loadBottom=grip&&(grip.g?bounds(grip.g):cargoBounds(grip.cargo)).min.y;
+ if(grip&&(grip.weight>1||loadBottom>.025)&&shoulder&&Math.abs(end[base.index])>.12&&loadOnSupport()){
+  for(const bend of [-.35,.35,-.18,.18]){
    const lift=[...zero];lift[shoulder.index]=bend;
    if(wrist)lift[wrist.index]=-bend;
    if(robotKinematicSample(model,lift).point.y-model.point.y<.035)continue;
@@ -5579,9 +5680,9 @@ function robotPlanRoute(arm,target,localPickup=false){
  return null;
 }
 function robotSetRoute(arm,target,{retry=false,local=false}={}){
- const route=robotPlanRoute(arm,target,local);
+ const obstacles=new WeakMap(),route=robotPlanRoute(arm,target,local,retry?arm.target:null,obstacles);
  if(!route){if(!local)stopRobotArm(arm,'Recorrido bloqueado · despeja el paso o cambia la altura de la postura en P.',true);return false;}
- arm.destination=target;arm.routeRetried=retry;
+ arm.destination=target;arm.routeRetried=retry;arm.routeScan=.2;arm.routeObstacles=obstacles;
  arm.target=route.shift();arm.waypoints=route;arm.elapsed=0;arm.settled=0;arm.stuck=0;arm.lastError=Infinity;
  arm.deadline=robotMotionDeadline(arm);return true;
 }
@@ -7957,6 +8058,8 @@ function updateRotorMotors(dt=0){
   if(rotor.mount==='wheel'){
    rotor.obstructed=false;unpinRotor(rotor);
    for(const g of pair){stopRoute(g);leaveHaul(g);if(conveyorPins.has(g.body))continue;if(g.body.type!==CANNON.Body.DYNAMIC||g.body.fixedRotation){g.body.type=CANNON.Body.DYNAMIC;g.body.fixedRotation=false;g.body.updateMassProperties();}g.body.wakeUp();}
+   // The arm controller sets the signed velocity of its own wheel-mounted joints.
+   if(robotArms.length&&robotArmForRotor(rotor))continue;
    const target=requestedDirection*rotor.effectiveRpm*Math.PI*2/60,previous=rotor.driveVelocity||0;rotor.driveVelocity=previous+clamp(target-previous,-16*dt,16*dt);
    constraint.enableMotor();constraint.setMotorMaxForce(rotor.maxTorque*dt);constraint.setMotorSpeed(rotor.driveVelocity);
    continue;
@@ -9562,7 +9665,9 @@ function rotorPowerState(rotor,dt=0,supply=null){
  // Evaluate the motor shaft: torque falls and RPM rises by the same ratio.
  // Mechanical power is conserved; the existing efficiency/loss model applies.
  const reduction=robotJointReduction(rotor,arm);
- const state={enabled:rotor.enabled,rpm:rotor.rpm,actualRpm:(rotor.actualRpm||0)*reduction,actualTorque:(rotor.actualTorque||0)/reduction,stalled:rotor.stalled,maxTorque:rotor.maxTorque,load,capacity:rotor.capacity,energyA:a?.part.mood.energy??0,energyB:b?.part.mood.energy??0,capacityJoulesA:gameBatteryCapacity(a?.part),capacityJoulesB:gameBatteryCapacity(b?.part)},external=supply||externalBatterySummary(rotor);
+ // Arm hinges report motor impulse even when a contact prevents rotation.
+ // Only the generic rotor guard needs an inferred stall current.
+ const state={enabled:rotor.enabled,passivelyBraked:arm?.jointBrakes?.has(rotor.id),rpm:rotor.rpm,actualRpm:(rotor.actualRpm||0)*reduction,actualTorque:(rotor.actualTorque||0)/reduction,stalled:!arm&&rotor.stalled,maxTorque:rotor.maxTorque,load,capacity:rotor.capacity,energyA:a?.part.mood.energy??0,energyB:b?.part.mood.energy??0,capacityJoulesA:gameBatteryCapacity(a?.part),capacityJoulesB:gameBatteryCapacity(b?.part)},external=supply||externalBatterySummary(rotor);
  return external.active?QBitsRotorPower.evaluateExternal(state,external,dt):QBitsRotorPower.evaluate(state,dt);
 }
 function rotorPowerDescription(rotor,compact=false){

@@ -102,3 +102,29 @@ test('changing a held solid cargo load updates its physical mass and releases an
  const {t}=lab(),g=gripper(t),id=g.parts[0].id,cargo=t.newCargo(t.V(0,0,0),1,1,'#ff0000');assert(t.gripperGrab(id));assert.equal(t.robotGrips.get(id).weight,1);
  cargo.required=16;step(t,1);assert.equal(t.robotGrips.size,0);assert.equal(cargo.body.mass,4);assert.equal(cargo.robotHeld,undefined);assert(cargo.robotPhysical,'overloaded cargo keeps real free-fall physics');
 });
+
+test('on a pedestal lip the gripper captures the exposed surface but a complete cover blocks pickup',()=>{
+ const {t,sandbox}=lab(),g=t.addQubit([0,.34,0]),cube=t.addQubit([0,.22,0]),id=g.parts[0].id;
+ t.configureGripper(id);
+ const pedestal=new sandbox.CANNON.Body({mass:0});
+ pedestal.addShape(new sandbox.CANNON.Box(t.V(.14,.0875,.14)),t.V(0,.0875,0));
+ pedestal.addShape(new sandbox.CANNON.Box(t.V(.012,.003,.042)),t.V(0,.28,0));
+ t.world.addBody(pedestal);
+ const check=t.gripperCheck(id,true);
+ assert(check.ok,check.message);
+ assert(Math.abs(check.candidate.contact.x)>.012,'the anchor must be on the exposed part of the cube');
+ assert(t.gripperGrab(id));assert.equal(t.robotGrips.get(id).g,cube);
+ t.releaseGripper(id);
+ const before=g.parts[0].mood.energy;
+ t.storyWall(t.V(0,.282,0),t.V(.05,.002,.05));
+ assert.equal(t.gripperCheck(id,true).code,'blocked');assert.equal(t.gripperGrab(id),false);
+ assert.equal(g.parts[0].mood.energy,before);assert.equal(t.robotGrips.size,0);
+});
+
+test('the gripper recognizes a real edge on the orange pad and rejects solids outside it',()=>{
+ const {t}=lab(),g=t.addQubit([0,.34,0]),cube=t.addQubit([.078,.22,.078]),id=g.parts[0].id;
+ t.configureGripper(id);t.storyWall(t.V(0,.0875,0),t.V(.15,.0875,.15));
+ assert(t.gripperGrab(id));assert.equal(t.robotGrips.get(id).g,cube);t.releaseGripper(id);
+ cube.body.position.x=.09;cube.body.aabbNeedsUpdate=true;
+ assert.equal(t.gripperGrab(id),false);
+});

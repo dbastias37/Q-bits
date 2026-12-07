@@ -62,7 +62,8 @@
     const beforeA = clamp(finite(state.energyA, 0), 0, 1);
     const beforeB = clamp(finite(state.energyB, 0), 0, 1);
     let stopReason = !state.enabled ? null : load > capacity ? 'overload' : Math.min(beforeA, beforeB) <= MODEL.emptyEpsilon ? 'empty' : null;
-    const powered = !!state.enabled && stopReason === null;
+    // The joint can remain armed with its motor physically disconnected by a brake.
+    const powered = !!state.enabled && !state.passivelyBraked && stopReason === null;
     const mechanicalWatts = powered ? torque * rpm * Math.PI * 2 / 60 : 0;
     const heatWatts = powered ? MODEL.copperWattsPerTorqueSquared * torque * torque : 0;
     const inputWatts = powered ? MODEL.idleWatts + heatWatts + mechanicalWatts / MODEL.efficiency : 0;
@@ -106,7 +107,7 @@
     const empty = externalStoredJ <= MODEL.emptyEpsilon;
     const base = evaluate({ ...state, energyA: 1, energyB: 1 }, 0);
     const stopReason = base.stopReason || (state.enabled && empty ? 'empty' : null);
-    const powered = !!state.enabled && !stopReason;
+    const powered = !!state.enabled && !state.passivelyBraked && !stopReason;
     const inputWatts = powered ? base.inputWatts : 0;
     const spentJoules = Math.min(externalStoredJ, inputWatts * seconds);
     const exhausted = powered && seconds > 0 && spentJoules >= externalStoredJ;

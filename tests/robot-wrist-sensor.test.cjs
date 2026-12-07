@@ -68,10 +68,16 @@ test('the panel can retain exact pickup, including through a lab save, and older
  const saved=t.hydrateLabSnapshot(JSON.parse(JSON.stringify(t.saveLab({passive:true}))));
  assert.equal(saved.groups.flatMap(g=>g.parts).find(p=>p.id===arm.gripperId).mood.gripper.spatialPickup,false);
  assert(t.startRobotArm(arm));until(t,()=>arm.state==='wait');
- t.addQubit([hit.p.x+.10,.046,hit.p.z]);
+ const outside=t.addQubit([hit.p.x+.10,.046,hit.p.z]);
  for(let i=0;i<45;i++)t.stepPhysics(1/60);
  assert.equal(arm.state,'wait');assert.equal(t.robotGrips.size,0);
  assert.equal(t.robotPanelAction('spatialPickup',{value:true}).ok,false);
+ t.removeGroup(outside);
+ const centred=t.addQubit([hit.p.x,.046,hit.p.z]);
+ until(t,()=>t.robotGrips.size||!arm.running);
+ assert.equal(t.robotGrips.get(arm.gripperId)?.g?.parts[0].id,centred.parts[0].id,arm.status);
+ until(t,()=>!arm.running);
+ assert.equal(arm.cycles,1,arm.status);
 });
 
 test('a disappearing target is released from the search and cannot transfer its grip to a different body',()=>{
