@@ -20722,12 +20722,18 @@ function applyVisualUniforms(context=gl,loc=uniforms,surface=surfaceTexture,targ
  surface?.bind(visuals);context.uniform1i(loc.uSurface,2);context.uniform1f(loc.uTextureMix,surface?1:0);
  context.uniform1f(loc.uTextureScale,visuals.textureScale);context.uniform1f(loc.uWarp,visuals.warp/100);context.uniform1f(loc.uJitter,visuals.jitter/100);context.uniform2f(loc.uResolution,target.width,target.height);context.uniform1f(loc.uCel,visuals.cel);context.uniform1f(loc.uLighting,visuals.lighting/100);context.uniform1f(loc.uShadows,visuals.shadows==='off'?0:1);
 }
+function applyPhysicsEquationStep(equation){
+ const {stiffness,relaxation,correctionTime}=equation.qbitsSpook;
+ // SPOOK's position bias is 4 / (dt * (1 + 4 * relaxation)).
+ const damping=correctionTime===undefined?relaxation:Math.max(0,(correctionTime/FIXED_STEP-1)/4);
+ equation.setSpookParams(stiffness,damping,FIXED_STEP);
+}
 function setPhysicsEquation(equation,stiffness,relaxation){
- equation.qbitsSpook={stiffness,relaxation};equation.setSpookParams(stiffness,relaxation,FIXED_STEP);
+ equation.qbitsSpook={stiffness,relaxation};applyPhysicsEquationStep(equation);
 }
 function applyPhysicsRate(hz){
  const step=1/hz;if(step===FIXED_STEP)return;FIXED_STEP=step;resetSimulationClock();
- for(const constraint of world.constraints)for(const equation of constraint.equations)if(equation.qbitsSpook){const {stiffness,relaxation}=equation.qbitsSpook;equation.setSpookParams(stiffness,relaxation,step);}
+ for(const constraint of world.constraints)for(const equation of constraint.equations)if(equation.qbitsSpook)applyPhysicsEquationStep(equation);
 }
 function applyPreferences(next){
  cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;
@@ -25693,6 +25699,13 @@ function buildFactoryPlant(plant){
  const middle=add(car.p,rotation.vmult(V(travel/2,-HALF,-rails.offset*CUBE_SIZE)));
  const guide=requirePart(spawnSavedMechanism(rails.recipe('guide',CUBE_SIZE,n),sub(middle,V(0,.003,.12)),rotation),'la guía inclinada');
  requirePart(railDock(guide,car),'el adaptador');railSet(car,{speed:32,capacity:40,action:'hold'});
+ // The parked arm carries its wrist across a fixed pickup and discharge height.
+ // Keep the hinge correction time calibrated at 240 Hz when the step changes.
+ for(const rotor of robotArmRotors(arm))for(const eq of rotor.constraint.equations){
+  if(eq===rotor.constraint.motorEquation)continue;
+  eq.qbitsSpook.correctionTime=(1+4*eq.qbitsSpook.relaxation)/240;
+  applyPhysicsEquationStep(eq);
+ }
  plant.arm=arm;plant.car=car;plant.railPhase='pickup';
  const drop=add(pickup,rotation.vmult(V(travel,0,0)));
  const assemblyOrigin=V(drop.x+.83,0,drop.z-.63);

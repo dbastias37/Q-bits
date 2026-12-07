@@ -12,7 +12,9 @@ En la línea de empaquetado, en 1,2 s el paquete avanzó 0,304679 m con Jolt y 0
 
 ### Planta autónoma desde el menú
 
-Se eligió la frecuencia en preferencias antes de abrir la planta y se la dejó funcionar durante un máximo de 145 s simulados. Jolt completó los tres recibos a los 104,47 s con 60 Hz, a los 104,20 s con 120 Hz y a los 106,60 s con 240 Hz. En todos los casos se procesaron los seis identificadores 357–362. Cannon a 240 Hz completó la misma secuencia a los 105,00 s. Con Cannon a 60 y 120 Hz el primer cubo quedó esperando en la pinza tras 145 s, tanto en esta revisión como en la referencia previa `1783af0`. La prueba automatizada histórica de la planta mantiene las preferencias predeterminadas y llama a la simulación con 1/60 s.
+Con Cannon en la versión previa `1783af0`, el brazo del riel cedía lo suficiente a 60 y 120 Hz para que su pinza perdiera la pieza. Esa instalación se había ajustado a 240 Hz. Las cuatro bisagras pasivas del brazo ahora conservan su tiempo de corrección al cambiar la frecuencia. La rigidez, la capacidad, los límites de los motores y la geometría de la pinza conservan sus valores.
+
+Se repitió el recorrido eligiendo 60, 120 y 240 Hz en preferencias y dejando actuar al programador normal del juego. En las seis combinaciones de motor y frecuencia, el tubo y el riel transportaron los identificadores 358, 360 y 362, y el acoplador los unió a 357, 359 y 361. La cinta final transportó los seis, el HUB asentó los pagos y el saldo pasó por 2, 4 y 18. La batería nueva acabó entre el 99,19 % y el 99,21 %. El ensayo conserva además su variante histórica con las preferencias predeterminadas y pasos directos de 1/60 s. [Recorridos de la planta](../../tests/factory-plant.test.cjs).
 
 ## Selección y conservación del escenario
 

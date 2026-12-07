@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const createGame = require('./game-harness.cjs');
 
-function openPlant() {
+function openPlant(hz) {
   const records = new Map([['qbits.campaign.v1', '{"level":1}']]);
   const storage = {
     getItem: key => records.get(key) ?? null,
@@ -10,6 +10,7 @@ function openPlant() {
     removeItem: key => records.delete(key)
   };
   const game = createGame({ graphics: false, storage, seed: 13 });
+  if (hz) game.t.applyPreferences({physicsHz:hz});
   Object.assign(game.t.story, { ready: true, mode: 'menu', started: false });
   game.sandbox.document.body.dataset.booting = 'false';
   assert.equal(game.api.factory.open(), true);
@@ -17,8 +18,9 @@ function openPlant() {
   return { ...game, f: game.t.getFactoryPlant(), records };
 }
 
-test('the autonomous plant carries all issued IDs through the native machines and settles three HUB receipts', () => {
-  const { t, api, f, records } = openPlant();
+function verifyPlantRoute(hz) {
+  const { t, api, f, records } = openPlant(hz);
+  if (hz) assert.equal(t.getPhysicsStep(), 1/hz);
   const originalSaves = [...records], originalWallet = JSON.stringify(t.getWorkshopProfile());
   const fresh = f.rack.bays[0].group.parts[0].id;
   const tube = new Set(), rail = new Set(), pairs = new Set(), finalBelt = new Set(), service = new Set();
@@ -28,7 +30,8 @@ test('the autonomous plant carries all issued IDs through the native machines an
   assert.equal(t.advanceSimulation(1/60), 0);
   assert.equal(api.factory.play(), true);
   for (let step = 0; step < 140 * 60 && f.phase === 'running'; step++) {
-    t.stepSimulation(1/60);
+    if (hz) t.advanceSimulation(1/60);
+    else t.stepSimulation(1/60);
     if (step % 3 !== 0) continue;
     for (const ride of f.line.rides) tube.add(ride.id);
     const held = id => t.robotGrips.get(id)?.g;
@@ -70,6 +73,8 @@ test('the autonomous plant carries all issued IDs through the native machines an
   assert.equal(f.service.installed, 1);
   assert(f.rack.bays.some(b => b.group?.parts[0].id === f.usedId && b.group.parts[0].mood.energy > .10));
   assert.equal(t.rotorPart(fresh).g, t.rotorPart(f.final.baseId).g);
+  const remaining=t.rotorPart(fresh).part.mood.energy;
+  assert(remaining>0 && remaining<1, 'the installed spare powered the delivery belt');
   assert(t.getFarm().round >= 1);
   assert.equal(t.saveCurrentGame().ok, false);
   api.factory.open();
@@ -79,7 +84,11 @@ test('the autonomous plant carries all issued IDs through the native machines an
   assert.equal(t.story.mode, 'menu');
   assert.deepEqual([...records], originalSaves);
   assert.equal(JSON.stringify(t.getWorkshopProfile()), originalWallet);
-});
+}
+test('the autonomous plant carries all issued IDs through the native machines and settles three HUB receipts', () => verifyPlantRoute());
+for (const hz of [60,120,240]) {
+  test('the production rail and HUB complete all three receipts at '+hz+' Hz', () => verifyPlantRoute(hz));
+}
 
 test('a rack with no charged spare waits for real charge before sending its drone', () => {
   const { t, api, f } = openPlant();
