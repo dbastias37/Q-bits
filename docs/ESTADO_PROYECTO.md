@@ -2,9 +2,9 @@
 
 ## Al retomar
 
-Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco usa Cannon.js 0.6.2 y el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
+Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco ofrece Cannon.js 0.6.2 y JoltPhysics.js 1.1.2, con el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
-**Doble motor, rama experimental del 7 de diciembre.** La PR 115 incorpora JoltPhysics.js 1.1.2 junto a Cannon 0.6.2 y conserva la selección en Configuración. Pasaron las suites de orugas, acoplador, corte láser y dron con brazo, y la planta completó su pedido con ambos motores a 240 Hz. Consta un bloqueo de recepción física e inventario en la misión C y diferencias en el despertar por impacto. La publicación en Render queda pendiente de equivalencia. El commit `1783af0` también se conserva en la rama de restauración. [Migración](physics/PHYSICS_MIGRATION.md) · [Compatibilidad](physics/PHYSICS_COMPATIBILITY.md) · [Mediciones](physics/PHYSICS_BENCHMARKS.md).
+**Doble motor, 7 de diciembre.** Cannon sigue siendo el predeterminado. Configuración → Rendimiento permite cambiar a Jolt durante la partida y F3 cuenta las llamadas del motor activo. El HUB industrial retiene material mediante bordes físicos en la bandeja, y las capas superiores de una pila despiertan cuando arranca la cinta. La planta mantiene los tres recibos, seis identificadores y 18 dodecaedros. [PR 115](https://github.com/dbastias37/Q-bits/pull/115) · [Compatibilidad](physics/PHYSICS_COMPATIBILITY.md) · [Mediciones](physics/PHYSICS_BENCHMARKS.md).
 
 **Construcción táctil, 5 de diciembre.** Con un dedo en la escena o la palanca, un toque breve del otro coloca en el suelo o en una cara libre. También abre repisas y acciona máquinas. Para separar una pieza, se mantiene el segundo dedo sobre ella durante 480 ms. El cubo se conserva en la sala y se puede recoger con la mano libre. En Chromium con pantalla táctil emulada y WebGL se colocaron dos cubos, se unió un tercero y se guardaron las piezas individuales tras separarlo. Los avisos de granja y misión se despliegan desde el borde derecho. [Controles para celular](MANUAL_BANCO_PRUEBAS.md#recorrer-la-escena-desde-un-celular).
 

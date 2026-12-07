@@ -20,6 +20,10 @@ jobs:
       - name: Pruebas 3D, guardado y marcadores del editor
         run: node --test tests/scene-editor-native.test.cjs tests/scene-authoring.test.cjs tests/scene-files.test.cjs
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [cannon, jolt]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -32,5 +36,12 @@ jobs:
           node --check assets/js/game.js
           node --check assets/js/scene-files.js
           node --check assets/js/scene-editor-ui.js
-      - name: Suite del juego y editor
+      - name: Suite del juego y editor con Cannon
+        if: matrix.engine == 'cannon'
         run: node --test tests/*.test.cjs
+      - name: Suite del juego y editor con Jolt
+        if: matrix.engine == 'jolt'
+        run: node --import ./tests/physics/preload-jolt.mjs --test tests/*.test.cjs
+      - name: Equivalencia, cambio de motor y recuperación
+        if: matrix.engine == 'jolt'
+        run: node --test tests/physics/*.test.mjs

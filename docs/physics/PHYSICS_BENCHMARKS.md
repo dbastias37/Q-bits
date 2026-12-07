@@ -1,6 +1,6 @@
 # Mediciones de la migración física
 
-## Suite completa de la revisión publicada
+## Suite completa del primer candidato (524bf80)
 
 El mismo árbol de código y pruebas se ejecutó completo con ambos motores en Node. La batería abarca el juego con sus máquinas, pruebas de lógica independientes y casos que construyen Cannon directamente. El adaptador de Jolt utilizó el WASM distribuido con el juego. [Revisión 524bf80](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412)
 
@@ -13,7 +13,7 @@ Con Jolt, 13 casos fallaron al comprobar un resultado observable del juego y 5 a
 
 Por separado, los 13 casos de equivalencia, cambio de motor y ciclo de vida pasaron. La planta entregó los seis identificadores originales y abonó 18 créditos a los 105,0 s con Cannon y 106,6 s con Jolt al ritmo predeterminado de 240 Hz. La prueba histórica del pase amplio llama directamente a un paso de 1/60 s y sigue pendiente con Jolt. [Registro de las 13 pruebas](measurements/mechanisms-524bf80.log.gz)
 
-## Rendimiento del candidato de entrega
+## Rendimiento del primer candidato (524bf80)
 
 Estas mediciones se ejecutaron sobre el [commit 524bf80](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412), con el host compartido también ocupado por las suites amplias. Se usaron 2.000 cubos, 60 Hz de simulación, 150 pasos de calentamiento y tres repeticiones de 60 pasos por motor y escenario. La CPU es la del proceso. «Mundo» mide la física incluida la sincronización. Los percentiles corresponden al paso completo del juego, sin dibujo. RSS incluye el heap. Jolt reservó además una memoria lineal WASM de 128 MiB, incluida en el espacio del proceso. [Datos originales](measurements/final-2000.json.gz)
 

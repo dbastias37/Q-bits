@@ -2,7 +2,13 @@
 
 La referencia funcional es Cannon.js 0.6.2 en `1783af0899d517c564abe2c71c908b7172e8c8fb`. El adaptador experimental usa JoltPhysics.js 1.1.2. Las comprobaciones de interfaz se hicieron en Chromium con el juego completo. Las pruebas de mecanismos de la tabla ejecutan JavaScript del juego y el WASM real de Jolt en Node, con un DOM y una GPU simulados.
 
-El [código final verificado](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412) aprobó las trece pruebas de equivalencia pareada, ciclo de vida y transición. El resumen del pase amplio permite identificar las diferencias que aún afectan al jugador. [Pruebas pareadas y recuperación](measurements/mechanisms-524bf80.log.gz) · [Resumen de las suites](PHYSICS_BENCHMARKS.md)
+## Corrección de la integración
+
+El contrato C conserva la misma secuencia de inventario y entrega. La bandeja industrial con rampa dispone de cinco bordes pasivos que acompañan su movimiento. El dibujo y las formas físicas comparten dimensiones, y las partidas con la propiedad `intake` reconstruyen la bandeja automáticamente. En la planta, la prueba del riel exige que la pinza tome las tres piezas que atravesaron la tubería y que los seis identificadores originales lleguen a la cinta final. Los recibos dejan el saldo sucesivamente en 2, 4 y 18. [Prueba del HUB](../../tests/delivery-hub-intake.test.cjs) · [Recorrido de la planta](../../tests/factory-plant.test.cjs).
+
+En Chromium, el error de la muñeca con Jolt fue de 0,01614 rad al pedir un giro de 3,12667 rad entre muchos contactos. En la prueba junto al panel de 12 mm, la penetración máxima fue de 0,502 mm a velocidad ×3,5 durante 480 pasos. En las pruebas de reposo, el miembro superior de la bisagra avanzó 15,9 mm al recibir un golpe y ambas capas de carga avanzaron 45,8 mm al arrancar la cinta.
+
+En la línea de empaquetado, en 1,2 s el paquete avanzó 0,304679 m con Jolt y 0,304093 m con Cannon. El valor máximo de fuerza fue de 2,222222 N con ambos. La prueba utiliza los coeficientes reales entregados al solucionador de Jolt y las ecuaciones de fricción que recibe el de Cannon. [Pruebas de empaquetado](../../tests/production-friction.test.cjs).
 
 ## Selección y conservación del escenario
 
@@ -17,7 +23,7 @@ Se ejecutó el siguiente recorrido contra la aplicación local en escritorio a 1
 
 Una prueba de preferencias simula el rechazo de una escritura por el navegador durante la verificación. El motor anterior, las referencias a los cuerpos y los ajustes pendientes se conservan. Una segunda escritura correcta completa el cambio. La suite de recuperación inyecta errores en un controlador de cuerpo, en un aviso de colisión y en la política de material que Jolt llama desde WASM. Comprueba que el reloj avance una vez, que las fuerzas ya consumidas se limpien y que cada controlador reciba una sola notificación. Después del error de material se volvió a cargar Jolt y se creó otro contacto válido. Un proceso independiente con límite de diez segundos verifica que se liberen los bloqueos nativos. Las pruebas de transición no acreditan sesiones de horas, recargas por pérdida de contexto WebGL, hardware móvil físico ni ejecutables de Windows.
 
-## Comportamiento físico
+## Mediciones del primer candidato (524bf80)
 
 Los resultados numéricos conservan las tolerancias de los casos existentes. Las cantidades de material, propietarios, estados discretos y transiciones de misión se comparan exactamente cuando el caso lo especifica. Para las pruebas nuevas de caída y cinemática, los umbrales y unidades están en el código ejecutable. [Pruebas de equivalencia](../../tests/physics/equivalence.test.mjs)
 
@@ -27,7 +33,7 @@ En reposo, cada eslabón del brazo pasivo alcanza velocidad cero a 60, 120 y 240
 
 El pase conjunto de 11 archivos con Jolt aprobó 127 de 129 casos. Incluyó el montador, las cintas, la muñeca, los motores, las ruedas, la marcha y el reposo. Los dos fallos corresponden al plano elevado y al golpe lateral descritos arriba. [Registro de las 129 pruebas](measurements/mechanical-release.log.gz)
 
-### Cobertura por sistema
+### Cobertura del primer candidato por sistema
 
 En la columna de resultados, cada fracción identifica los casos aprobados sobre los ejecutados en el archivo indicado. Un archivo de lógica puede incluir pruebas sin pasos físicos, por ejemplo de inventario o validación. La certificación de un mecanismo completo requiere también que pasen las integraciones que lo utilizan.
 
@@ -53,7 +59,7 @@ En la columna de resultados, cada fracción identifica los casos aprobados sobre
 | Guardado y recuperación | 23/23 en `save-games` | Se probó además la persistencia en el navegador con un guardado real en el banco. |
 | Controles de escritorio y celular | 11/11 en `touch-placement` y dos recorridos WebGL | Los recorridos comparten el mismo juego, con clics en escritorio y toques en la emulación móvil. |
 
-## Diferencia de entrega del contrato C
+## Atasco del contrato C en el primer candidato
 
 Se reprodujo una diferencia con material e inventario reales. En la tirada de C2, Jolt emitió las 20 piezas y el acoplador formó los diez pares con sus identidades originales. Siete llegaron al volumen de la bandeja. Los tres últimos quedaron en la rampa y la cinta y la batería acabó descargada sin despachar esa tanda.
 

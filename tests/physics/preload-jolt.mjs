@@ -13,25 +13,49 @@ const runtime = await loadJolt();
 const live = new Set();
 
 function createJoltGame(options = {}) {
-  let hooks;
-  const game = createGame({ ...options, physics: { attach(world, callbacks) {
-    options.physics?.attach?.(world,callbacks);
-    hooks = callbacks;
-  } } });
+  let hooks, adapter;
+  const data = new Map();
+  const storage = options.storage || {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key,value) => data.set(key,String(value)),
+    removeItem: key => data.delete(key)
+  };
+  const game = createGame({ ...options, storage, physics: {
+    ...options.physics,
+    get active() { return adapter ? 'jolt' : (options.physics?.active || 'cannon'); },
+    attach(world, callbacks) {
+      options.physics?.attach?.(world,callbacks);
+      hooks = callbacks;
+    }
+  } });
   assert(hooks, 'game registered its material and motor callbacks');
   const world = game.t.world;
-  let adapter;
   function dispose() {
     adapter?.dispose();
     adapter = null;
     live.delete(dispose);
   }
+  function selectJolt() {
+    if (adapter) return;
+    adapter = createJoltAdapterWithRuntime(runtime, world, game.sandbox.CANNON, hooks);
+    live.add(dispose);
+    adapter.prepare();
+    // Settings read the saved selection when opening, just as they do after
+    // a successful browser switch. Only commit after the native world exists.
+    const preferences = game.sandbox.QBitsPreferences.transaction(game.sandbox.localStorage);
+    preferences.draft.physicsEngine = 'jolt';
+    preferences.save();
+  }
+  // UI fixtures start in the original engine. Boot completes the test's
+  // engine selection before benchmark sessions take their initial snapshot.
+  // Logic fixtures that bypass boot select it on their first physical step.
+  const prepareGame = game.api.prepare;
+  game.api.prepare = async function(...args) {
+    await prepareGame.apply(this,args);
+    selectJolt();
+  };
   world.internalStep = dt => {
-    if (!adapter) {
-      adapter = createJoltAdapterWithRuntime(runtime, world, game.sandbox.CANNON, hooks);
-      live.add(dispose);
-      adapter.prepare();
-    }
+    selectJolt();
     adapter.step(dt);
   };
   return game;

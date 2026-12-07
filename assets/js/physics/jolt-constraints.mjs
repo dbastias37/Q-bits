@@ -142,7 +142,7 @@ export function createConstraints({J, C, world, physics, guardCallback, native, 
       physics.RemoveStepListener(stepListener); J.destroy(stepListener); stepListener = null;
     }
   }
-  function sync(dt) {
+  function sync(dt, minimumHz = 0) {
     activeMotors.length = 0;
     let heldChain = false, contactBodies, contactSteps = 1;
     const auxiliary = new Map(), wanted = new Set(world.constraints);
@@ -200,6 +200,10 @@ export function createConstraints({J, C, world, physics, guardCallback, native, 
           record = {items:[createGrip(joint, rows)],signature}; records.set(joint,record);
         }
         gripMotor(joint, record, rows, dt);
+        // A moving hand supplies a new angular target every game tick.
+        // Carrying the previous motor impulse into that solve biases a
+        // loaded wrist, especially when other contacts fill the solve budget.
+        if (rows.some(eq => eq.enabled)) record.items[0].handle.ResetWarmStart();
         // A fast hand increases positional response without increasing its
         // force cap. Resolve contact at that rate near obstacles.
         if (joint.qbitsGrabSpeed > contactSteps) {
@@ -236,7 +240,8 @@ export function createConstraints({J, C, world, physics, guardCallback, native, 
     // wrist. While it is held, subdivide the native world update at Q-bits'
     // original 240 Hz precision. Gameplay and the JS clock still tick once.
     releasedArticulation = false;
-    const steps = heldChain ? Math.max(contactSteps, Math.ceil(dt * 240 - 1e-8)) : contactSteps;
+    const requestedHz = Math.max(minimumHz,heldChain ? 240 : 0);
+    const steps = Math.max(contactSteps,Math.ceil(dt * requestedHz - 1e-8));
     syncMotorMeter(steps);
     return steps;
   }

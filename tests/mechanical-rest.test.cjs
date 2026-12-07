@@ -35,7 +35,14 @@ for(const action of ['force','impulse','torque'])test(`direct ${action} wakes th
 });
 test('a real collision wakes a stopped mechanism and transfers momentum',()=>{
  const game=lab(),{t}=game,r=spawn(game);steps(game,3);settled(game);const before=t.rotorGroups(r)[1].body.position.clone(),projectile=t.addQubit([-.4,.17,0]);projectile.body.velocity.x=2;projectile.body.wakeUp();let awake=false;
- for(let i=0;i<60;i++){t.stepPhysics(1/game.hz);awake ||= t.rotorGroups(r).some(g=>g.body.sleepState!==2);}
+ const members=t.rotorGroups(r);
+ for(let i=0;i<60;i++){
+  t.stepPhysics(1/game.hz);
+  if(!awake&&members.some(g=>g.body.sleepState!==2)){
+   assert(members.every(g=>g.body.sleepState!==2&&g.body.velocity.norm()>0),'the hinge transmits the first impact to both members in the same step');
+   awake=true;
+  }
+ }
  assert(awake);assert(t.rotorGroups(r)[1].body.position.distanceTo(before)>.003);
 });
 test('disconnecting the final sleeping joint lets its unsupported moving member fall',()=>{

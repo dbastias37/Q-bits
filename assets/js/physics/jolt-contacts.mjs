@@ -1,6 +1,6 @@
 // Jolt reports native contacts while bodies are locked. Copy the manifold here
 // and deliver the game's JS events only after native Step has returned.
-export function createContacts({J, C, world, physics, guardCallback, lookupNative, readVector, contactPolicy, pairPolicy, internalContact, scale = 1}) {
+export function createContacts({J, C, world, physics, guardCallback, lookupNative, native, bodyInterface, readVector, contactPolicy, pairPolicy, internalContact, scale = 1}) {
   const listener = new J.ContactListenerJS();
   const disabled = new Set(), waking = new Set();
   const constrained = new Set();
@@ -58,6 +58,65 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
     const local=body.shapeOrientations[0].conjugate().vmult(body.vectorToLocalFrame(normal));
     return Math.max(Math.abs(local.x),Math.abs(local.y),Math.abs(local.z))>1-1e-10;
   }
+  // Jolt chooses its active constraints before it adds bodies awakened by a
+  // collision. If an overlap already exists at the start of the step, wake
+  // the connected dynamic bodies together so the hinge shares that impulse.
+  const sleepingLinks = new Map(), movers = new Map();
+  let impactQuery, queryTargets;
+  function activateImpactIslands() {
+    sleepingLinks.clear(); movers.clear();
+    if (!constrained.size) return;
+    for (const body of constrained) {
+      if (body.type === C.Body.DYNAMIC && body.sleepState === C.Body.SLEEPING && body.allowSleep &&
+          body.collisionResponse && !body.qbitsContactWake)
+        sleepingLinks.set(native(body).GetID().GetIndexAndSequenceNumber(), body);
+    }
+    if (!sleepingLinks.size) return;
+    for (const body of world.bodies) {
+      if (body.type !== C.Body.STATIC && body.sleepState === C.Body.AWAKE && body.collisionResponse &&
+          body.velocity.norm2()+body.angularVelocity.norm2() >= 2*body.sleepSpeedLimit**2)
+        movers.set(native(body).GetID().GetIndexAndSequenceNumber(), body);
+    }
+    if (!movers.size) return;
+    // Query the smaller set so a single parked rotor costs two queries even
+    // in a room full of moving parts, and one projectile costs only one.
+    const fromSleepers = sleepingLinks.size < movers.size;
+    const sources = fromSleepers ? sleepingLinks : movers;
+    queryTargets = fromSleepers ? movers : sleepingLinks;
+    let wake;
+    for (const source of sources.values()) {
+      // Use Jolt's own narrowphase for transformed compound shapes. Merely
+      // passing near a parked mechanism must not interrupt its rest.
+      if (!impactQuery) {
+        const filter = new J.BodyFilterJS();
+        filter.ShouldCollide = ptr => queryTargets.has(J.wrapPointer(ptr,J.BodyID).GetIndexAndSequenceNumber());
+        filter.ShouldCollideLocked = () => true;
+        impactQuery = {settings:new J.CollideShapeSettings(), hits:new J.CollideShapeAllHitCollisionCollector(),
+          scale:new J.Vec3(1,1,1), origin:new J.RVec3(), broad:new J.BroadPhaseLayerFilter(),
+          layer:new J.ObjectLayerFilter(), body:filter, shape:new J.ShapeFilter()};
+      }
+      const q = impactQuery, raw = native(source);
+      q.hits.Reset();
+      physics.GetNarrowPhaseQuery().CollideShape(raw.GetShape(), q.scale, raw.GetCenterOfMassTransform(),
+        q.settings, q.origin, q.hits, q.broad, q.layer, q.body, q.shape);
+      const hits = q.hits.mHits;
+      for (let i=0; i<hits.size(); i++) {
+        const hit = hits.at(i), other = queryTargets.get(hit.mBodyID2.GetIndexAndSequenceNumber());
+        if (!allowed(source,other) || hit.mPenetrationDepth <= 0) continue;
+        if (shapeAt(source,raw,hit.mSubShapeID1)?.collisionResponse &&
+            shapeAt(other,native(other),hit.mSubShapeID2)?.collisionResponse) (wake ||= new Set()).add(fromSleepers ? source : other);
+      }
+    }
+    if (!wake) return;
+    for (const body of wake) {
+      bodyInterface.ActivateBody(native(body).GetID());
+      for (const joint of world.constraints) {
+        const other = joint.bodyA === body ? joint.bodyB : joint.bodyB === body ? joint.bodyA : null;
+        if (other?.type === C.Body.DYNAMIC && other.sleepState === C.Body.SLEEPING &&
+            joint.equations.some(row => row.enabled)) wake.add(other);
+      }
+    }
+  }
   function contactWake(sleeper, other, contact) {
     if (sleeper.sleepState !== C.Body.SLEEPING || !sleeper.allowSleep ||
         other.type === C.Body.STATIC || other.sleepState !== C.Body.AWAKE) return;
@@ -84,7 +143,7 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
       matA.friction * matB.friction : pair.friction;
     settings.mCombinedRestitution = matA?.restitution >= 0 && matB?.restitution >= 0 ?
       matA.restitution * matB.restitution : pair.restitution;
-    pairPolicy?.(a,b,settings);
+    pairPolicy?.(a,b,settings,si,sj);
     const response = !!(a.collisionResponse && b.collisionResponse && si?.collisionResponse && sj?.collisionResponse);
     settings.mIsSensor = !response;
     const manifoldId = manifoldKey(idA, subA.GetValue(), idB, subB.GetValue());
@@ -178,6 +237,7 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
         constrained.add(link.bodyA); constrained.add(link.bodyB);
         if (!link.collideConnected) disabled.add(key(link.bodyA.id, link.bodyB.id));
       }
+      activateImpactIslands();
     },
     afterStep() {
       const pairs = new Set(), events = [];
@@ -205,6 +265,8 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
     dispose() {
       physics.SetContactListener(J.NULL);
       J.destroy(listener);
+      if (impactQuery) for (const item of Object.values(impactQuery)) J.destroy(item);
+      sleepingLinks.clear(); movers.clear();
       current.clear(); activePairs.clear(); pool.length = 0;
     }
   };

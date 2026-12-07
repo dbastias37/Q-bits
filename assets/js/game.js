@@ -6626,7 +6626,11 @@ function wakeRestingConveyorLoads(conveyor){
   const box={min:body.aabb.lowerBound,max:body.aabb.upperBound},near=skins.filter(s=>boundsOverlap(box,s));
   if(!near.length)continue;
   const surfaces=body.qubitGroup?rigidQueryPoses(body.qubitGroup,body.position,body.quaternion):[cargoPose(body.cargoRef)];
-  if(surfaces.some(p=>near.some(s=>obbOverlap(p,s.pose,0))))body.wakeUp();
+  if(surfaces.some(p=>near.some(s=>obbOverlap(p,s.pose,0)))){
+   // The belt starts moving the supports under every layer of this stack.
+   wakeSleepingLoads(body);
+   body.wakeUp();
+  }
  }
 }
 function startConveyor(conveyor){
@@ -7859,8 +7863,19 @@ world.solver.solve=function(dt,physicsWorld){
 // clearing forces and sleep timers. In a completely quiet, unconstrained world
 // all those passes are identities. Keep matrix rotation and the native SAP
 // ordering; the first changed body, hook or contact runs the full substep.
+function passiveWorldBody(b){
+ return b.sleepState===CANNON.Body.SLEEPING&&!b.aabbNeedsUpdate&&!b._wakeUpAfterNarrowphase&&
+  !b.preStep&&!b.postStep&&!b.force.x&&!b.force.y&&!b.force.z&&!b.torque.x&&!b.torque.y&&!b.torque.z&&
+  !b.velocity.x&&!b.velocity.y&&!b.velocity.z&&!b.angularVelocity.x&&!b.angularVelocity.y&&!b.angularVelocity.z;
+}
+function certifySleepingCohort(){
+ const batch=idleMoodBatch;
+ if(batch?.plainSingles&&quietLab()&&
+    world.bodies.length===groups.length+roomWalls.size+1+storyWorld.walls.length&&!mechanicalWakes.size&&
+    !mechanicalRestRecords.size&&!floorSettleGroups.size&&!linkedSensorParts.size)batch.passiveWorld=true;
+}
 function installSleepingWorldStep(){
- const internalStep=world.internalStep,solver=world.solver,solve=solver.solve,sleeping=CANNON.Body.SLEEPING;
+ const internalStep=world.internalStep,solver=world.solver,solve=solver.solve;
  const broadphase=world.broadphase,pairs=broadphase.collisionPairs;
  const narrowphase=world.narrowphase,getContacts=narrowphase.getContacts;
  let sortedAxis=-1;
@@ -7879,16 +7894,8 @@ function installSleepingWorldStep(){
   // surfaces, no game system can move a support between its passive steps.
   const batch=idleMoodBatch;
   if(!batch?.passiveWorld){
-   for(const b of world.bodies){
-    if(b.sleepState!==sleeping||b.aabbNeedsUpdate||b._wakeUpAfterNarrowphase||
-       b.preStep||b.postStep||b.force.x||b.force.y||b.force.z||b.torque.x||b.torque.y||b.torque.z||
-       b.velocity.x||b.velocity.y||b.velocity.z||b.angularVelocity.x||b.angularVelocity.y||b.angularVelocity.z)
-     return fullStep(dt);
-   }
-   if(batch?.plainSingles&&quietLab()&&
-      world.bodies.length===groups.length+roomWalls.size+1+storyWorld.walls.length&&!mechanicalWakes.size&&
-      !mechanicalRestRecords.size&&!floorSettleGroups.size&&!linkedSensorParts.size)
-    batch.passiveWorld=true;
+   if(!world.bodies.every(passiveWorldBody))return fullStep(dt);
+   certifySleepingCohort();
   }
   this.dt=dt;
   // The SAP order survives passive substeps. A changed axis, a topology
@@ -17659,6 +17666,8 @@ function mountHub(t){
  t.body=new CANNON.Body({mass:0,material:world.defaultMaterial});
  t.body.addShape(new CANNON.Box(V((s.width-s.rail-.025)/2,s.lip/2,s.depth/2)));
  if(t.intake===true){
+  t.body.shapes[0].hubReceivingDeck=true;
+  for(const rim of hub.intakeRims)t.body.addShape(new CANNON.Box(V(...rim.half)),V(...rim.p));
   const shape=hub.intakeShape(),box=new CANNON.Box(V(...shape.half));box.material=hubIntakeMaterial;
   t.body.addShape(box,V(...shape.p),shelfQuaternion(shape.q));
  }
@@ -17793,6 +17802,7 @@ function drawHubModule(point,q,width,depth,height,extension,phase,time,ghost=nul
  drawEquipmentFinish('hubDeck',at(deckX,0,center+.017),q.mult(equipmentTopRotation),V(deckWidth/2.272,depth,1),ghost,material);
  if(intake){
   const shape=hub.intakeShape(),base=V(deckX,-lip/2,center);
+  for(const rim of hub.intakeRims)drawBox(add(point,q.vmult(add(base,V(...rim.p)))),q,mul(V(...rim.half),2),ghost||metal.silver,material);
   drawBox(add(point,q.vmult(add(base,V(...shape.p)))),q.mult(shelfQuaternion(shape.q)),mul(V(...shape.half),2),ghost||hubSilver,material);
  }
 }
@@ -25867,6 +25877,9 @@ function prepareJoltWheelFriction(){
  }
 }
 let joltBeltPairs,joltDrivenBodies;
+function joltHubDeckContact(a,b){
+ return a.hubReceivingDeck&&b.material===world.defaultMaterial||b.hubReceivingDeck&&a.material===world.defaultMaterial;
+}
 function legacyJoltFriction(a,b){
  const looseA=looseMaterialShape(a.qubitGroup),looseB=looseMaterialShape(b.qubitGroup);
  if(looseA&&looseB)return true;
@@ -25909,6 +25922,17 @@ function joltFeederFloorImpact(contact,material){
 }
 const joltBeltSkins=new Map();
 window.QBitsPhysics?.attach(world,{
+ afterInactiveStep:()=>{
+  if(idleMoodBatch?.plainSingles&&!idleMoodBatch.passiveWorld&&!awakeGroups.size&&world.bodies.length>=128&&
+     !rotors.length&&!held&&!feederDrops.size&&!world.contacts.length&&!world.constraints.length&&
+     !world.subsystems.length&&!world._listeners?.preStep?.length&&!world._listeners?.postStep?.length&&
+     world.bodies.every(passiveWorldBody))certifySleepingCohort();
+ },
+ get trace(){return traceCall;},
+ // The autonomous plant ejects small spinning loads onto a fixed rail pickup.
+ // Resolve their impacts at the precision used to commission this installation.
+ // Logic, energy and every machine controller still advance once per game tick.
+ contactHz:()=>factoryPlant?.phase==='running'?240:0,
  coldStartBodies:()=>{
   if(!flightStates.size)return null;
   let bodies;
@@ -25961,7 +25985,10 @@ window.QBitsPhysics?.attach(world,{
    return Math.abs(local.x)<=h.x+.00001&&Math.abs(local.z)<=h.z+.00001&&Math.abs(local.y)<=h.y+.0001;
   });
  },
- pairPolicy:(a,b,material)=>{
+ pairPolicy:(a,b,material,shapeA,shapeB)=>{
+  // Mission stock coasts across the collecting deck, then settles against
+  // the stops. Jolt uses the native sliding coefficient for this finish.
+  if(joltHubDeckContact(shapeA,shapeB)){material.mCombinedFriction=.04;material.mCombinedRestitution=0;}
   const foot=a===floor?b:b===floor?a:null;
   if(joltWalkingFriction.has(foot))material.mCombinedFriction=joltWalkingFriction.get(foot);
   if(joltBeltPairs?.get(a)?.has(b)||joltBeltPairs?.get(b)?.has(a))material.mCombinedFriction=0;
@@ -25980,7 +26007,8 @@ window.QBitsPhysics?.attach(world,{
    }
   }
   if(firstPoint&&feederDrops.size)joltFeederFloorImpact(contact,material);
-  if(firstPoint&&legacyJoltFriction(contact.bi,contact.bj)){
+  // The collecting deck defines sliding friction for its own surface.
+  if(firstPoint&&!joltHubDeckContact(contact.si,contact.sj)&&legacyJoltFriction(contact.bi,contact.bj)){
    const gravity=world.gravity.norm(),approach=Math.max(0,contact.getImpactVelocityAlongNormal());
    material.mCombinedFriction*=gravity?gravity/Math.max(approach,gravity*dt):0;
   }

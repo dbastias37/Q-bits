@@ -108,6 +108,12 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
   const settings = physics.GetPhysicsSettings();
   // A Q-bit is 90 mm across. Both tolerances are below one millimetre.
   settings.mPenetrationSlop = .0001;
+  // Recompute the manifold when relative motion can move a Q-bit corner by
+  // the contact slop. Jolt's defaults reuse it across 1 mm or 2 degrees,
+  // enough to miss a slowly rotating face and change a wheel's support.
+  settings.mBodyPairCacheMaxDeltaPositionSq = settings.mPenetrationSlop ** 2;
+  const cubeSize = .09;
+  settings.mBodyPairCacheCosMaxDeltaRotationDiv2 = Math.cos(settings.mPenetrationSlop / (2 * cubeSize));
   const contactDistance = .0005;
   let activeDistance = contactDistance;
   settings.mSpeculativeContactDistance = contactDistance;
@@ -392,7 +398,9 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
       physics.SetPhysicsSettings(settings);
       activeDistance = distance;
     }
-    const collisionSteps = constraints.sync(dt);
+    const trace = hooks.trace;
+    if (trace) trace('constraints.sync');
+    const collisionSteps = constraints.sync(dt, hooks.contactHz?.() || 0);
     for (const [b, r] of records) {
       if (b.preStep) {
         notifiedBodies.push([b,b.preStep]);
@@ -405,6 +413,7 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     start = performance.now();
     world.dt = dt;
     callbackError = null;
+    if (trace) trace('JoltInterface.Step');
     jolt.Step(dt,collisionSteps);
     if (callbackError) throw callbackError;
     const ended = performance.now();
@@ -417,8 +426,10 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     published = true;
     try {
       if (active) for (const [b, r] of records) receive(b,r);
+      if (trace) trace('contacts.afterStep');
       contacts.afterStep(dt);
       constraints.afterStep(dt);
+      if (!active) hooks.afterInactiveStep?.();
     } finally {
       // A collision callback may throw after every transform has advanced.
       // The next engine must see the consumed force and the completed tick.

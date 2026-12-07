@@ -2,11 +2,13 @@
 (function(root){
   'use strict';
   const interval = 500, historyLimit = 12;
+  const joltContactPage = ['Contactos de Jolt', ['JoltInterface.Step','constraints.sync','contacts.afterStep','prepareMechanicalRest','settleSupportedGroups','settleFeederFloorPenetration']];
+  const cannonContactPage = ['Contactos de Cannon', ['broadphase.collisionPairs','narrowphase.getContacts','solver.solve','prepareMechanicalRest','settleSupportedGroups','settleFeederFloorPenetration']];
   const pages = [
     ['Ciclo del juego', ['frame','pollGamepadInput','dispatchControlAction','advanceSimulation','world.step','stepLogic','renderScene','autosaveGame']],
     ['Entrada y cámara', ['onPhysicalKeyDown','onPhysicalMouseDown','handleWheel','movePlayer','updatePosture','updateHeldFocus','updateGrab','updateTarget','updateSelectionHud']],
     ['Física', ['stepSimulation','stepPhysics','refreshRotors','updateCampaignPressure','updateButtonPhysics','prepareRotorPower','wakeMechanicalRest','world.step','stabilizeRotors','finishMechanicalRest']],
-    ['Contactos de Cannon', ['broadphase.collisionPairs','narrowphase.getContacts','solver.solve','prepareMechanicalRest','settleSupportedGroups','settleFeederFloorPenetration']],
+    cannonContactPage,
     ['Mecanismos', ['updatePowerNetwork','updateRotorMotors','driveRobotArms','driveConveyors','driveServos','updateFlights','updateRotorPower','validateServoMarches','tickContactSensors','tickFlightSensors']],
     ['Transporte y producción', ['updateConveyors','updateRobotGrips','updateRobotArms','tickAssemblers','tickCutters','productionForces','tickProduction','tickAutomation','tickCeilingFeeders','tickReconfiguration']],
     ['Materia y construcción', ['makeGroup','removeGroup','weld','updateCooling','updateMoods','updateBlueprints','advanceFamilyGrouping','updateFamilies','updateDisassembly','updateBatteryLiquids']],
@@ -16,7 +18,7 @@
     ['Orden de llamadas', [], 'order'],
     ['Registro de eventos', [], 'events']
   ];
-  const names = [...new Set(pages.flatMap(page=>page[1]))];
+  const names = [...new Set([...pages,joltContactPage].flatMap(page=>page[1]))];
   const rows = [['total','Total en sala'],['deployed','Desplegadas'],['contact','Con contacto¹'],['awake','Activas'],['sleepy','Por dormir'],['sleep','En reposo'],['fixed','Fijas o guiadas'],['stored','En familias'],['pending','En desarme'],['shelf','En repisas'],['cable','En cables']];
   const axes = ['x','y','z'];
   function isShape(wanted,reported){return wanted===reported || wanted?.convexPolyhedronRepresentation===reported;}
@@ -133,7 +135,8 @@
       setText($('matter-contacts'),m.bodies+' cuerpos físicos · '+m.pairs+' pares · '+m.points+' puntos de contacto');
     }
     function showTrace(){
-      const [title,group,mode]=pages[page];
+      const current=pages[page];
+      const [title,group,mode]=current===cannonContactPage && root.QBitsPhysics?.active==='jolt' ? joltContactPage : current;
       const list=mode==='order'?latestOrder.slice(-10):group;
       tracePanel.dataset.history=String(mode==='events');
       setText($('process-page'),(page+1)+'/'+pages.length+' · '+title);

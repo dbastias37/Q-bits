@@ -1,18 +1,16 @@
 # Motores físicos de Q-bits
 
-La referencia es `1783af0899d517c564abe2c71c908b7172e8c8fb` en `dbastias37/Q-bits`. La implementación experimental está en `physics-jolt`. El punto de restauración remoto es `restore/before-physics-jolt-1783af0`.
+La referencia es `1783af0899d517c564abe2c71c908b7172e8c8fb` en `dbastias37/Q-bits`. La integración se desarrolló en la rama `physics-jolt`. El punto de restauración remoto es `restore/before-physics-jolt-1783af0`.
 
-## Ejecutar la rama
+## Ejecutar el juego
 
 Desde la raíz del repositorio, `python3 -m http.server 8080` sirve el mismo juego en `http://localhost:8080`. En Configuración → Rendimiento → Motor de físicas, elige el motor y guarda. Cannon.js es el predeterminado. Los guardados anteriores conservan sus preferencias. Se puede cambiar también desde la pausa. F2 y F3 muestran el motor y datos del mundo. El benchmark del juego permite comparar pasadas.
 
 ## Estado de la entrega
 
-El [commit de código sometido a la verificación final](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412) se encuentra en la [PR 115](https://github.com/dbastias37/Q-bits/pull/115), en borrador. Se verificó la versión pública en Chromium en el [sitio de Render](https://q-bits.onrender.com). Respondió HTTP 200, mostró el menú, cargó Cannon.js 0.6.2 y terminó el arranque sin errores de consola. El HTML publicado coincidió con el del commit de referencia. Render devolvió HTTP 200 y `application/wasm` para `assets/physics/contact-sweep.wasm`. La respuesta de producción carecía de COOP/COEP. La selección de Jolt y su recuperación se comprobaron en la versión de la rama servida por HTTP. La publicación en producción queda pendiente. En la misión C, las piezas se acumularon en la rampa y la bandeja recibió siete de diez pares antes de que se agotara la batería. También se reprodujeron diferencias de agarre junto a un panel y de despertar por impacto.
+La implementación inicial produjo diez pares en C2, pero solo siete entraron en la bandeja. Esta revisión incorpora bordes de retención y una superficie de deslizamiento en la bandeja industrial equipada con rampa de entrada. El volumen de aceptación, los requisitos de apoyo, los identificadores, las baterías y los premios siguen siendo los del pedido. El contrato C1 → C2 → C3 y su repetición se comprueban con las piezas físicas del juego. [PR 115](https://github.com/dbastias37/Q-bits/pull/115) · [Prueba de la campaña C](../../tests/automation-mission-c-physical.test.cjs).
 
-En la suite final de 2.345 pruebas, Cannon aprobó 2.340. Jolt aprobó 2.322 y presentó 18 fallos. Ambos conservaron cinco TODO. Las trece pruebas adicionales de equivalencia, recuperación y liberación de memoria pasaron. A los 240 Hz predeterminados, la planta entregó las mismas seis piezas en tres traslados y abonó 18 dodecaedros. Terminó a los 105,0 segundos simulados con Cannon y a los 106,6 con Jolt.
-
-En la caída de 2.000 cubos a 60 Hz, el tiempo de CPU por paso fue de 33,33 ms para Cannon y 46,96 ms para Jolt. En reposo bajó a 0,53 y 1,23 ms. Con la cámara en movimiento, Chromium con SwiftShader dibujó 1,03 y 1,13 cuadros por segundo en el último pase. El host compartido ejecutaba las suites completas. En una pasada anterior con menos carga se midieron 4,76 y 4,78. [Mediciones, percentiles y memoria](PHYSICS_BENCHMARKS.md)
+El adaptador limita la reutilización de contactos y reinicia el impulso acumulado de la muñeca durante el agarre. Un impacto despierta los miembros conectados que deben participar en ese mismo paso. En la planta autónoma, Jolt resuelve los contactos a un mínimo de 240 Hz dentro del paso elegido y el contador de trabajo de los motores suma sus impulsos parciales. El reloj de juego, la lógica del riel y la facturación de energía mantienen su cadencia. Las pruebas conservan las tolerancias físicas originales y comparan las lecturas de diagnóstico con las llamadas propias de cada motor.
 
 ## Archivos de la integración
 
