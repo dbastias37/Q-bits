@@ -1,6 +1,7 @@
 (() => {
   'use strict';
-  const adapterURL = new URL('jolt-adapter.mjs?v=20261207-fixed-60', document.currentScript.src).href;
+  const managerURL = new URL(document.currentScript.src);
+  const adapterURL = new URL('jolt-adapter.mjs' + managerURL.search, managerURL).href;
   let world, hooks, original, adapter = null, busy = false, cannonMs = null;
   let transitioning = false;
   function cannonStep(dt) {

@@ -3,7 +3,7 @@ const hz=60;
 const createGame=require('./game-harness.cjs');
 let source=fs.readFileSync(process.env.REST_SOURCE||path.join(__dirname,'../assets/js/game.js'),'utf8');
 source=source.replace('try{return solveRotorContacts.call(this,dt,physicsWorld);}','try{window.__restIterations.push(this.iterations);return solveRotorContacts.call(this,dt,physicsWorld);}');
-const at=source.lastIndexOf('})();');source=source.slice(0,at)+'window.__restIterations=[];window.__restTest={floor,records:mechanicalRestRecords,supports:mechanicalFloorSupports,getStep:()=>mechanicalRestStep};'+source.slice(at);
+const at=source.lastIndexOf('})();');source=source.slice(0,at)+'window.__restIterations=[];window.__restTest={floor,pivotGaps:()=>rotors.filter(r=>r.constraint).map(r=>rotorEndpoint(rotorPart(r.aId),r.servo,"a").point.distanceTo(rotorEndpoint(rotorPart(r.bId),r.servo,"b").point)),records:mechanicalRestRecords,supports:mechanicalFloorSupports,getStep:()=>mechanicalRestStep};'+source.slice(at);
 function lab(){
  let nativeIterations,physicsHooks;
  // Observe the velocity iteration budget selected for the native hinges.
@@ -24,7 +24,7 @@ function steps(game,seconds){for(let i=0;i<Math.round(seconds*hz);i++)game.t.ste
 function spawn(game,kind='rotor',height=0){const {t}=game;if(kind==='rotor')return t.spawnRotor(t.V(0,height,0));assert(t.spawnSavedMechanism(kind==='arm'?t.robotArmBlueprintTemplate():t.servoBlueprintTemplate(kind),t.V(0,height,0)));return t.rotors[0];}
 function physical(t){return t.groups.filter(g=>!g.virtualConveyor);}
 function transforms(t){return physical(t).map(g=>[...g.body.position.toArray(),...g.body.quaternion.toArray()]);}
-function settled(game){assert(physical(game.t).every(g=>g.body.sleepState===2),'every member reaches Cannon sleep');assert(physical(game.t).every(g=>g.body.velocity.norm2()===0&&g.body.angularVelocity.norm2()===0),'sleep has no residual velocity');}
+function settled(game){assert(physical(game.t).every(g=>g.body.sleepState===2),'every mechanical body reaches sleep');assert(physical(game.t).every(g=>g.body.velocity.norm2()===0&&g.body.angularVelocity.norm2()===0),'sleep has no residual velocity');}
 for(const kind of ['rotor','pivot','hinge','arm'])test(`${kind} settles as a supported passive component at ${hz} Hz`,()=>{
  const game=lab();spawn(game,kind);const ids=game.t.groups.flatMap(g=>g.parts.map(p=>p.id)),mass=physical(game.t).map(g=>g.body.mass);steps(game,3);settled(game);const before=transforms(game.t);steps(game,3);settled(game);assert.deepEqual(transforms(game.t),before,'rest has no pulses or drift');assert.deepEqual(game.t.groups.flatMap(g=>g.parts.map(p=>p.id)),ids);assert.deepEqual(physical(game.t).map(g=>g.body.mass),mass);assert(physical(game.t).every(g=>g.body.type===1));assert.equal(game.t.world.solver.iterations,24);
  if(kind==='arm'){assert(game.sandbox.__restIterations.includes(96));assert(game.sandbox.__restIterations.filter(x=>x>24).length<=180);assert(game.sandbox.__restIterations.slice(-60).every(x=>x===24));}
@@ -89,4 +89,81 @@ for(const engine of ['cannon','jolt'])test(`a mounted arm and 21 welded belts re
  assert(woke,'a real falling cube wakes the complete mounted component');assert.equal(base.body.type,1);t.removeGroup(projectile);
  assert(t.jogRobotArm(arm,0,15));let turning=false;for(let i=0;i<60;i++){t.stepPhysics(1/hz);turning ||= t.robotArmRotors(arm).some(r=>Math.abs(r.actualRpm)>1);}
  assert(turning,'the actual arm motor starts again after collective rest');
+});
+
+function placeContactPair(game,kind,axis,modules=1,upperKind=kind){
+ const {t}=game;
+ function spawnAt(x,model){
+  const original=new Set(t.groups);
+  if(model==='arm')assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(),t.V(x,0,0)));
+  else if(model==='pivot')assert(t.spawnSavedMechanism(t.servoBlueprintTemplate('pivot'),t.V(x,0,0)));
+  else{
+   let previous;
+   for(let i=0;i<modules;i++){
+    const record=t.conveyorBlueprintTemplate('straight'),q=t.Q();let p=t.V(x,0,0);
+    if(previous){
+     const next=t.conveyorBlueprintPlacement(record,previous);p=next.point.clone();p.y-=.003;
+     q.setFromAxisAngle(t.V(0,1,0),next.quarterTurns*Math.PI/2);
+    }
+    const before=new Set(t.groups);assert(t.spawnSavedMechanism(record,p,q));
+    if(previous)assert(t.joinCompletedConveyorBlueprint({conveyorLink:previous.baseId},t.groups.filter(g=>!before.has(g))));
+    previous=t.conveyors.at(-1);
+   }
+  }
+  return physical(t).filter(g=>!original.has(g));
+ }
+ const first=spawnAt(-3,kind),second=spawnAt(3,upperKind);
+ const bounds=list=>['x','y','z'].map(key=>{
+  const boxes=list.map(g=>t.physicalGroupBounds(g));
+  return [Math.min(...boxes.map(b=>b.min[key])),Math.max(...boxes.map(b=>b.max[key]))];
+ });
+ const a=bounds(first),b=bounds(second);
+ const shift=t.V(...a.map(([low,high],i)=>'xyz'[i]===axis?high-b[i][0]-.001:i===1?0:(high+low-b[i][0]-b[i][1])/2));
+ for(const g of second){g.body.position.vadd(shift,g.body.position);g.body.aabbNeedsUpdate=true;}
+ return {first,second};
+}
+test(`two touching servo pivots reach exact rest and still respond to a push at ${hz} Hz`,()=>{
+ const game=lab(),{t}=game,{first,second}=placeContactPair(game,'pivot','x');
+ let contact=false;
+ for(let i=0;i<hz*3;i++){
+  t.stepPhysics(1/hz);
+  contact||=t.world.contacts.some(c=>first.includes(c.bi.qubitGroup)&&second.includes(c.bj.qubitGroup)||first.includes(c.bj.qubitGroup)&&second.includes(c.bi.qubitGroup));
+ }
+ assert(contact);settled(game);const before=transforms(t);steps(game,2);settled(game);assert.deepEqual(transforms(t),before);
+ assert(game.sandbox.__restIterations.slice(-hz).every(n=>n===24));
+ const b=second[0].body,x=b.position.x;b.applyImpulse(t.V(1.5,0,0),b.position);steps(game,.15);
+ assert(b.position.x>x+.003,`an actual impulse separates the touching mechanisms: dx=${b.position.x-x} sleep=${b.sleepState}`);
+});
+for(const modules of [1,3])test(`two stopped ${modules}-section belts stay put when stacked and fall when the base is taken away`,()=>{
+ const game=lab(),{t}=game,{first,second}=placeContactPair(game,'belt','y',modules);
+ steps(game,3);settled(game);const before=transforms(t);steps(game,2);settled(game);assert.deepEqual(transforms(t),before);
+ const y=second[0].body.position.y;t.removeGroup(first[0]);steps(game,.4);
+ assert(second[0].body.position.y<y-.15,'the upper belt falls through the vacated space');
+});
+test('touching airborne mechanisms do not refine or freeze, and an overhanging line tips off the lower belt',()=>{
+ const game=lab(),{t}=game,pair=placeContactPair(game,'pivot','x');
+ for(const g of [...pair.first,...pair.second]){g.body.position.y+=1;g.body.aabbNeedsUpdate=true;}
+ const y=pair.first[0].body.position.y;steps(game,.2);assert(pair.first[0].body.position.y<y-.1);
+ assert(game.sandbox.__restIterations.every(n=>n===24));assert(physical(t).every(g=>g.body.sleepState!==2));
+ const suspended=lab(),assembly=placeContactPair(suspended,'belt','y',1,'arm');
+ for(const g of [...assembly.first,...assembly.second]){g.body.position.y+=1;g.body.aabbNeedsUpdate=true;}
+ steps(suspended,.2);assert(suspended.sandbox.__restIterations.every(n=>n===24),'an airborne multi-hinge load receives the normal budget');
+ const belts=lab(),{second}=placeContactPair(belts,'belt','y'),upper=second[0].body,top=upper.position.y;
+ upper.position.x+=.43;upper.aabbNeedsUpdate=true;steps(belts,2);
+ assert(upper.position.y<top-.1,'center of mass beyond the support footprint makes the upper belt tip');
+});
+
+for(const offset of [.12,.22,.27])test(`an unpowered arm offset by ${offset*100} cm falls off a stopped belt and settles with its hinges intact`,()=>{
+ const game=lab(),{t}=game,{second}=placeContactPair(game,'belt','y',1,'arm');
+ const high=Math.max(...second.map(g=>g.body.position.y));
+ for(const g of second){g.body.position.x+=offset;g.body.aabbNeedsUpdate=true;}
+ steps(game,6);
+ assert(Math.max(...second.map(g=>g.body.position.y))<high-.1,'the unsettled arm was free to tip');
+ settled(game);const before=transforms(t);steps(game,2);assert.deepEqual(transforms(t),before);
+ assert(game.sandbox.__restTest.pivotGaps().every(gap=>gap<.0015),'sleep preserves every hinge pivot');
+ for(const g of physical(t)){g.body.computeAABB();assert(g.body.aabb.lowerBound.y>-.0015,'no body is frozen through the floor');}
+ const iterations=game.sandbox.__restIterations;
+ if(!t.world.qbitsHingeProjection&&offset>.2)assert(iterations.includes(144),'Cannon refines an unresolved load');
+ assert(iterations.filter(n=>n===144).length<=180,'contact retry lasts at most three seconds');
+ assert(iterations.slice(-60).every(n=>n===24),'ordinary solver budget resumes at rest');
 });
