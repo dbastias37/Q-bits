@@ -7456,7 +7456,7 @@ function rotorProjectedPose(rotor,moving,base,quaternion=moving.body.quaternion)
 // poses, shapes and floor signature expire before they can suspend a load.
 // A stationary external support is watched even after its contact equations vanish.
 const mechanicalRestRecords=new Map(),mechanicalFloorSupports=new Map();
-let mechanicalRestStep=[],mechanicalRestRefine=false;
+let mechanicalRestStep=[],mechanicalRestIterations=0;
 function restBodyPose(body){return [body.position.x,body.position.y,body.position.z,body.quaternion.x,body.quaternion.y,body.quaternion.z,body.quaternion.w];}
 function restPoseUnchanged(body,pose){
  const p=body.position,q=body.quaternion;
@@ -7783,11 +7783,11 @@ function clearMechanicalRest(){
  for(const b of looseRestIslands.keys()){b.qbitsContactWake=null;b.qbitsRestRecord=null;}
  looseRestIslands.clear();looseRestSamples=new WeakMap();nextLooseRestSample=0;looseFloorStamp=null;
  sleepingOn.clear();sleepingLoads.clear();
- mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
+ mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestIterations=0;
 }
 function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   if(traceCall)traceCall('prepareMechanicalRest');
- mechanicalRestStep=[];mechanicalRestRefine=false;
+ mechanicalRestStep=[];mechanicalRestIterations=0;
  if(!rotors.length&&!mechanicalRestRecords.size)return;
  // Virtual rollers already share their chassis. A lone belt can sleep natively.
  // Enrol these chassis only when two independent mechanisms actually meet.
@@ -7829,16 +7829,33 @@ function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   if(!floorValid)continue;
   const passive=world.allowSleep&&members.every(g=>passiveGroup(g)&&restSupportFriction(g.body)>0);
   if(!passive){if(record)discardMechanicalRest(key,record);continue;}
-  if(!record){const joints=rotors.filter(r=>!r.virtualConveyor?.virtual&&rotorGroups(r).some(g=>members.includes(g))).map(r=>({r,constraint:r.constraint,a:r.aId,b:r.bId}));record={members,supports:new Map(),stamps:members.map(restMemberStamp),joints,topology:mechanicalTopologyIndex(),floorStamp,elapsed:0,reference:null,refineUntil:0,refineUsed:false};mechanicalRestRecords.set(key,record);}
+  if(!record){
+   const joints=rotors.filter(r=>!r.virtualConveyor?.virtual&&rotorGroups(r).some(g=>members.includes(g)))
+    .map(r=>({r,constraint:r.constraint,a:r.aId,b:r.bId}));
+   record={members,supports:new Map(),stamps:members.map(restMemberStamp),joints,topology:mechanicalTopologyIndex(),floorStamp,
+    elapsed:0,reference:null,refineUntil:0,refineUsed:false,contactRefineUntil:0,useContactPrecision:false};
+   mechanicalRestRecords.set(key,record);
+  }
   const sleeping=members.every(g=>g.body.sleepState===CANNON.Body.SLEEPING);
   if(record.sleeping&&sleeping&&record.sleepPose.every((pose,i)=>restPoseUnchanged(members[i].body,pose)))continue;
-  if(record.sleeping){record.elapsed=0;record.reference=null;record.refineUsed=false;record.sleeping=false;}
+  if(record.sleeping){
+   record.elapsed=0;record.reference=null;record.refineUsed=false;record.sleeping=false;
+   record.contactRefineUntil=0;record.useContactPrecision=false;
+  }
   const bodies=new Set(members.map(g=>g.body)),points=new Map(),touching=new Set();
   const lateral=new Set(),bracePoints=[];
-  let foreign=false,peerContact=false,friction=world.defaultContactMaterial.friction;
+  const coarseChain=gravityInForce&&dt>1/100&&record.joints.length>1&&physicsWorld.contacts.length<=64&&physicsWorld.solver.equations.length<=256;
+  let chainContact=false,groundedPeer=false,foreign=false,peerContact=false,friction=world.defaultContactMaterial.friction;
   for(const c of physicsWorld.contacts){
    if(c.enabled===false)continue;
    const a=bodies.has(c.bi),b=bodies.has(c.bj);if(a===b)continue;const body=a?c.bi:c.bj,other=a?c.bj:c.bi;
+   if(coarseChain&&quietPeer(other)&&!movingSupports.has(other)){
+    chainContact=true;
+    // Use an anchored peer or its live contact with the floor.
+    // In midair touching a second mechanism earns no contact refinement.
+    groundedPeer||=anchoredRestSupport(other,anchors,movingSupports)||(conveyorContactIndex(physicsWorld).get(other)||[]).some(contact=>
+     contact.enabled!==false&&Math.abs(contact.ni.y)>.9999&&(contact.bi===floor||contact.bj===floor)&&restContactFriction(contact)>0);
+   }
    if(other!==floor&&!anchoredRestSupport(other,anchors,movingSupports)){
     if(quietPeer(other)){
      peerContact=true;if(Math.abs(c.ni.y)<.35){
@@ -7874,7 +7891,14 @@ function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   const slow=members.every(g=>g.body.velocity.norm()<linearLimit&&g.body.angularVelocity.norm()*Math.max(.045,g.body.boundingRadius)<.06);
   const refine=(dt>1/100||gravityInForce&&peerContact&&dt>=1/120)&&physicsWorld.contacts.length<=64&&physicsWorld.solver.equations.length<=256&&!foreign&&touching.size&&members.every(g=>g.body.velocity.norm()<.3&&g.body.angularVelocity.norm()*Math.max(.045,g.body.boundingRadius)<.4);
   if(refine&&!record.refineUsed){record.refineUntil=simTime+(peerContact?1.25:3);record.refineUsed=true;}
-  if(refine&&simTime<record.refineUntil){mechanicalRestRefine=true;}
+  if(refine&&simTime<record.refineUntil)mechanicalRestIterations=Math.max(mechanicalRestIterations,96);
+  // An articulated load wedged against a grounded chassis can keep rocking
+  // after the first solve window. Give unresolved hinges one bounded retry.
+  if(chainContact&&(groundedPeer||touching.size)&&!record.contactRefineUntil)record.contactRefineUntil=simTime+6;
+  if(coarseChain&&simTime>=record.contactRefineUntil-3&&simTime<record.contactRefineUntil&&(groundedPeer||touching.size)){
+   if(record.elapsed<.1&&members.some(g=>g.body.sleepState===CANNON.Body.AWAKE))record.useContactPrecision=true;
+   if(record.useContactPrecision)mechanicalRestIterations=144;
+  }
   record.supported=supported;record.slow=slow;record.foreign=foreign;
   record.lateral=lateral;record.feet=feet;
   record.braced=supported||lateral.size&&restHullContains([...feet,...bracePoints],x/mass,z/mass);
@@ -7964,7 +7988,7 @@ function articulationSolverBudget(dt,physicsWorld,equationCount){
  // Coarse steps and heavier payloads also need refinement across the four hinges.
  const loadedArm=robotGrips.size>0&&robotArms.some(arm=>arm.running&&robotGrips.get(arm.gripperId)?.weight>1);
  const workingArm=loadedArm||dt>1/100&&robotArms.some(arm=>arm.running||arm.jogging);
- if((mechanicalRestRefine||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&equationCount<=256)return loadedArm&&dt>1/100?144:96;
+ if((mechanicalRestIterations||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&equationCount<=256)return loadedArm&&dt>1/100?144:Math.max(96,mechanicalRestIterations);
  return 0;
 }
 const solveRotorContacts=world.solver.solve;

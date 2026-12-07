@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const createGame=require('./game-harness.cjs');
 let source=fs.readFileSync(process.env.REST_SOURCE||path.join(__dirname,'../assets/js/game.js'),'utf8');
 source=source.replace('try{return solveRotorContacts.call(this,dt,physicsWorld);}','try{window.__restIterations.push(this.iterations);return solveRotorContacts.call(this,dt,physicsWorld);}');
-const at=source.lastIndexOf('})();');source=source.slice(0,at)+'window.__restIterations=[];window.__restTest={floor,records:mechanicalRestRecords,supports:mechanicalFloorSupports,getStep:()=>mechanicalRestStep};'+source.slice(at);
+const at=source.lastIndexOf('})();');source=source.slice(0,at)+'window.__restIterations=[];window.__restTest={floor,pivotGaps:()=>rotors.filter(r=>r.constraint).map(r=>rotorEndpoint(rotorPart(r.aId),r.servo,"a").point.distanceTo(rotorEndpoint(rotorPart(r.bId),r.servo,"b").point)),records:mechanicalRestRecords,supports:mechanicalFloorSupports,getStep:()=>mechanicalRestStep};'+source.slice(at);
 function lab(hz=120){
  let nativeIterations;
  // Observe the velocity iteration budget selected for the native hinges.
@@ -140,16 +140,25 @@ test('touching airborne mechanisms do not refine or freeze, and an overhanging l
  for(const g of [...pair.first,...pair.second]){g.body.position.y+=1;g.body.aabbNeedsUpdate=true;}
  const y=pair.first[0].body.position.y;steps(game,.2);assert(pair.first[0].body.position.y<y-.1);
  assert(game.sandbox.__restIterations.every(n=>n===24));assert(physical(t).every(g=>g.body.sleepState!==2));
+ const suspended=lab(60),assembly=placeContactPair(suspended,'belt','y',1,'arm');
+ for(const g of [...assembly.first,...assembly.second]){g.body.position.y+=1;g.body.aabbNeedsUpdate=true;}
+ steps(suspended,.2);assert(suspended.sandbox.__restIterations.every(n=>n===24),'an airborne multi-hinge load receives the normal budget');
  const belts=lab(60),{second}=placeContactPair(belts,'belt','y'),upper=second[0].body,top=upper.position.y;
  upper.position.x+=.43;upper.aabbNeedsUpdate=true;steps(belts,2);
  assert(upper.position.y<top-.1,'center of mass beyond the support footprint makes the upper belt tip');
 });
 
-test('an unpowered robot arm topples off a stopped belt and settles in its fallen pose',()=>{
+for(const offset of [.12,.22,.27])test(`an unpowered arm offset by ${offset*100} cm falls off a stopped belt and settles with its hinges intact`,()=>{
  const game=lab(60),{t}=game,{second}=placeContactPair(game,'belt','y',1,'arm');
  const high=Math.max(...second.map(g=>g.body.position.y));
- for(const g of second){g.body.position.x+=.12;g.body.aabbNeedsUpdate=true;}
+ for(const g of second){g.body.position.x+=offset;g.body.aabbNeedsUpdate=true;}
  steps(game,6);
  assert(Math.max(...second.map(g=>g.body.position.y))<high-.1,'the unsettled arm was free to tip');
  settled(game);const before=transforms(t);steps(game,2);assert.deepEqual(transforms(t),before);
+ assert(game.sandbox.__restTest.pivotGaps().every(gap=>gap<.0015),'sleep preserves every hinge pivot');
+ for(const g of physical(t)){g.body.computeAABB();assert(g.body.aabb.lowerBound.y>-.0015,'no body is frozen through the floor');}
+ const iterations=game.sandbox.__restIterations;
+ if(!t.world.qbitsHingeProjection&&offset>.2)assert(iterations.includes(144),'Cannon refines an unresolved load');
+ assert(iterations.filter(n=>n===144).length<=180,'contact retry lasts at most three seconds');
+ assert(iterations.slice(-60).every(n=>n===24),'ordinary solver budget resumes at rest');
 });
