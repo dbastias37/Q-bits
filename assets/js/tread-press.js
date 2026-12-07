@@ -5,7 +5,7 @@
  const common=typeof module==='object'&&module.exports;
  const crawler=common?require('./crawler-track.js'):null,furniture=common?require('./furniture-models.js'):null;
  const sizes=[1,2,3,4],keys=sizes.map(n=>'wincha-'+n);
- const stroke=3.60,issue=1.25,face=.09,width=.09,deck=-.078,axisX=-.06,axisZ=-.30;
+ const stroke=3.60,issue=1.25,face=.09,width=.09,thickness=.008,deck=-.078,axisX=-.06,axisZ=-.30;
  const inletX=i=>(i-1.5)*.207,buttonX=i=>-.342+i*.104;
  const outlet={x:.276,y:-.349,z:.024};
  const lengthOf=key=>keys.indexOf(key)+1;
@@ -74,10 +74,11 @@
   const pressing=!!job&&index<count,t=pressing?age-index*stroke:0;
   const x=pressing?inletX(job.bays[index]):axisX;
   const retreat=span(t,0,.49),slide=span(t,.38,.89),rise=span(t,.85,1.40);
-  const crush=span(t,1.82,2.12),ram=.30-(.30-deck-.09)*span(t,1.48,1.82)-(.09-.005)*crush+(.30-deck-.005)*span(t,2.22,2.60);
+  const crush=span(t,1.82,2.12),cubeH=face-(face-thickness)*crush;
+  const ram=.30-(.30-deck-face)*span(t,1.48,1.82)-(face-cubeH)+(.30-deck-thickness)*span(t,2.22,2.60);
   return {pressing,index,t,gate:span(t,.53,.87)*(1-span(t,1.40,1.63)),
-   cubeX:x+(axisX-x)*slide,cubeY:-.627+.23*slide+(deck+.045+.397)*rise-.0425*crush,
-   cubeZ:.003+(axisZ-.003)*retreat,cubeH:.09-.085*crush,ram,
+   cubeX:x+(axisX-x)*slide,cubeY:-.627+.23*slide+(deck+face/2+.397)*rise-(face-cubeH)/2,
+   cubeZ:.003+(axisZ-.003)*retreat,cubeH,ram,
    sheet:t>=2.18&&t<3.58?span(t,2.18,3.58):null,
    issued:p.output?p.output.length*4*span(p.exitTime,.10,issue):0};
  }
@@ -97,40 +98,42 @@
   for(let i=0;i<=4;i++){
    const f=i/4,unfold=smooth(progress/.48),s=(f-.5)*(.078+.27*unfold)+travel*.65;
    const dip=Math.max(0,s-.263);
-   nodes.push([.008+.016*Math.sin(i*Math.PI*.5)*(1-unfold)-dip,.006+Math.min(s,.263)+Math.min(.004,dip*.05)]);
+   nodes.push([thickness/2+.016*Math.sin(i*Math.PI*.5)*(1-unfold)-dip,.006+Math.min(s,.263)+Math.min(.004,dip*.05)]);
   }
   return nodes;
  }
- // Use the crawler's own face coordinates, thickness and fragment shader.
- // The first pair is position/normal, the second pair carries crawler UVs.
+ // The piston, outlet and inventory supply a planar path. Use the same shell
+ // as the loose strip so its seams and end faces survive the pickup unchanged.
+ const planarPaths=[],widthAxis=[1,0,0];
+ const ribbonVertexCount=faces=>faces>0?faces*24+12:0;
  function ribbon(template,data,nodes,widthScale=1,scale=1){
-  const count=nodes.length-1;
-  for(let f=0;f<count;f++){
-   const a=nodes[f],b=nodes[f+1],dy=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dy,dz)||1,ny=dz/len,nz=-dy/len;
-   for(let j=0;j<24;j++){
-    const k=(f*24+j)*6,o=k*2,end=template[k+1],w=template[k+2],depth=template[k+3],surface=template[k+4],v=end?b:a;
-    data[o]=w*width*widthScale*scale/2;data[o+1]=(v[0]+ny*depth*.001)*scale;data[o+2]=(v[1]+nz*depth*.001)*scale;
-    const normal=surface===0?1:surface===1?-1:0;
-    data[o+3]=surface>=2?(surface===2?-1:1):0;data[o+4]=ny*normal;data[o+5]=nz*normal;
-    for(let c=0;c<6;c++)data[o+6+c]=template[k+c];
-   }
+  const count=nodes.length;
+  const path=planarPaths[count]||={points:Array.from({length:count},()=>[0,0,0]),frames:new Float32Array(count*6)};
+  for(let i=0;i<count;i++){
+   path.points[i][1]=nodes[i][0]*scale;
+   path.points[i][2]=nodes[i][1]*scale;
   }
-  return count*24;
+  return looseMesh(template,data,path.points,widthAxis,path.frames,null,width*widthScale*scale/2,thickness*scale/2);
  }
  const pitch=.09;
  function looseState(parts,nodes,axis){
-  return {parts,nodes,previous:nodes.map(p=>p.slice()),axis,grip:null,rest:0,asleep:false,revision:0};
+  return {parts,nodes,previous:nodes.map(p=>p.slice()),axis,grip:null,rest:0,asleep:false,revision:0,
+   frames:new Float32Array(nodes.length*6),grounded:new Uint8Array(nodes.length),contact:new Float32Array(nodes.length)};
  }
  // Position-based hinges keep a finite pitch. The second-neighbour limit
  // prevents a folded sheet from doubling through itself at a single hinge.
  function chainStep(s,pin,bounds,dt){
   if(s.asleep&&!pin)return;
+  if(s.restoring)fitLooseBounds(s,bounds,true);
   const n=s.nodes,last=n.length-1,gripped=pin?s.grip:-1,old=s.previous;
   let motion=0;
   for(let i=0;i<=last;i++){
-   const p=n[i],prev=old[i];
+   const p=n[i],prev=old[i],damping=s.grounded[i] ? .69 : .962;
+   const roll=s.contact[i],target=s.grounded[i];
+   s.contact[i]=Math.abs(target-roll)<.005?target:roll+.28*(target-roll);
+   motion=Math.max(motion,width*.5*Math.abs(s.contact[i]-roll));
    for(let k=0;k<3;k++){
-    const v=Math.max(-.10,Math.min(.10,(p[k]-prev[k])*(p[1]<=bounds.floor+.004?.69:.962)));
+    const v=Math.max(-.10,Math.min(.10,(p[k]-prev[k])*damping));
     prev[k]=p[k];p[k]+=v-(k===1?7.8*dt*dt:0);
    }
   }
@@ -151,15 +154,60 @@
     if(i+2<=last)constrain(i,i+2,pitch*1.24,true);
     constrain(i,i+1,pitch,false);
    }
-   for(const p of n){
-    p[0]=Math.max(-bounds.x,Math.min(bounds.x,p[0]));p[2]=Math.max(-bounds.z,Math.min(bounds.z,p[2]));
-    p[1]=Math.min(bounds.ceiling,Math.max(bounds.floor,bounds.support?bounds.support(p):bounds.floor,p[1]));
+   looseFrames(n,s.axis,s.frames,s.contact);
+   for(let i=0;i<=last;i++){
+    const h=i*6,p=n[i],f=s.frames;
+    const x=sectionExtent(f,h);
+    const y=sectionExtent(f,h+1);
+    const z=sectionExtent(f,h+2);
+    p[0]=Math.max(-bounds.x+x,Math.min(bounds.x-x,p[0]));p[2]=Math.max(-bounds.z+z,Math.min(bounds.z-z,p[2]));
+    const surface=bounds.support?bounds.support(p,old[i],f,h):bounds.floor,bottom=surface+y;
+    s.grounded[i]=p[1]<=surface+width*.55;
+    p[1]=Math.min(bounds.ceiling-y,Math.max(bottom,p[1]));
    }
   }
+  fitLooseBounds(s,bounds);
   for(let i=0;i<=last;i++)motion=Math.max(motion,Math.hypot(n[i][0]-old[i][0],n[i][1]-old[i][1],n[i][2]-old[i][2]));
   s.rest=pin||motion>.0005?0:s.rest+dt;s.asleep=s.rest>.35;s.revision++;
  }
- function looseMesh(template,data,nodes,axis,frames){
+ function sectionExtent(frames,i){
+  return width*.5*Math.abs(frames[i])+thickness*.5*Math.abs(frames[i+3]);
+ }
+ function fitLooseBounds(s,bounds,restoring=false){
+  const n=s.nodes,last=n.length-1,old=s.previous;
+  if(restoring){
+   looseFrames(n,s.axis,s.frames);
+   for(let i=0;i<=last;i++){
+    const p=n[i],surface=bounds.support?bounds.support(p,p,s.frames,i*6):bounds.floor;
+    s.grounded[i]=s.contact[i]=p[1]<=surface+width*.55?1:0;
+   }
+  }
+  // Rotating a bent hinge during the last projection can expose a corner.
+  // Translate the complete strip by the residual; its frames and pitch then
+  // stay exact, even if a wrist turns a nearly vertical link along the wall.
+  looseFrames(n,s.axis,s.frames,s.contact);
+  let dxMin=0,dxMax=0,dzMin=0,dzMax=0,dyMin=0,dyMax=0;
+  for(let i=0;i<=last;i++){
+   const h=i*6,p=n[i],f=s.frames;
+   const x=sectionExtent(f,h);
+   const z=sectionExtent(f,h+2);
+   dxMin=Math.max(dxMin,-bounds.x+x-p[0]);dxMax=Math.min(dxMax,bounds.x-x-p[0]);
+   dzMin=Math.max(dzMin,-bounds.z+z-p[2]);dzMax=Math.min(dzMax,bounds.z-z-p[2]);
+  }
+  for(let i=0;i<=last;i++){
+   const h=i*6,p=n[i],f=s.frames;
+   p[0]+=dxMin+dxMax;p[2]+=dzMin+dzMax;
+   const surface=bounds.support?bounds.support(p,old[i],f,h):bounds.floor;
+   const y=sectionExtent(f,h+1);
+   dyMin=Math.max(dyMin,surface+y-p[1]);dyMax=Math.min(dyMax,bounds.ceiling-y-p[1]);
+  }
+  if(dyMin||dyMax)for(const p of n)p[1]+=dyMin+dyMax;
+  if(restoring){
+   for(let i=0;i<=last;i++)for(let k=0;k<3;k++)old[i][k]=n[i][k];
+   s.restoring=false;
+  }
+ }
+ function looseFrames(nodes,axis,frames,contact=null){
   let [wx,wy,wz]=axis;
   // Both faces meeting a hinge use the very same two edge vertices. Transport
   // the width along the centreline so the sheet cannot tear when the wrist turns.
@@ -171,20 +219,47 @@
    if(Math.hypot(wx,wy,wz)<.01){
     if(Math.abs(y)<.8){wx=z;wy=0;wz=-x;}else{wx=0;wy=z;wz=-y;}
    }
+   // A resting link rolls onto its broad face. Airborne hinges continue to
+   // follow the wrist, including where a strip hangs off the workbench.
+   const roll=contact?.[i]||0,horizontal=Math.hypot(x,z);
+   if(roll&&horizontal>.01){
+    const sign=z*wx-x*wz<0?-1:1;
+    wx=wx*(1-roll)+roll*sign*z/horizontal;wy*=1-roll;wz=wz*(1-roll)-roll*sign*x/horizontal;
+   }
    const widthLen=Math.hypot(wx,wy,wz)||1;wx/=widthLen;wy/=widthLen;wz/=widthLen;
    const h=i*6;frames[h]=wx;frames[h+1]=wy;frames[h+2]=wz;
    frames[h+3]=y*wz-z*wy;frames[h+4]=z*wx-x*wz;frames[h+5]=x*wy-y*wx;
   }
-  for(let f=0;f<nodes.length-1;f++)for(let j=0;j<24;j++){
+ }
+ // Winding follows each exposed end, reusing its four rim vertices and the
+ // crawler edge material. Interior hinges have no overlapping cap triangles.
+ const startCap=[11,0,5,11,5,6],endCap=[8,7,2,8,2,1];
+ function cap(data,at,faceStart,indices,frames,h,sign){
+  const wx=frames[h],wy=frames[h+1],wz=frames[h+2],nx=frames[h+3],ny=frames[h+4],nz=frames[h+5];
+  const tx=sign*(wy*nz-wz*ny),ty=sign*(wz*nx-wx*nz),tz=sign*(wx*ny-wy*nx);
+  for(const j of indices){
+   const source=(faceStart+j)*12;
+   for(let c=0;c<12;c++)data[at+c]=data[source+c];
+   data[at+3]=tx;data[at+4]=ty;data[at+5]=tz;
+   data[at+10]=2;at+=12;
+  }
+ }
+ function looseMesh(template,data,nodes,axis,frames,contact=null,halfWidth=width/2,halfDepth=thickness/2){
+  const faces=nodes.length-1;if(faces<1)return 0;
+  looseFrames(nodes,axis,frames,contact);
+  for(let f=0;f<faces;f++)for(let j=0;j<24;j++){
    const k=(f*24+j)*6,o=k*2,i=f+template[k+1],h=i*6,side=template[k+2],depth=template[k+3],face=template[k+4];
    for(let c=0;c<3;c++){
     const w=frames[h+c],normal=frames[h+3+c];
-    data[o+c]=nodes[i][c]+side*width*.5*w+depth*.001*normal;
+    data[o+c]=nodes[i][c]+side*halfWidth*w+depth*halfDepth*normal;
     data[o+3+c]=face<2?normal*(face===0?1:-1):w*(face===2?-1:1);
    }
    for(let c=0;c<6;c++)data[o+6+c]=template[k+c];
   }
-  return (nodes.length-1)*24;
+  const end=faces*24;
+  cap(data,end*12,0,startCap,frames,0,-1);
+  cap(data,(end+6)*12,end-24,endCap,frames,faces*6,1);
+  return ribbonVertexCount(faces);
  }
  function validLoose(s,room){
   if(!s||!validStrip(s.parts)||!Array.isArray(s.nodes)||s.nodes.length!==s.parts.length*4+1||
@@ -256,6 +331,6 @@
   return m.finish();
  }
  root.QBitsTreadPress={sizes,keys,lengthOf,stroke,issue,duration,outputCount,issuing,blank,start,tick,reserved,material,valid,pose,
-  hanging,inside,ribbon,looseState,chainStep,looseMesh,validLoose,validStrip,geometry,inletX,buttonX,outlet,deck,axisX,axisZ,width};
+  hanging,inside,ribbon,ribbonVertexCount,looseState,chainStep,fitLooseBounds,looseFrames,looseMesh,validLoose,validStrip,geometry,inletX,buttonX,outlet,deck,axisX,axisZ,width,thickness};
  if(typeof module==='object'&&module.exports)module.exports=root.QBitsTreadPress;
 })(typeof window==='object'?window:globalThis);
