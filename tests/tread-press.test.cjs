@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const game=require('./game-harness.cjs');
 const rules=require('../assets/js/tread-press.js');
+const crawler=require('../assets/js/crawler-track.js');
 const scenes=require('../assets/js/scene-files.js');
 const copy=value=>JSON.parse(JSON.stringify(value));
 function lab(){
@@ -95,6 +96,43 @@ test('the free end respects the floor and preserves each hinge pitch, including 
    assert(Math.abs(Math.hypot(by-ay,bz-az)-.09*Math.min(1,n-i+1))<1e-8);
   }
  }
+});
+
+function stripHeight(strip){
+ const count=strip.nodes.length-1,mesh=new Float32Array(rules.ribbonVertexCount(count)*12);
+ rules.looseMesh(crawler.mesh(count),mesh,strip.nodes,strip.axis,new Float32Array((count+1)*6),strip.contact);
+ const heights=[];for(let i=1;i<mesh.length;i+=12)heights.push(mesh[i]);
+ return {bottom:Math.min(...heights),top:Math.max(...heights)};
+}
+
+test('a tilted strip dropped at speed stays above the workbench and another can land below it',()=>{
+ const {t}=lab(),desk=t.setupWorkshop(),surface=desk.p.y;
+ for(const above of [true,false]){
+  const y=surface+(above?.03:-.14),landing=above?surface:0;
+  const nodes=Array.from({length:5},(_,i)=>[desk.p.x,y,desk.p.z+(i-2)*.09]);
+  const strip=rules.looseState([{}],nodes,[.6,.8,0]);
+  for(const p of strip.previous)p[1]+=.085;
+  t.looseWinches.push(strip);
+  for(let i=0;i<180;i++){
+   t.tickLooseWinches(1/60);
+   const {bottom,top}=stripHeight(strip);
+   assert(bottom>=landing-1e-6);
+   if(!above)assert(top<surface);
+  }
+  assert(strip.asleep);const {bottom,top}=stripHeight(strip);
+  assert(bottom<landing+.001&&Math.abs(top-bottom-rules.thickness)<.0001);
+ }
+});
+
+test('a strip saved at the old floor clearance reloads flat with its original Q-bit',()=>{
+ const {t}=lab(),p=install(t),ids=fill(t,p,1);
+ assert(t.pressControl(p,'run'));t.farmTick(.1,8);assert(t.takePressWinch(p));assert(t.dropWinch());
+ const strip=t.looseWinches[0];
+ strip.axis=[.6,.8,0];strip.nodes=Array.from({length:5},(_,i)=>[0,.002,2+.09*i]);
+ reload(t);const restored=t.looseWinches[0];t.tickLooseWinches(1/60);
+ const {bottom,top}=stripHeight(restored);
+ assert(bottom>=0&&bottom<.001);assert(Math.abs(top-bottom-rules.thickness)<.0001);
+ assert.deepEqual(copy(restored.parts.map(q=>q.id)),ids);
 });
 
 test('four single strips run unattended and a full four-strip magazine holds the next load intact',()=>{

@@ -21917,7 +21917,7 @@ function createPocketModelRenderer(target){
  let stripBuffer=null,stripTemplate,stripData,stripYaw=yaw,stripPitch=pitch,stripWhen=0,stripSwing=0;
  function drawStrip(n,angle,moving){
   if(!stripBuffer){
-   stripBuffer=context.createBuffer();stripTemplate=QBitsCrawler.mesh(16);stripData=new Float32Array(16*24*12);
+   stripBuffer=context.createBuffer();stripTemplate=QBitsCrawler.mesh(16);stripData=new Float32Array(press.ribbonVertexCount(16)*12);
    context.bindBuffer(context.ARRAY_BUFFER,stripBuffer);context.bufferData(context.ARRAY_BUFFER,stripData.byteLength,context.DYNAMIC_DRAW);
   }
   const time=performance.now()/1000,dt=time-stripWhen;
@@ -21938,7 +21938,7 @@ function createPocketModelRenderer(target){
   const count=press.ribbon(stripTemplate,stripData,nodes,1,scale);
   context.bindBuffer(context.ARRAY_BUFFER,stripBuffer);context.bufferSubData(context.ARRAY_BUFFER,0,stripData.subarray(0,count*12));
   for(const [attr,offset] of stripAttributes)context.vertexAttribPointer(attr,3,context.FLOAT,false,48,offset);
-  context.uniform1f(loc.uKind,31);context.uniform4f(loc.uTint,1,1,1,1);context.uniform4f(loc.uCrawlerDisplay,.09,0,count/24,1);
+  context.uniform1f(loc.uKind,31);context.uniform4f(loc.uTint,1,1,1,1);context.uniform4f(loc.uCrawlerDisplay,press.width,0,n*4,1);
   context.uniform4f(loc.uQuaternion,0,Math.sin(angle/2),0,Math.cos(angle/2));
   context.drawArrays(context.TRIANGLES,0,count);
   context.bindBuffer(context.ARRAY_BUFFER,buffer);
@@ -23061,12 +23061,15 @@ function takePressWinch(p,hit,pressed=false){
  }
  return gripWinch(s,index,hit?.distance,pressed);
 }
+const winchContactGap=.0002;
 function takePocketWinch(key,pressed=false){
  const parts=farmPocketPeek(key);
  if(heldWinch||held||farmHand||!parts||scenePartCount()+parts.length>room.partLimit)return false;
  const distance=.8,hand=looseItemGripPoint(distance),right=cameraBasis().right,dir=V(-Math.sin(yaw),0,-Math.cos(yaw));
- const nodes=press.hanging(parts.length*4,Math.max(0,hand.y-.004)).map(([y,z])=>
-  V(clamp(hand.x+dir.x*z,-room.width/2+.004,room.width/2-.004),clamp(hand.y+y,.004,room.height-.004),clamp(hand.z+dir.z*z,-room.length/2+.004,room.length/2-.004)).toArray());
+ const edge=press.thickness/2+winchContactGap,floor=openingFloorHeight()+edge;
+ const maxX=room.width/2-press.width/2*Math.abs(right.x)-edge,maxZ=room.length/2-press.width/2*Math.abs(right.z)-edge;
+ const nodes=press.hanging(parts.length*4,Math.max(0,hand.y-floor)).map(([y,z])=>
+  V(clamp(hand.x+dir.x*z,-maxX,maxX),clamp(hand.y+y,floor,room.height-edge),clamp(hand.z+dir.z*z,-maxZ,maxZ)).toArray());
  const item=press.looseState(parts,nodes,right.toArray());looseWinches.push(item);
  playerPocket.strips.splice(playerPocket.strips.indexOf(parts),1);pocketAfterUse(key);return gripWinch(item,0,distance,pressed);
 }
@@ -23113,19 +23116,26 @@ function winchMouse(event){
  const hit=aimLooseWinch();if(!hit)return false;
  if(event.button===2)stowWinch(hit.s);else gripWinch(hit.s,hit.index,hit.distance,true);return true;
 }
+function winchBounds(){
+ const floorY=openingFloorHeight()+winchContactGap,desk=workshopBench;
+ const cos=desk?1-2*desk.q.y*desk.q.y:1,sin=desk?2*desk.q.w*desk.q.y:0;
+ return {floor:floorY,x:room.width/2-winchContactGap,z:room.length/2-winchContactGap,ceiling:room.height-winchContactGap,
+  support:desk?(p,previous,frame,h)=>{
+   // A fast descending link can cross the whole tabletop in one physics tick.
+   // Use its previous position to catch that crossing and allow travel underneath.
+   if(Math.max(p[1],previous[1])<desk.p.y-winchContactGap||p[1]>desk.p.y+press.width)return floorY;
+   const dx=p[0]-desk.p.x,dz=p[2]-desk.p.z;
+   const bandX=press.width/2*Math.abs(frame[h]*cos-frame[h+2]*sin)+press.thickness/2*Math.abs(frame[h+3]*cos-frame[h+5]*sin);
+   const bandZ=press.width/2*Math.abs(frame[h]*sin+frame[h+2]*cos)+press.thickness/2*Math.abs(frame[h+3]*sin+frame[h+5]*cos);
+   return Math.abs(dx*cos-dz*sin)<=desk.surfaceHalf.x+bandX&&Math.abs(dx*sin+dz*cos)<=desk.surfaceHalf.z+bandZ?desk.p.y+winchContactGap:floorY;
+  }:null};
+}
 function tickLooseWinches(dt){
  // The free links have no independent Cannon bodies. A fixed 60 Hz controller
  // runs only while a ribbon is moving, including when the player walks or turns.
  if(simulationSuspended())return;
  winchClock+=dt;if(winchClock<1/60)return;
- const floorY=openingFloorHeight()+.002,desk=workshopBench,inv=desk?.q.conjugate(),scratch=V();
- const bounds={floor:floorY,x:room.width/2-.004,z:room.length/2-.004,ceiling:room.height-.004,
-  support:desk?p=>{
-   // Support from above leaves a ribbon free to pass underneath the tabletop.
-   if(p[1]<desk.p.y-.014)return floorY;
-   scratch.set(p[0]-desk.p.x,p[1]-desk.p.y,p[2]-desk.p.z);inv.vmult(scratch,scratch);
-   return Math.abs(scratch.x)<desk.surfaceHalf.x&&Math.abs(scratch.z)<desk.surfaceHalf.z?desk.p.y+.002:floorY;
-  }:null};
+ const bounds=winchBounds();
  const hand=heldWinch&&looseItemGripPoint(heldWinch.distance).toArray(),axis=heldWinch&&cameraBasis().right.toArray();
  if(heldWinch?.pressed&&gripLookMoved(heldWinch))heldWinch.dragged=true;
  while(winchClock>=1/60){
@@ -23143,6 +23153,7 @@ function tickLooseWinches(dt){
 function drawLooseWinches(){
  for(const s of looseWinches){
   if(!renderSphereVisible(V(...s.nodes[0]),s.parts.length*.36+.065))continue;
+  if(s.restoring)press.fitLooseBounds(s,winchBounds(),true);
   pressDrawRibbon(V(),Q(),s.nodes,s,s.revision,pressStreams,s.axis);
  }
 }
@@ -23153,7 +23164,7 @@ function winchRecords(){
 function restoreLooseWinches(records){
  for(const item of records||[]){
   const r=shelfClone(item),s=press.looseState(r.parts,r.nodes,r.axis);
-  looseWinches.push(s);
+  s.restoring=true;looseWinches.push(s);
   if(r.grip!==null){
    heldWinch=s;s.grip=r.grip;
    s.distance=r.distance??clamp(V(...camera).distanceTo(V(...r.nodes[r.grip])),.3,2.5);
@@ -23253,11 +23264,13 @@ function pressOutletHit(p,eye,ray){
 }
 let pressCabinetMeshes=null,pressStripTemplate=null,pressPedestal=null;
 const pressStreams=new WeakMap(),pressOutletStreams=new WeakMap(),pressOutletCurves=new WeakMap();
-function pressOutletCurve(p){
+function pressOutletCurve(p,faces=p.output.length*4){
+ const height=p.v+press.outlet.y-openingFloorHeight()-press.thickness/2-winchContactGap;
+ if(faces!==p.output.length*4)return press.hanging(faces,height);
  const cached=pressOutletCurves.get(p);
- if(cached&&cached.strip===p.output&&cached.height===p.v)return cached.nodes;
- const nodes=press.hanging(p.output.length*4,p.v+press.outlet.y-.012);
- pressOutletCurves.set(p,{strip:p.output,height:p.v,nodes});return nodes;
+ if(cached&&cached.strip===p.output&&cached.height===height)return cached.nodes;
+ const nodes=press.hanging(faces,height);
+ pressOutletCurves.set(p,{strip:p.output,height,nodes});return nodes;
 }
 function pressFreeStream(p){for(const streams of [pressStreams,pressOutletStreams]){const stream=streams.get(p);if(stream){deleteRenderBuffer(stream.buffer);streams.delete(p);}}}
 function pressDrawRibbon(p,q,nodes,owner,stamp,streams,axis=null){
@@ -23265,17 +23278,19 @@ function pressDrawRibbon(p,q,nodes,owner,stamp,streams,axis=null){
  let stream=streams.get(owner);
  if(!stream){
   pressStripTemplate||=QBitsCrawler.mesh(16);
-  stream={buffer:gl.createBuffer(),data:new Float32Array(16*24*12)};
+  stream={buffer:gl.createBuffer(),data:new Float32Array(press.ribbonVertexCount(16)*12)};
   gl.bindBuffer(gl.ARRAY_BUFFER,stream.buffer);gl.bufferData(gl.ARRAY_BUFFER,stream.data.byteLength,gl.DYNAMIC_DRAW);
   streams.set(owner,stream);boundGeometry=null;
  }
  if(stream.stamp!==stamp){
-  if(axis)press.looseMesh(pressStripTemplate,stream.data,nodes,axis,stream.frames||=new Float32Array(17*6));else press.ribbon(pressStripTemplate,stream.data,nodes);
-  gl.bindBuffer(gl.ARRAY_BUFFER,stream.buffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,stream.data.subarray(0,count*24*12));
+  stream.vertexCount=axis
+   ?press.looseMesh(pressStripTemplate,stream.data,nodes,axis,stream.frames||=new Float32Array(17*6),owner.contact)
+   :press.ribbon(pressStripTemplate,stream.data,nodes);
+  gl.bindBuffer(gl.ARRAY_BUFFER,stream.buffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,stream.data.subarray(0,stream.vertexCount*12));
   boundGeometry=null;stream.stamp=stamp;
  }
  bindGeometry(stream.buffer,true);setPose(p,q,V(1,1,1));gl.uniform1f(uniforms.uKind,31);
- gl.uniform4f(uniforms.uCrawlerDisplay,press.width,0,count,1);tint(1,1,1,1);submitDraw(gl.TRIANGLES,0,count*24);
+ gl.uniform4f(uniforms.uCrawlerDisplay,press.width,0,count,1);tint(1,1,1,1);submitDraw(gl.TRIANGLES,0,stream.vertexCount);
 }
 function pressDraw(p,ghost=null){
  const origin=farmWallPoint(p,0,0,0);
@@ -23321,7 +23336,7 @@ function pressDraw(p,ghost=null){
   const turn=Q();turn.setFromAxisAngle(V(0,1,0),Math.PI/2);
   pressDrawRibbon(at(x,deck,z),q.mult(turn),press.inside(m.sheet),p,m.sheet,pressStreams);
  }
- if(m.issued>0)pressDrawRibbon(at(outlet.x,outlet.y,outlet.z),q,press.issuing(p)?press.hanging(m.issued,p.v+outlet.y-.012):pressOutletCurve(p),p,m.issued,pressOutletStreams);
+ if(m.issued>0)pressDrawRibbon(at(outlet.x,outlet.y,outlet.z),q,pressOutletCurve(p,m.issued),p,m.issued,pressOutletStreams);
  farmCrystalDraws.push({pane:true,p:at(0,.252,.006),q,paneWidth:.867,paneHeight:.921});
 }
 

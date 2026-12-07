@@ -4,6 +4,8 @@
 
 Comprueba la rama, el estado local y la revisión remota. El juego es estático. El banco ofrece Cannon.js 0.6.2 y JoltPhysics.js 1.1.2, con el render propio WebGL. La campaña, el banco y el editor comparten piezas, mecanismos y colisiones.
 
+**Huincha de la aplanadora, 7 de diciembre.** La prensa entrega una tira de 90 mm de ancho y 8 mm de grosor. La ranura, la mano y la mochila muestran la misma sección, con los cantos cerrados y las marcas originales. Al apoyar la tira en el piso o en la mesa, el contacto sigue sus bordes incluso cuando está torcida. En Chromium con Cannon y Jolt se fabricó una tira de 16 caras, se recogió, se dejó en el piso y en la mesa, y se montaron sus cuatro Q-bits en una oruga que avanzó con ambos motores.
+
 **Simulación e imagen, 7 de diciembre.** En Configuración → Rendimiento se elige entre 30 y 60 FPS. La planta autónoma completó sus tres entregas y acreditó 18 dodecaedros con cada motor a 60 Hz. En Chromium, una configuración antigua con el límite desactivado pasó a 60 FPS, conservó el bloom y permitió guardar 30 FPS, recargar la página y cambiar a Jolt. En WebGL 1 y 2, al levantar un cubo del piso a 30 y 80 cm, el ancho de transición de su sombra alta pasó de 1 a 29 y 65 píxeles en la misma vista de 512 × 512.
 
 **Reposo de cargas y mecanismos, 7 de diciembre.** En el banco, una pila de dos cubos puede dormir aunque sean las únicas piezas de la sala. Cada cubo necesita apoyo bajo su centro de masa. Al quitar la base, la carga vuelve a caer. En Chromium a 60 Hz, dos cubos de peso 10 con el superior soltado desde 26 cm conservaron su posición y orientación durante tres segundos con ambos motores. Antes, con Cannon, la posición variaba hasta 6,49 mm en el mismo intervalo.
