@@ -85,3 +85,71 @@ test('a mounted arm and 21 welded belts sleep with zero link velocity and cohere
  assert(t.jogRobotArm(arm,0,15));let turning=false;for(let i=0;i<60;i++){t.stepPhysics(1/game.hz);turning ||= t.robotArmRotors(arm).some(r=>Math.abs(r.actualRpm)>1);}
  assert(turning,'the actual arm motor starts again after collective rest');
 });
+
+function placeContactPair(game,kind,axis,modules=1,upperKind=kind){
+ const {t}=game;
+ function spawnAt(x,model){
+  const original=new Set(t.groups);
+  if(model==='arm')assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(),t.V(x,0,0)));
+  else if(model==='pivot')assert(t.spawnSavedMechanism(t.servoBlueprintTemplate('pivot'),t.V(x,0,0)));
+  else{
+   let previous;
+   for(let i=0;i<modules;i++){
+    const record=t.conveyorBlueprintTemplate('straight'),q=t.Q();let p=t.V(x,0,0);
+    if(previous){
+     const next=t.conveyorBlueprintPlacement(record,previous);p=next.point.clone();p.y-=.003;
+     q.setFromAxisAngle(t.V(0,1,0),next.quarterTurns*Math.PI/2);
+    }
+    const before=new Set(t.groups);assert(t.spawnSavedMechanism(record,p,q));
+    if(previous)assert(t.joinCompletedConveyorBlueprint({conveyorLink:previous.baseId},t.groups.filter(g=>!before.has(g))));
+    previous=t.conveyors.at(-1);
+   }
+  }
+  return physical(t).filter(g=>!original.has(g));
+ }
+ const first=spawnAt(-3,kind),second=spawnAt(3,upperKind);
+ const bounds=list=>['x','y','z'].map(key=>{
+  const boxes=list.map(g=>t.physicalGroupBounds(g));
+  return [Math.min(...boxes.map(b=>b.min[key])),Math.max(...boxes.map(b=>b.max[key]))];
+ });
+ const a=bounds(first),b=bounds(second);
+ const shift=t.V(...a.map(([low,high],i)=>'xyz'[i]===axis?high-b[i][0]-.001:i===1?0:(high+low-b[i][0]-b[i][1])/2));
+ for(const g of second){g.body.position.vadd(shift,g.body.position);g.body.aabbNeedsUpdate=true;}
+ return {first,second};
+}
+for(const hz of [60,120])test(`two touching servo pivots reach exact rest and still respond to a push at ${hz} Hz`,()=>{
+ const game=lab(hz),{t}=game,{first,second}=placeContactPair(game,'pivot','x');
+ let contact=false;
+ for(let i=0;i<hz*3;i++){
+  t.stepPhysics(1/hz);
+  contact||=t.world.contacts.some(c=>first.includes(c.bi.qubitGroup)&&second.includes(c.bj.qubitGroup)||first.includes(c.bj.qubitGroup)&&second.includes(c.bi.qubitGroup));
+ }
+ assert(contact);settled(game);const before=transforms(t);steps(game,2);settled(game);assert.deepEqual(transforms(t),before);
+ assert(game.sandbox.__restIterations.slice(-hz).every(n=>n===24));
+ const b=second[0].body,x=b.position.x;b.applyImpulse(t.V(1.5,0,0),b.position);steps(game,.15);
+ assert(b.position.x>x+.003,`an actual impulse separates the touching mechanisms: dx=${b.position.x-x} sleep=${b.sleepState}`);
+});
+for(const modules of [1,3])test(`two stopped ${modules}-section belts stay put when stacked and fall when the base is taken away`,()=>{
+ const game=lab(60),{t}=game,{first,second}=placeContactPair(game,'belt','y',modules);
+ steps(game,3);settled(game);const before=transforms(t);steps(game,2);settled(game);assert.deepEqual(transforms(t),before);
+ const y=second[0].body.position.y;t.removeGroup(first[0]);steps(game,.4);
+ assert(second[0].body.position.y<y-.15,'the upper belt falls through the vacated space');
+});
+test('touching airborne mechanisms do not refine or freeze, and an overhanging line tips off the lower belt',()=>{
+ const game=lab(60),{t}=game,pair=placeContactPair(game,'pivot','x');
+ for(const g of [...pair.first,...pair.second]){g.body.position.y+=1;g.body.aabbNeedsUpdate=true;}
+ const y=pair.first[0].body.position.y;steps(game,.2);assert(pair.first[0].body.position.y<y-.1);
+ assert(game.sandbox.__restIterations.every(n=>n===24));assert(physical(t).every(g=>g.body.sleepState!==2));
+ const belts=lab(60),{second}=placeContactPair(belts,'belt','y'),upper=second[0].body,top=upper.position.y;
+ upper.position.x+=.43;upper.aabbNeedsUpdate=true;steps(belts,2);
+ assert(upper.position.y<top-.1,'center of mass beyond the support footprint makes the upper belt tip');
+});
+
+test('an unpowered robot arm topples off a stopped belt and settles in its fallen pose',()=>{
+ const game=lab(60),{t}=game,{second}=placeContactPair(game,'belt','y',1,'arm');
+ const high=Math.max(...second.map(g=>g.body.position.y));
+ for(const g of second){g.body.position.x+=.12;g.body.aabbNeedsUpdate=true;}
+ steps(game,6);
+ assert(Math.max(...second.map(g=>g.body.position.y))<high-.1,'the unsettled arm was free to tip');
+ settled(game);const before=transforms(t);steps(game,2);assert.deepEqual(transforms(t),before);
+});

@@ -1,7 +1,7 @@
 import {loadJolt} from '../../vendor/jolt/runtime.mjs';
 import {createShapeStore} from './jolt-shapes.mjs';
 import {createConstraints} from './jolt-constraints.mjs';
-import {createContacts} from './jolt-contacts.mjs';
+import {createContacts} from './jolt-contacts.mjs?v=20261207-rest-1';
 
 function makeInterface(J, workers) {
   const pair = new J.ObjectLayerPairFilterTable(2);

@@ -178,10 +178,10 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
       if (separation > 1e-6) {
         let travel=contact.getImpactVelocityAlongNormal()*stepSeconds;
         // The facade still has the pre-step velocity. A resting articulated
-        // support can carry load when gravity alone closes its small floor gap.
-        if (si?.type===C.Shape.types.PLANE && b.invMass && constrained.has(b))
+        // body can reach a stationary tabletop or floor under gravity alone.
+        if (a.type===C.Body.STATIC && b.invMass && constrained.has(b))
           travel-=.5*world.gravity.dot(contact.ni)*stepSeconds*stepSeconds;
-        else if (sj?.type===C.Shape.types.PLANE && a.invMass && constrained.has(a))
+        else if (b.type===C.Body.STATIC && a.invMass && constrained.has(a))
           travel+=.5*world.gravity.dot(contact.ni)*stepSeconds*stepSeconds;
         if (!response || travel < separation) {
           if (contacts[written] !== contact) pool.push(contact);
