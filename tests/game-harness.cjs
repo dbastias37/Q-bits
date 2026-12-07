@@ -86,6 +86,7 @@ module.exports = function createGame(options = {}) {
   });
   sandbox.window = sandbox; sandbox.self = sandbox;
   if(options.uiAudio)sandbox.QBitsUIAudio=options.uiAudio;
+  if(options.physics)sandbox.QBitsPhysics=options.physics;
   if(options.contactWasm!==false){
     contactModule ||= new WebAssembly.Module(fs.readFileSync(path.join(root,'assets/physics/contact-sweep.wasm')));
     sandbox.QBitsContactModule=contactModule;

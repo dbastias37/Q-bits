@@ -73,6 +73,7 @@ function environment({ autoFonts = true, openingFailure = null, randomValue = .5
     setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { at: now + delay, fn }); return id; },
     QBitsGame: {
       prepare: callback => { events.push('game.prepare'); sceneProgress = callback; return gameReady.promise; },
+      restorePhysicsPreference: async () => '',
       play: () => events.push('game.play'),
       openBenchmark: () => {events.push('game.benchmark');return true;},
       quickWake: () => {events.push('game.quickWake');return true;},
@@ -195,7 +196,7 @@ const dependencies=[
   'guide-audio.js','footsteps.js','join-audio.js','press-audio.js','selection-hud.js','preferences.js',
   'graphics.js','culling.js','glass.js','settings.js','campaign-supply.js','factory-passage.js','save-games.js',
   'route-geometry.js','trajectory-model.js','trajectory-drive.js','trajectory-controller.js',
-  'trajectory-runtime.js','trajectory-panel.js','mentor-tutorial.js','automation-missions.js','mission-workshop.js','mission-workshop-panel.js','tablet-store.js','mineral-farm.js','pneumatic-tubes.js','tube-planner.js','inventory-view.js'
+  'trajectory-runtime.js','trajectory-panel.js','mentor-tutorial.js','automation-missions.js','mission-workshop.js','mission-workshop-panel.js','tablet-store.js','mineral-farm.js','pneumatic-tubes.js','tube-planner.js','inventory-view.js','physics/physics-manager.js'
 ];
 for(const module of dependencies)test(`a missing ${module} blocks game preparation, 100 percent and Comenzar even when music is ready`, async () => {
   const e=environment();

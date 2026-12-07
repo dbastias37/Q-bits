@@ -5,10 +5,13 @@
 // and player saves are untouched. Each sample has a fresh browser context.
 // --gpu=true enables developer timer queries for this isolated benchmark.
 // A software renderer reports software timing; see meta.renderer in every case.
+// --engine-pair=true runs the same source tree twice, first Cannon and then Jolt,
+// alternating the execution order each repetition.
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),os=require('node:os'),crypto=require('node:crypto');
 const fixtureFactory=require('./cpu-audit-fixtures.cjs');
 const args=Object.fromEntries(process.argv.slice(2).map(s=>s.replace(/^--/,'').split('=')));
-const root=path.resolve(__dirname,'..'),roots={baseline:path.resolve(root,args['baseline-root']||'../qbits-baseline'),optimized:root};
+const root=path.resolve(__dirname,'..'),enginePair=args['engine-pair']==='true';
+const roots={baseline:enginePair?root:path.resolve(root,args['baseline-root']||'../qbits-baseline'),optimized:root};
 const playwright=require(process.env.QBITS_PLAYWRIGHT||'playwright');
 const hook=fs.readFileSync(path.join(__dirname,'game-harness.cjs'),'utf8').match(/const hook = `([\s\S]*?)`;\n  scripts/)[1];
 const viewport=(args.viewport||'1280x720').split('x').map(Number);
@@ -63,6 +66,7 @@ frame=function(time){
    r.measuring=true;r.last=r.start=previousTime=performance.now();requestAnimationFrame(frame);
   },r.reject);return;
  }
+ if (${args.camera==='sweep'}) { yaw = .14 * Math.sin(r.frames / 30); redraw = true; }
  const start=performance.now();
  auditOriginalFrame(time);
  const end=performance.now(),elapsed=time-r.last;r.last=time;r.frames++;
@@ -83,7 +87,7 @@ const server=http.createServer((req,res)=>{
   if(!file.startsWith(roots[variant]+path.sep)&&file!==path.join(roots[variant],'index.html')){res.writeHead(403).end();return;}
   let body=fs.readFileSync(file);
   if(file.endsWith('/assets/js/game.js')){const source=gameSources[variant],at=source.lastIndexOf('})();');body=source.slice(0,at)+browserHooks+source.slice(at);}
-  const ext=path.extname(file),type={'.html':'text/html','.js':'text/javascript','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.wav':'audio/wav','.mp3':'audio/mpeg','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.json':'application/json'}[ext]||'application/octet-stream';
+  const ext=path.extname(file),type={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.wav':'audio/wav','.mp3':'audio/mpeg','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.json':'application/json'}[ext]||'application/octet-stream';
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(body);
  }catch{res.writeHead(404).end();}
 });
@@ -99,7 +103,7 @@ function topAllocations(profile){
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
  const browser=await playwright.chromium.launch({executablePath:process.env.QBITS_CHROMIUM||'/usr/bin/chromium',headless:args.headed!=='true',args:args.gpu==='true'?['--enable-webgl-developer-extensions']:[]});
- const output={schema:1,method:'Real Chromium, native WebGL, actual requestAnimationFrame. Work milliseconds wrap the production frame callback and exclude idle/waiting. RAF intervals include presentation delays. DevTools profiles/allocations run separately. ThreadTime is main-thread CPU from CDP. Optional disjoint timer queries measure submitted renderScene work independently and resolve after sampling. The renderer string identifies software rasterization.',browser:browser.version(),node:process.version,cpuModel:os.cpus()[0]?.model,sourceHashes,configuration:{viewport,deviceScaleFactor:1,style:'clean',shadows:args.shadows||'off',warmup:Number(args.warmup||18),frames:Number(args.frames||48),repetitions:Number(args.repetitions||3),timeoutMs:Number(args['timeout-ms']||15000),gpuTimerRequested:args.gpu==='true'},reports:[]};
+ const output={schema:1,camera:args.camera==='sweep'?'sweep':'fixed',benchmarkSha256:sha(fs.readFileSync(__filename)),method:'Real Chromium, native WebGL, actual requestAnimationFrame. Work milliseconds wrap the production frame callback and exclude idle/waiting. RAF intervals include presentation delays. DevTools profiles/allocations run separately. ThreadTime is main-thread CPU from CDP. Optional disjoint timer queries measure submitted renderScene work independently and resolve after sampling. The renderer string identifies software rasterization.',browser:browser.version(),node:process.version,cpuModel:os.cpus()[0]?.model,sourceHashes,configuration:{viewport,deviceScaleFactor:1,style:'clean',shadows:args.shadows||'off',warmup:Number(args.warmup||18),frames:Number(args.frames||48),repetitions:Number(args.repetitions||3),timeoutMs:Number(args['timeout-ms']||15000),gpuTimerRequested:args.gpu==='true'},reports:[]};
  async function pageFor(variant){
   const context=await browser.newContext({viewport:{width:viewport[0],height:viewport[1]},deviceScaleFactor:1}),page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
@@ -127,6 +131,8 @@ function topAllocations(profile){
      const {context,page,errors,meta}=await pageFor(variant);
      try{
       await page.evaluate(({kind,pieces,hz,shadows})=>{__testGame.applyPreferences({physicsHz:hz,quality:'custom',shadows,style:'clean',resolution:100,sampling:1,fps:60,music:false,guideVoice:false,footsteps:false,joinSounds:false});__cpuAudit.f.scene(kind,pieces,kind==='factory'||kind==='many-mechanisms');}, {kind,pieces,hz:Number(args.hz||120),shadows:output.configuration.shadows});
+      const requestedEngine=enginePair?(variant==='baseline'?'cannon':'jolt'):null;
+      if(enginePair)await page.evaluate(async name=>{await QBitsPhysics.switchTo(name);if(QBitsPhysics.active!==name)throw Error('Failed to select '+name);},requestedEngine);
       const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable',{timeDomain:'threadTicks'});
       const counters={};
       await page.exposeFunction('__auditCounters',async label=>{counters[label]=await cdp.send('Performance.getMetrics');});
@@ -134,7 +140,9 @@ function topAllocations(profile){
       const metric=(m,k)=>m?.metrics.find(x=>x.name===k)?.value;
       const delta=k=>{const a=metric(counters.start,k),b=metric(counters.end,k);return Number.isFinite(a)&&Number.isFinite(b)?b-a:null;};
       const thread=delta('ThreadTime');
-      output.reports.push({scenario:kind,pieces,hz:Number(args.hz||120),variant,repetition:r+1,meta,errors,...result,
+      const physics=enginePair?await page.evaluate(()=>QBitsPhysics.metrics()):null;
+      if(enginePair&&physics.engine!==requestedEngine)errors.push('Engine changed during measurement: '+physics.engine);
+      output.reports.push({scenario:kind,pieces,hz:Number(args.hz||120),variant,requestedEngine,physics,repetition:r+1,meta,errors,...result,
        mainThreadCpuMsPerRaf:result.samples.length&&thread!==null?thread*1000/result.samples.length:null,
        gpuMsPerDrawnFrame:stats(result.gpuMs),workMs:stats(result.samples.map(s=>s.workMs)),rafMs:stats(result.samples.map(s=>s.rafMs)),
        devtoolsMeasured:{threadSeconds:thread,scriptSeconds:delta('ScriptDuration'),layoutSeconds:delta('LayoutDuration')}});

@@ -1,0 +1,272 @@
+import {loadJolt} from '../../vendor/jolt/runtime.mjs';
+import {createShapeStore} from './jolt-shapes.mjs';
+import {createConstraints} from './jolt-constraints.mjs';
+import {createContacts} from './jolt-contacts.mjs';
+
+function makeInterface(J, workers) {
+  const pair = new J.ObjectLayerPairFilterTable(2);
+  pair.EnableCollision(0, 1);
+  pair.EnableCollision(1, 1);
+  const broad = new J.BroadPhaseLayerInterfaceTable(2, 2);
+  for (let i = 0; i < 2; i++) {
+    const layer = new J.BroadPhaseLayer(i);
+    broad.MapObjectToBroadPhaseLayer(i, layer);
+    J.destroy(layer);
+  }
+  const settings = new J.JoltSettings();
+  settings.mMaxWorkerThreads = workers;
+  settings.mObjectLayerPairFilter = pair;
+  settings.mBroadPhaseLayerInterface = broad;
+  settings.mObjectVsBroadPhaseLayerFilter = new J.ObjectVsBroadPhaseLayerFilterTable(broad, 2, pair, 2);
+  try { return new J.JoltInterface(settings); }
+  finally { J.destroy(settings); }
+}
+
+function setVec(v, src) { v.Set(src.x, src.y, src.z); return v; }
+function setQuat(q, src) {
+  const n = Math.hypot(src.x, src.y, src.z, src.w);
+  if (!(n > 0 && Number.isFinite(n))) throw new Error('Orientación física inválida.');
+  q.Set(src.x/n, src.y/n, src.z/n, src.w/n);
+  return q;
+}
+function different(a, b) { return a.x !== b.x || a.y !== b.y || a.z !== b.z; }
+function finitePose(b) {
+  for (const v of [b.position, b.quaternion, b.velocity, b.angularVelocity]) {
+    if (!(Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z))) return false;
+  }
+  return Number.isFinite(b.quaternion.w);
+}
+
+export async function createJoltAdapter(world, C, hooks = {}, progress = () => {}) {
+  const started = performance.now();
+  return createJoltAdapterWithRuntime(await loadJolt(),world,C,hooks,progress,started);
+}
+
+export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks = {},progress = () => {},started = performance.now()) {
+  const jolt = makeInterface(J, workers);
+  const physics = jolt.GetPhysicsSystem(), bodyInterface = physics.GetBodyInterface();
+  const records = new Map(), ids = new Map();
+  const s = {p:new J.RVec3(), q:new J.Quat(0,0,0,1), v:new J.Vec3(), w:new J.Vec3()};
+  const shapes = createShapeStore(J, C, s);
+  const ctx = {J, C, world, physics, bodyInterface, scale:1, native:b => records.get(b)?.body,
+    facade:id => ids.get(id), solverBudget:hooks.solverBudget, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
+  let constraints, contacts, disposed = false, published = false;
+  const stats = {version, threads:1 + workers, stepMs:0, syncMs:0, bodyCreationMs:0, initMs:0};
+  const inactive = J.EActivation_DontActivate;
+  const modes = new Map([[C.Body.STATIC,J.EMotionType_Static],[C.Body.DYNAMIC,J.EMotionType_Dynamic],[C.Body.KINEMATIC,J.EMotionType_Kinematic]]);
+  const settings = physics.GetPhysicsSettings();
+  // A Q-bit is 90 mm across. Both tolerances are below one millimetre.
+  settings.mPenetrationSlop = .0001;
+  settings.mSpeculativeContactDistance = .0005;
+  settings.mNumVelocitySteps = world.solver.iterations;
+  physics.SetPhysicsSettings(settings);
+  let lastGravity = {x:NaN, y:NaN, z:NaN};
+
+  function updateGravity() {
+    if (!different(lastGravity, world.gravity)) return;
+    physics.SetGravity(setVec(s.v, world.gravity));
+    lastGravity = world.gravity.clone();
+  }
+  function create(b, batch) {
+    if (!modes.has(b.type) || !finitePose(b)) throw new Error('Cuerpo inválido en el escenario (' + b.id + ').');
+    const start = performance.now(), shape = shapes.create(b), mode = modes.get(b.type);
+    let creation;
+    try { creation = new J.BodyCreationSettings(shape, setVec(s.p,b.position), setQuat(s.q,b.quaternion), mode, b.type === C.Body.STATIC ? 0 : 1); }
+    finally { shape.Release(); }
+    let body;
+    try {
+      creation.mIsSensor = !b.collisionResponse;
+      // A Cannon compound exposes each child's contact to directional sensors
+      // and load-bearing support hulls. Jolt otherwise merges coplanar leaves.
+      creation.mUseManifoldReduction = b.shapes.length <= 1;
+      creation.mUserData = b.id;
+      creation.mAllowSleeping = false; // The game owns independent sleep speed/time thresholds for each body.
+      creation.mLinearDamping = 0;
+      creation.mAngularDamping = 0;
+      creation.mLinearVelocity = setVec(s.v, b.velocity);
+      creation.mAngularVelocity = setVec(s.w, b.angularVelocity);
+      creation.mApplyGyroscopicForce = false;
+      if (b.type === C.Body.DYNAMIC) {
+        if (!(b.mass > 0)) throw new Error('Masa dinámica inválida (' + b.id + ').');
+        creation.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
+        creation.mMassPropertiesOverride.mMass = b.mass;
+        creation.mMotionQuality = J.EMotionQuality_LinearCast;
+      }
+      body = bodyInterface.CreateBody(creation);
+      if (!J.getPointer(body)) throw new Error('Jolt agotó la capacidad de cuerpos.');
+    } finally { J.destroy(creation); }
+    const id = body.GetID();
+    const r = {body, id, type:b.type, mass:NaN, fixed:null, sensor:!b.collisionResponse, shapes:b.shapes.slice(),
+      p:b.position.clone(), q:b.quaternion.clone(), v:b.velocity.clone(), w:b.angularVelocity.clone(), sleep:b.sleepState,
+      inv:b.invInertia.clone(), initialized:false, state:new Float64Array(13), moved:false};
+    ids.set(id.GetIndexAndSequenceNumber(), b);
+    records.set(b, r);
+    const active = b.type !== C.Body.STATIC && b.sleepState !== C.Body.SLEEPING;
+    if (batch) batch[Number(active)].push(r);
+    else { bodyInterface.AddBody(id, active ? J.EActivation_Activate : inactive); r.added = true; }
+    stats.bodyCreationMs += performance.now() - start;
+    return r;
+  }
+  function remove(b, r) {
+    constraints?.detachBody(b);
+    ids.delete(r.id.GetIndexAndSequenceNumber());
+    if (r.added) bodyInterface.RemoveBody(r.id);
+    bodyInterface.DestroyBody(r.id);
+    records.delete(b);
+  }
+  function insertBatch(bodies) {
+    const batch = [[],[]];
+    for (const b of bodies) create(b,batch);
+    for (let active=0; active<2; active++) {
+      const entries = batch[active];
+      if (!entries.length) continue;
+      const array = new J.ArrayBodyID();
+      try {
+        array.reserve(entries.length);
+        for (const r of entries) array.push_back(r.id);
+        const ptr = array.data(), prepared = bodyInterface.AddBodiesPrepare(ptr, entries.length);
+        bodyInterface.AddBodiesFinalize(ptr, entries.length, prepared, active ? J.EActivation_Activate : inactive);
+        for (const r of entries) r.added = true;
+      } finally { J.destroy(array); }
+    }
+  }
+  function topology() {
+    for (const [b, r] of records) if (b.world !== world || world.bodies[b.index] !== b) remove(b, r);
+    let missing;
+    for (const b of world.bodies) {
+      let r = records.get(b);
+      if (r && (r.type !== b.type || r.shapes.length !== b.shapes.length || r.shapes.some((shape, i) => shape !== b.shapes[i]))) { remove(b, r); r = null; }
+      if (!r) (missing ||= []).push(b);
+    }
+    if (missing?.length > 1) insertBatch(missing);
+    else if (missing) create(missing[0]);
+  }
+  function send(b, r, dt) {
+    const dynamic = b.type === C.Body.DYNAMIC;
+    if (dynamic && (r.mass !== b.mass || r.fixed !== b.fixedRotation || different(r.inv, b.invInertia))) {
+      const mp = r.body.GetMotionProperties();
+      mp.SetInverseMass(b.invMass);
+      setVec(s.v, b.invInertia);
+      if (b.fixedRotation) s.v.Set(0,0,0);
+      s.q.Set(0,0,0,1);
+      mp.SetInverseInertia(s.v, s.q);
+      r.mass = b.mass; r.fixed = b.fixedRotation; r.inv.copy(b.invInertia);
+    }
+    if (r.sensor !== !b.collisionResponse) {
+      r.sensor = !b.collisionResponse;
+      bodyInterface.SetIsSensor(r.id, r.sensor);
+    }
+    if (different(r.p, b.position) || different(r.q, b.quaternion) || r.q.w !== b.quaternion.w) {
+      bodyInterface.SetPositionAndRotation(r.id, setVec(s.p,b.position), setQuat(s.q,b.quaternion), inactive);
+      r.p.copy(b.position); r.q.copy(b.quaternion);
+    }
+    if (b.type === C.Body.STATIC) return;
+    if (b.sleepState === C.Body.SLEEPING) {
+      if (!r.initialized || r.sleep !== C.Body.SLEEPING) bodyInterface.DeactivateBody(r.id);
+      r.sleep = b.sleepState; r.initialized = true;
+      return;
+    }
+    if (r.sleep === C.Body.SLEEPING) bodyInterface.ActivateBody(r.id);
+    const mp = r.body.GetMotionProperties();
+    if (dynamic && (r.linearDamping !== b.linearDamping || r.angularDamping !== b.angularDamping || r.dt !== dt)) {
+      // Jolt uses (1 - k * dt), Cannon uses (1 - k) ** dt.
+      mp.SetLinearDamping(-Math.expm1(Math.log1p(-b.linearDamping) * dt)/dt);
+      mp.SetAngularDamping(-Math.expm1(Math.log1p(-b.angularDamping) * dt)/dt);
+      r.linearDamping = b.linearDamping; r.angularDamping = b.angularDamping; r.dt = dt;
+    }
+    if (different(r.v,b.velocity) || different(r.w,b.angularVelocity)) {
+      bodyInterface.SetLinearAndAngularVelocity(r.id, setVec(s.v,b.velocity), setVec(s.w,b.angularVelocity));
+    }
+    if (dynamic && (b.force.x || b.force.y || b.force.z || b.torque.x || b.torque.y || b.torque.z)) {
+      bodyInterface.AddForceAndTorque(r.id,setVec(s.v,b.force),setVec(s.w,b.torque),J.EActivation_Activate);
+    }
+    r.sleep = b.sleepState; r.initialized = true;
+  }
+  function readNative(b, r) {
+    r.moved = b.type !== C.Body.STATIC && r.body.IsActive();
+    if (!r.moved) return;
+    // Validate the entire step before publishing its first transform. A
+    // failed native step leaves every shared body at its last valid pose.
+    const state = r.state, p = r.body.GetPosition(), q = r.body.GetRotation();
+    state[0]=p.GetX(); state[1]=p.GetY(); state[2]=p.GetZ();
+    state[3]=q.GetX(); state[4]=q.GetY(); state[5]=q.GetZ(); state[6]=q.GetW();
+    const v = r.body.GetLinearVelocity(), w = r.body.GetAngularVelocity();
+    state[7]=v.GetX(); state[8]=v.GetY(); state[9]=v.GetZ();
+    state[10]=w.GetX(); state[11]=w.GetY(); state[12]=w.GetZ();
+    for (let i=0;i<state.length;i++) if (!Number.isFinite(state[i]))
+      throw new Error('Jolt produjo un estado inválido en el cuerpo ' + b.id + '.');
+  }
+  function receive(b, r) {
+    if (!r.moved) return;
+    if (b.sleepState === C.Body.SLEEPING) b.wakeUp();
+    const a = r.state;
+    b.position.set(a[0],a[1],a[2]); b.quaternion.set(a[3],a[4],a[5],a[6]);
+    b.velocity.set(a[7],a[8],a[9]); b.angularVelocity.set(a[10],a[11],a[12]);
+    r.p.copy(b.position); r.q.copy(b.quaternion); r.v.copy(b.velocity); r.w.copy(b.angularVelocity);
+    b.aabbNeedsUpdate = true;
+    b.updateInertiaWorld();
+  }
+  function finishPreparation() {
+    updateGravity();
+    progress('Restaurando mecanismos');
+    constraints.sync(world.dt > 0 ? world.dt : 1/60);
+    if (physics.GetNumBodies() !== world.bodies.length) throw new Error('No coincide el número de cuerpos.');
+    stats.initMs = performance.now() - started;
+  }
+  function prepare() {
+    progress('Reconstruyendo cuerpos');
+    topology(); finishPreparation();
+  }
+  async function prepareAsync(yieldFrame) {
+    const bodies = world.bodies.slice();
+    for (let i=0; i<bodies.length; i+=128) {
+      progress('Reconstruyendo cuerpos · ' + i + ' / ' + bodies.length);
+      await yieldFrame();
+      insertBatch(bodies.slice(i,i+128));
+    }
+    finishPreparation();
+  }
+  function step(dt) {
+    published = false;
+    let start = performance.now();
+    topology(); updateGravity();
+    hooks.beforeStep?.(dt);
+    constraints.sync(dt);
+    for (const [b, r] of records) send(b,r,dt);
+    contacts.sync(dt);
+    const syncStart = start;
+    start = performance.now();
+    world.dt = dt;
+    jolt.Step(dt,1);
+    const ended = performance.now();
+    stats.stepMs = ended - start;
+    for (const [b, r] of records) readNative(b,r);
+    published = true;
+    for (const [b, r] of records) receive(b,r);
+    contacts.afterStep(dt);
+    constraints.afterStep(dt);
+    world.clearForces();
+    world.broadphase.dirty = true;
+    world.time += dt;
+    world.stepnumber++;
+    world.dispatchEvent({type:'postStep'});
+    if (world.allowSleep) for (const b of world.bodies) b.sleepTick(world.time);
+    stats.syncMs = (start - syncStart) + performance.now() - ended;
+  }
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    constraints?.dispose();
+    constraints = null;
+    contacts?.dispose();
+    for (const [b, r] of records) remove(b,r);
+    shapes.dispose();
+    for (const obj of Object.values(s)) J.destroy(obj);
+    J.destroy(jolt);
+  }
+  try {
+    contacts = createContacts(ctx);
+    constraints = createConstraints(ctx);
+    return {prepare,prepareAsync,step,dispose,get published(){return published;},metrics:() => ({...stats,wasmBytes:J.HEAP8.buffer.byteLength})};
+  } catch (error) { dispose(); throw error; }
+}

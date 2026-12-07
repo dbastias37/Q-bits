@@ -102,6 +102,9 @@
   }
   function clock(ms){const s=Math.floor(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
   function setText(node,text){if(node.textContent!==text)node.textContent=text;}
+  const engineName=metrics=>(metrics.engine==='jolt'?'Jolt Physics':'Cannon.js')+' '+metrics.version+' · '+metrics.threads+' hilo'+(metrics.threads===1?'':'s');
+  const metric=(n,unit)=>Number.isFinite(n)?n.toFixed(2)+' '+unit:'n/d';
+  const mib=n=>Number.isFinite(n)?metric(n/1048576,'MiB'):'n/d';
   function create(doc,{matter,status}){
     const $=id=>doc.getElementById(id), matterPanel=$('matter-monitor'), tracePanel=$('process-monitor');
     const cells=new Map(), events=[], order=[];
@@ -125,6 +128,8 @@
       setText($('matter-load'),'Masa desplegada '+Number(m.weight.toFixed(2)).toLocaleString('es-CL')+' u · Cargas '+m.cargos);
       const quota=$('matter-quota');quota.hidden=!m.limit;
       if(m.limit)setText(quota,'Cupo del banco '+m.used+' / '+m.limit+' piezas');
+      const physics=root.QBitsPhysics?.metrics?.();
+      if(physics)setText($('matter-engine'),engineName(physics)+' · '+physics.bodies+' cuerpos · '+physics.activeBodies+' activos · '+physics.sleepingBodies+' en reposo · '+physics.constraints+' restricciones · '+physics.contacts+' contactos');
       setText($('matter-contacts'),m.bodies+' cuerpos físicos · '+m.pairs+' pares · '+m.points+' puntos de contacto');
     }
     function showTrace(){
@@ -143,7 +148,14 @@
     // RAF intervals include time spent waiting to present. Keep them separate
     // from physics ticks, render submissions and CPU time.
     let frameIntervals=null,frameIndex=0,frameCount=0,lastFrame=null;
-    function resetCadence(){frameIndex=0;frameCount=0;lastFrame=null;}
+    let draws=0,lastDraw=null,longestDraw=0,lastRenderMs=null;
+    function drawn(time,ms){
+      if(!calls)return;
+      draws++;lastRenderMs=ms;
+      if(lastDraw!==null&&time>lastDraw)longestDraw=Math.max(longestDraw,time-lastDraw);
+      lastDraw=time;
+    }
+    function resetCadence(){frameIndex=0;frameCount=0;lastFrame=null;draws=0;lastDraw=null;longestDraw=0;lastRenderMs=null;}
     doc.addEventListener('visibilitychange',resetCadence);
     function refresh(time){
       if(frameIntervals){
@@ -159,7 +171,15 @@
       if(frameCount){
         const ordered=frameIntervals.slice(0,frameCount).sort();
         const mean=ordered.reduce((sum,ms)=>sum+ms,0)/frameCount,p95=ordered[Math.ceil(.95*frameCount)-1];
-        setText($('process-cadence'),'Bucle RAF '+(1000/mean).toFixed(1)+' Hz · p95 '+p95.toFixed(1)+' ms');
+        const p99=ordered[Math.ceil(.99*frameCount)-1];
+        const drawRate=time>sampleStart?1000*draws/(time-sampleStart):0;
+        setText($('process-cadence'),'Bucle RAF '+(1000/mean).toFixed(1)+' Hz · p95 '+p95.toFixed(1)+' ms · p99 '+p99.toFixed(1)+' ms · media '+metric(mean,'ms')+' · dibujo '+drawRate.toFixed(1)+' FPS · mínimo entre dibujos '+(longestDraw?(1000/longestDraw).toFixed(1)+' FPS':'n/d'));
+        draws=0;longestDraw=0;
+      }
+      const physics=root.QBitsPhysics?.metrics?.();
+      if(physics){
+        setText($('process-engine'),engineName(physics)+' · inicio '+metric(physics.initMs,'ms')+' · creación de cuerpos '+metric(physics.bodyCreationMs,'ms'));
+        setText($('process-physics'),'Paso '+metric(physics.stepMs,'ms')+' · sincronización '+metric(physics.syncMs,'ms')+' · último dibujo CPU '+metric(lastRenderMs,'ms')+' · montón JS '+mib(physics.heapBytes)+' · WASM '+mib(physics.wasmBytes));
       }
       const elapsed=time-sampleStart;sampleStart=time;nextTrace=time+interval;
       latest??=Object.create(null);
@@ -182,7 +202,7 @@
       lastStatus=status();tracePanel.hidden=false;event(time,lastStatus);showTrace();return hit;
     }
     function nextPage(){if(calls){page=(page+1)%pages.length;showTrace();}}
-    return {get visible(){return !!(calls||matterCache);},toggleMatter,toggleTrace,nextPage,refresh,event};
+    return {get visible(){return !!(calls||matterCache);},toggleMatter,toggleTrace,nextPage,refresh,event,drawn};
   }
   const api={create,readMatter};if(typeof module==='object'&&module.exports)module.exports=api;else root.QBitsDiagnostics=api;
 })(typeof window==='object'?window:globalThis);

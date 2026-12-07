@@ -164,3 +164,31 @@ test('the performance checkbox applies on save, discards drafts and resets to em
  settings.open('pause');turnOff();click('settings-save');assert.equal(P.load(store).cubeEmotions,false);assert.equal(t.getVisuals().cubeEmotions,false);
  click('settings-reset');click('settings-save');assert(P.load(store).cubeEmotions);
 });
+
+test('un fallo de almacenamiento durante el cambio conserva el motor, el escenario y los ajustes pendientes',async()=>{
+ const store=storage(),{t,doc,settings,tabs,click,sandbox}=uiSetup(store);
+ const dialog=doc.getElementById('physics-transition');
+ dialog.showModal=()=>{dialog.open=true;};
+ dialog.close=()=>{dialog.open=false;};
+ let release;
+ const ready=new Promise(resolve=>{release=resolve;});
+ sandbox.QBitsPhysics={active:'cannon',async switchTo(engine,progress,beforeCommit){
+  progress('Verificando integridad');await ready;beforeCommit();this.active=engine;
+ }};
+ settings.open('pause');tabs[1].dispatchEvent({type:'click'});
+ const selector=doc.getElementById('pref-physicsEngine');
+ assert.equal(selector.value,'cannon');
+ selector.value='jolt';selector.dispatchEvent({type:'change'});assert.equal(settings.draft.quality,'balanced');
+ const body=t.groups.map(group=>group.body);
+ store.setItem=()=>{throw new Error('Cuota');};
+ click('settings-save');assert.equal(dialog.open,true);
+ settings.requestClose();assert.equal(doc.getElementById('settings-confirm').hidden,true);
+ click('settings-save');release();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(dialog.open,false);assert.equal(sandbox.QBitsPhysics.active,'cannon');
+ assert.equal(P.load(store).physicsEngine,'cannon');assert.equal(settings.draft.physicsEngine,'jolt');
+ assert.match(doc.getElementById('settings-status').textContent,/guardar.*Cannon/);
+ assert(body.every((value,i)=>value===t.groups[i].body));
+ store.setItem=(k,v)=>store.data.set(k,v);
+ click('settings-save');await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(sandbox.QBitsPhysics.active,'jolt');assert.equal(P.load(store).physicsEngine,'jolt');
+});

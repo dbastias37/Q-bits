@@ -20,6 +20,7 @@
   }
   stops.push([loadTime+.45,100]);
   const stages = { physics: 0, code: 0, scene: 0, music: 0, fonts: 0 };
+  let physicsNotice='';
   let ready = false, presentationDone = false, failed = false;
   function update(key, value) {
     stages[key] = Math.max(stages[key], Math.min(1, value));
@@ -30,7 +31,7 @@
     progress.firstElementChild.style.width = valueNow + '%';
     opening?.setProgress(valueNow / 100);
     opening?.setReady(canBegin);
-    if (!failed) message.textContent = quickRequested ? 'Preparando Despertar…' : '';
+    if (!failed) message.textContent = physicsNotice || (quickRequested ? 'Preparando Despertar…' : '');
     benchmark.hidden = !canBegin;
     benchmark.disabled = !canBegin || openingStarted;
     play.hidden = !canBegin;
@@ -65,7 +66,7 @@
     return true;
   }
   window.addEventListener('keydown', event => {
-    if(document.body.dataset.booting!=='true'||failed||event.repeat||event.ctrlKey||event.altKey||event.metaKey)return;
+    if(document.body.dataset.booting!=='true'||window.QBitsSettings?.switching||failed||event.repeat||event.ctrlKey||event.altKey||event.metaKey)return;
     if(event.code!=='Backquote'&&event.key!=='º')return;
     if(['INPUT','TEXTAREA','SELECT'].includes(event.target?.tagName)||event.target?.isContentEditable)return;
     event.preventDefault();event.stopImmediatePropagation();quickRequested=true;
@@ -76,9 +77,10 @@
   function loadScript(path, version) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
+      const physicsUpdate=/\/(diagnostics|game|physics-manager|play-benchmark|preferences|settings)\.js$/.test(path);
       const touchUpdate = /\/(game|touch-navigation|inventory-view)\.js$/.test(path);
       const updated = /\/(footsteps|join-audio|settings|preferences|context-menu|radial-menu|tablet-store)\.js$/.test(path);
-      script.src = path + '?v=' + (version || (touchUpdate ? '20261205-touch-2' : updated ? '20261205-spatial-1' : '20261204-huincha-agarre-2'));
+      script.src = path + '?v=' + (version || (physicsUpdate ? '20261207-jolt-1' : touchUpdate ? '20261205-touch-2' : updated ? '20261205-spatial-1' : '20261204-huincha-agarre-2'));
       script.onload = resolve;
       script.onerror = () => reject(new Error('No se pudo cargar ' + path));
       document.head.append(script);
@@ -202,9 +204,11 @@
       await loadScript('assets/js/trajectory-runtime.js');
       await loadScript('assets/js/trajectory-panel.js');
       await Promise.all(['mentor-tutorial','automation-missions','mission-workshop','mission-workshop-panel','tablet-store','mineral-farm','pneumatic-tubes','tube-planner','inventory-view'].map(name=>loadScript('assets/js/'+name+'.js')));
+      await loadScript('assets/js/physics/physics-manager.js');
       await loadScript('assets/js/game.js');update('code', 1);
       if (!window.QBitsGame) throw new Error('El motor no pudo iniciarse.');
       await QBitsGame.prepare(value => update('scene', value));
+      physicsNotice=await QBitsGame.restorePhysicsPreference();
     })(),
     (async () => {
       await loadScript('assets/js/music.js');

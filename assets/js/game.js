@@ -7738,7 +7738,7 @@ function clearMechanicalRest(){
  sleepingOn.clear();sleepingLoads.clear();
  mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
 }
-function prepareMechanicalRest(dt,physicsWorld){
+function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   if(traceCall)traceCall('prepareMechanicalRest');
  mechanicalRestStep=[];mechanicalRestRefine=false;
  if(!rotors.some(r=>!r.virtualConveyor?.virtual)){for(const [key,record]of mechanicalRestRecords)discardMechanicalRest(key,record,true);return;}
@@ -7754,7 +7754,7 @@ function prepareMechanicalRest(dt,physicsWorld){
    discardMechanicalRest(key,record,true);record=null;
   }
   if(!floorValid)continue;
-  const externalForce=g=>{const b=g.body;return Math.abs(b.force.x-b.mass*world.gravity.x)+Math.abs(b.force.y-b.mass*world.gravity.y)+Math.abs(b.force.z-b.mass*world.gravity.z)>1e-6||b.torque.norm2()>1e-12;};
+  const externalForce=g=>{const b=g.body,m=gravityInForce?b.mass:0;return Math.abs(b.force.x-m*world.gravity.x)+Math.abs(b.force.y-m*world.gravity.y)+Math.abs(b.force.z-m*world.gravity.z)>1e-6||b.torque.norm2()>1e-12;};
   const passive=members.every(g=>g.body.type===CANNON.Body.DYNAMIC&&g.body.allowSleep&&g.body.collisionResponse&&restSupportFriction(g.body)>0&&(g.body.collisionFilterGroup&floor.collisionFilterMask)&&(g.body.collisionFilterMask&floor.collisionFilterGroup)&&!active.has(g)&&!g.route&&!g.haulJob&&!g.blueprintJob&&!g.robotHeld&&!g.robotGrip&&!g.storySocket&&!g.storyFloat&&!g.storyEmerging&&!heldGroups.has(g)&&!g.parts.some(p=>p.mood.flight?.enabled)&&!externalForce(g));
   if(!passive){if(record)discardMechanicalRest(key,record);continue;}
   if(!record){const joints=rotors.filter(r=>!r.virtualConveyor?.virtual&&rotorGroups(r).some(g=>members.includes(g))).map(r=>({r,constraint:r.constraint,a:r.aId,b:r.bId}));record={members,stamps:members.map(restMemberStamp),joints,topology:mechanicalTopologyIndex(),floorStamp,elapsed:0,reference:null,refineUntil:0,refineUsed:false};mechanicalRestRecords.set(key,record);}
@@ -7811,9 +7811,7 @@ function finishMechanicalRest(dt){
 // This Cannon version compares friction force bounds directly to impulse.
 // Match the true torque cap for driven free bodies without changing legacy
 // walking, hauling or unpowered contact behavior elsewhere in the room.
-const solveRotorContacts=world.solver.solve;
-world.solver.solve=function(dt,physicsWorld){
-  if(traceCall)traceCall('solver.solve');
+function prepareContactBehavior(dt,physicsWorld,gravityInForce=true){
  // Narrowphase has replaced/reused the contacts since the pre-step load checks.
  invalidateConveyorContacts();
  // Propagate actual wake events (impact, grabbing, motor start) through the
@@ -7822,7 +7820,7 @@ world.solver.solve=function(dt,physicsWorld){
   for(const member of component)if(member.body.type===CANNON.Body.DYNAMIC&&member.body.sleepState===CANNON.Body.SLEEPING)member.body.wakeUp();
   for(const member of component)mechanicalWakes.delete(member);
  }
- prepareMechanicalRest(dt,physicsWorld);
+ prepareMechanicalRest(dt,physicsWorld,gravityInForce);
  const driven=new Set();for(const rotor of rotors)if(rotor.enabled&&rotor.mount==='wheel')for(const g of rotorConnectedGroups(rotorGroups(rotor)))driven.add(g.body);
  for(const grip of robotGrips.values())if(driven.has(robotGripperHit(grip.id)?.g.body))driven.add(grip.body);
  // Quiet resting contacts stay inelastic. Real impacts keep the selected
@@ -7833,17 +7831,28 @@ world.solver.solve=function(dt,physicsWorld){
  const articulated=new Set();for(const rotor of rotors){const pair=rotorGroups(rotor);if(pair.some(g=>!articulated.has(g.body)))for(const g of rotorConnectedGroups(pair))articulated.add(g.body);}
  for(const g of awakeGroups)if(!(held?.items||[]).some(item=>item.g===g))g.body.angularDamping=articulated.has(g.body)||g.route||g.haulJob||g.blueprintJob||g.parts.some(p=>p.mood.flight?.enabled)?settings.damping:groupAngularDamping(g.parts.length);
  if(story.scene==='lab')settleSupportedGroups(dt,physicsWorld.contacts,driven,articulated);
- const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];
- if(footLimits||productionLimits||skinPairs.size||driven.size)for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
- conveyorImpactConstraints(dt,physicsWorld,this);
- if(feederDrops.size)feederFloorImpacts(dt,this);
+ return driven;
+}
+function articulationSolverBudget(dt,physicsWorld,equationCount){
  // Refinement also keeps a small held chain's hinge pivots together while
  // its hand turns it. Recheck after predictive contacts; large scenes keep 24.
  const heldChain=(held?.items||[]).some(item=>item.orientationGrip?.equations.some(equation=>equation.enabled));
  // Coarse steps and heavier payloads also need refinement across the four hinges.
  const loadedArm=robotGrips.size>0&&robotArms.some(arm=>arm.running&&robotGrips.get(arm.gripperId)?.weight>1);
  const workingArm=loadedArm||dt>1/100&&robotArms.some(arm=>arm.running||arm.jogging);
- const originalIterations=this.iterations;if((mechanicalRestRefine||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&this.equations.length<=256)this.iterations=Math.max(originalIterations,loadedArm&&dt>1/100?144:96);
+ if((mechanicalRestRefine||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&equationCount<=256)return loadedArm&&dt>1/100?144:96;
+ return 0;
+}
+const solveRotorContacts=world.solver.solve;
+world.solver.solve=function(dt,physicsWorld){
+  if(traceCall)traceCall('solver.solve');
+ const driven=prepareContactBehavior(dt,physicsWorld);
+ const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];
+ if(footLimits||productionLimits||skinPairs.size||driven.size)for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
+ conveyorImpactConstraints(dt,physicsWorld,this);
+ if(feederDrops.size)feederFloorImpacts(dt,this);
+ const originalIterations=this.iterations;
+ this.iterations=Math.max(originalIterations,articulationSolverBudget(dt,physicsWorld,this.equations.length));
  try{return solveRotorContacts.call(this,dt,physicsWorld);}finally{this.iterations=originalIterations;for(const [eq,min,max]of changed){eq.minForce=min;eq.maxForce=max;}}
 };
 // Cannon still loops over every passive body for gravity, damping, integration,
@@ -9738,7 +9747,7 @@ function resetSimulationClock(time=null,resetLogic=false){
  if(resetLogic)logicAccumulator=0;
 }
 function simulationSuspended(){
- return !!tubePlanner||!!crawlerEditor||document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
+ return window.QBitsSettings?.switching||window.QBitsPhysics?.busy||!!tubePlanner||!!crawlerEditor||document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
   !!settingsScreen?.isOpen||radialOpen()||!!robotPoseDraft||!!cullingLab.benchmark;
 }
 function stepLogic(dt){
@@ -20719,6 +20728,18 @@ function applyPreferences(next){
  window.QBitsMusic?.setVolume(savedPreferences.volume/100);window.QBitsMusic?.setMuted(!savedPreferences.music);
  restoreSceneProgram();resize();redraw=true;
 }
+function rememberActivePhysics(){
+ const active=window.QBitsPhysics.active;
+ savedPreferences.physicsEngine=active;
+ try{
+  const tx=preferences.transaction(localStorage);
+  tx.draft.physicsEngine=active;tx.save();
+ }catch{/* A browser with read-only preferences still retains the live scenario. */}
+}
+window.addEventListener('qbits-physics-recovery',event=>{
+ rememberActivePhysics();
+ announce(event.detail?.message||'Se recuperó el escenario con Cannon.js.');
+});
 function initSettingsScreen(){
  if(settingsScreen||!window.QBitsSettings)return;
  settingsScreen=window.QBitsSettings.init({capabilities:{anisotropy:surfaceTexture?.maxAnisotropy||1},
@@ -21128,7 +21149,7 @@ function renderScene(time=performance.now(),quietState=null){
  if(playBenchmark?.active)playBenchmark.drawn();
  quietCanvas=null;
  if(traceCall)traceCall('renderScene');
-  const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
+  const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=(measured||traceCall)?performance.now():0;
   paintDirectory(time);
   const buildView=tubePlanner?.view,machineView=crawlerEditor?.view||directoryRoomView(),farmView=farmCinema?farmCameraView():null;
   beginVisibilityFrame(buildView||machineView||farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
@@ -21179,6 +21200,7 @@ function renderScene(time=performance.now(),quietState=null){
    renderVisibility.active=false;renderCounts.active=false;cullingLab.renderView=null;
    if(measured&&!cullingLab.benchmark)cullingLab.gpu?.end();
   }
+  if(traceCall)diagnostics.drawn(time,performance.now()-start);
   if(measured){
    cullingLab.last={cpuMs:performance.now()-start,calls:renderCounts.calls,triangles:renderCounts.triangles,groups:renderVisibility.groups,culled:renderVisibility.culled,pieces:renderVisibility.pieces,hiddenPieces:renderVisibility.hiddenPieces};
    if(!cullingLab.benchmark&&!storySuspended()&&!story.transition){if(cullingLab.lastFrame!==null){const dt=time-cullingLab.lastFrame;if(dt>0){cullingLab.frameSamples.push(dt);if(cullingLab.frameSamples.length>180)cullingLab.frameSamples.shift();}}cullingLab.lastFrame=time;}else cullingLab.lastFrame=null;
@@ -21250,6 +21272,9 @@ function measuredBenchmarkFrame(time){
 }
 function frame(time=performance.now()) {
   if (!running) return;
+  if(window.QBitsSettings?.switching||window.QBitsPhysics?.busy){
+   resetSimulationClock();requestAnimationFrame(frame);return;
+  }
   const quietWidth=quietCanvas?canvas.clientWidth:0,quietHeight=quietCanvas?canvas.clientHeight:0;
   if(touchNavigation?.touch)touchNavigation.sync();
   farmPocketRender();
@@ -21671,6 +21696,7 @@ function createBenchmarkRoom(){
   stopFeed(){for(const f of ceilingFeeders)f.enabled=false;},
   census:()=>({pieces:scenePartCount(),limit:room.partLimit,stations:stations.length,drones:[...flightStates.values()].filter(f=>f.enabled).length,belts:conveyors.filter(c=>c.running).length}),
   resetClock:()=>resetSimulationClock(),dropped:()=>tickStats.droppedSeconds,touch:()=>!!touchNavigation?.touch,
+  conditions:()=>JSON.stringify(['style','resolution','sampling','textureScale','filter','anisotropy','shadows','lighting','culling','dither','bits','jitter','warp','cel','bloom','bloomStrength'].map(key=>visuals[key])),
   device:()=>canvas.width+' × '+canvas.height+' · física '+Math.round(1/FIXED_STEP)+' Hz · límite visual '+(visuals.fps?visuals.fps+' FPS':'libre'),
   leave(){
    resetGameInputs();clearNarrativeScene();stations.length=0;
@@ -25785,6 +25811,43 @@ function leaveFactoryPlant(){
  gameScene('intro');story.started=false;saveSession.labActive=false;saveSession.campaignActive=false;showMain();touchNavigation?.sync();
 }
 
+let joltBeltPairs;
+const joltBeltSkins=new Map();
+window.QBitsPhysics?.attach(world,{
+ solverBudget:(dt,count)=>articulationSolverBudget(dt,world,count),
+ beforeStep:dt=>{
+  prepareContactBehavior(dt,world,false);
+  joltBeltPairs=conveyors.length?conveyorFrictionPairs(world):null;
+  joltBeltSkins.clear();
+  for(const conveyor of conveyors)if(conveyor.surfaces?.length>1){
+   const poses=conveyorSurfacePoses(conveyor);
+   for(const pose of poses)joltBeltSkins.set(pose.surface.shape,{pose,poses});
+  }
+ },
+ // Adjacent plates in a bend occupy overlapping volumes on the same body.
+ // A vertical face inside the neighbouring plate is internal to the union.
+ internalContact:contact=>{
+  const a=joltBeltSkins.get(contact.si),item=a||joltBeltSkins.get(contact.sj);
+  if(!item||Math.abs(item.pose.up.dot(contact.ni))>.05)return false;
+  const body=a?contact.bi:contact.bj,point=add(body.position,a?contact.ri:contact.rj);
+  return item.poses.some(other=>{
+   if(other===item.pose)return false;
+   const local=other.inverse.vmult(sub(point,other.p)),h=other.half;
+   return Math.abs(local.x)<=h.x+.00001&&Math.abs(local.z)<=h.z+.00001&&Math.abs(local.y)<=h.y+.0001;
+  });
+ },
+ pairPolicy:(a,b,material)=>{
+  if(joltBeltPairs?.get(a)?.has(b)||joltBeltPairs?.get(b)?.has(a))material.mCombinedFriction=0;
+ },
+ contactPolicy:(contact,dt,material)=>{
+  if(story.scene==='lab'&&Math.abs(contact.ni.y)>.97&&Math.abs(contact.getImpactVelocityAlongNormal())<.35)material.mCombinedRestitution=0;
+  for(const conveyor of conveyors)if(conveyor.running&&conveyor.speed>=.002&&conveyorSurfaceContact(conveyor,contact)){
+   material.mCombinedFriction=0;break;
+  }
+ },
+ motorImpulse:(equation,impulse)=>{const rotor=motorImpulseObservers.get(equation)?.rotor;if(rotor)rotor.motorImpulse=(rotor.motorImpulse||0)+impulse;}
+});
+
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 window.QBitsGame={
   missions:{enter:enterAutomationMission,snapshot:missionSnapshot,requestMaterial:missionRequestMaterial,prepare:missionPrepare,start:missionStartAttempt,stop:missionStopAttempt,help:missionHelp,restore:missionRestoreCheckpoint,repeatSolo:missionRepeatSolo,demo:missionStartDemo,nextContract:missionNextContract,challenge:missionStartChallenge,leaveChallenge:missionLeaveChallenge,storePlan:missionStorePlan},
@@ -25794,6 +25857,12 @@ window.QBitsGame={
   openBenchmark:()=>playBenchmark.open(),
   quickWake,
   applyPreferences:()=>applyPreferences(savedPreferences),
+  async restorePhysicsPreference(){
+    const preferred=savedPreferences.physicsEngine;
+    if(preferred==='cannon')return '';
+    try{await window.QBitsSettings.switchPhysics(preferred);return '';}
+    catch(error){rememberActivePhysics();return 'Q-bits seguirá con Cannon.js. '+error.message;}
+  },
   async prepare(onProgress=()=>{}){
     if(gamePrepared)return;
     saveSession.preparing=true;
