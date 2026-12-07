@@ -1,5 +1,54 @@
 # Mediciones de la migración física
 
+## Suite completa de la revisión publicada
+
+El mismo árbol de código y pruebas se ejecutó completo con ambos motores en Node. La batería abarca el juego con sus máquinas, pruebas de lógica independientes y casos que construyen Cannon directamente. El adaptador de Jolt utilizó el WASM distribuido con el juego. [Revisión 524bf80](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412)
+
+| Motor | Casos | Aprobados | Fallos | TODO |
+|---|---:|---:|---:|---:|
+| [Cannon](measurements/cannon-524bf80.json.gz) | 2.345 | 2.340 | 0 | 5 |
+| [Jolt](measurements/jolt-524bf80.json.gz) | 2.345 | 2.322 | 18 | 5 |
+
+Con Jolt, 13 casos fallaron al comprobar un resultado observable del juego y 5 al exigir una observación interna propia de Cannon. El registro identifica los nombres, la primera aserción fallida, las ubicaciones y los casos TODO. [Fallos detallados de Jolt](measurements/jolt-524bf80.json.gz)
+
+Por separado, los 13 casos de equivalencia, cambio de motor y ciclo de vida pasaron. La planta entregó los seis identificadores originales y abonó 18 créditos a los 105,0 s con Cannon y 106,6 s con Jolt al ritmo predeterminado de 240 Hz. La prueba histórica del pase amplio llama directamente a un paso de 1/60 s y sigue pendiente con Jolt. [Registro de las 13 pruebas](measurements/mechanisms-524bf80.log.gz)
+
+## Rendimiento del candidato de entrega
+
+Estas mediciones se ejecutaron sobre el [commit 524bf80](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412), con el host compartido también ocupado por las suites amplias. Se usaron 2.000 cubos, 60 Hz de simulación, 150 pasos de calentamiento y tres repeticiones de 60 pasos por motor y escenario. La CPU es la del proceso. «Mundo» mide la física incluida la sincronización. Los percentiles corresponden al paso completo del juego, sin dibujo. RSS incluye el heap. Jolt reservó además una memoria lineal WASM de 128 MiB, incluida en el espacio del proceso. [Datos originales](measurements/final-2000.json.gz)
+
+| Escena | Motor | CPU ms/paso | Mundo ms/paso | Total p95 ms | Total p99 ms | RSS MiB | Heap JS MiB |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Caída | Cannon | 33,33 | 46,03 | 98,97 | 124,17 | 290,41 | 128,78 |
+| Reposo | Cannon | 0,53 | 0,05 | 1,50 | 7,79 | 258,74 | 118,71 |
+| Caída | Jolt | 46,96 | 91,74 | 231,97 | 287,14 | 273,73 | 91,90 |
+| Reposo | Jolt | 1,23 | 0,87 | 5,52 | 15,27 | 260,23 | 106,41 |
+
+Se midió por separado el mismo candidato con cámara en movimiento a 640 × 360, Chromium/SwiftShader y afinidad a dos núcleos lógicos. Cada motor dibujó 90 cuadros en dos sesiones, tras 20 RAF de calentamiento por sesión. La columna «mínimo» es el inverso del intervalo más largo de RAF. Es un ensayo de presentación por software en un host compartido. [Datos del navegador](measurements/final-camera.json.gz)
+
+| Motor | Dibujos/s | Mínimo RAF en Hz | RAF p95 ms | RAF p99 ms | CPU principal ms/RAF |
+|---|---:|---:|---:|---:|---:|
+| Cannon | 1,03 | 0,34 | 2016,60 | 2933,10 | 5,56 |
+| Jolt | 1,13 | 0,41 | 1566,60 | 2466,60 | 9,40 |
+
+## Control pareado anterior de 2.000 piezas
+
+En el [árbol público 2fb6086](https://github.com/dbastias37/Q-bits/commit/2fb608667f4a514aa05fdf322679ab9c884a6b7c) se repitieron la caída y el reposo en el mismo núcleo lógico. La semilla fue 731, la frecuencia 60 Hz y el orden de los motores se invirtió en la segunda repetición. Cada una de las tres repeticiones por motor y escenario arrancó su propio proceso. Se descartaron 150 pasos de calentamiento y se midieron los 60 siguientes. La tabla presenta las medianas de esas repeticiones. «Mundo» incluye el paso físico y su sincronización; «total» incluye el paso del juego. El renderizado se midió por separado. [Muestras por paso y huellas de las fuentes](measurements/paired-2000-current.json.gz)
+
+| Escena | Motor | CPU ms/paso | Mundo ms/paso | Total p95 ms | Total p99 ms | RSS MiB | Heap JS MiB | WASM MiB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Reposo | cannon | 0.50 | 0.04 | 0.78 | 1.44 | 258.15 | 113.66 | — |
+| Reposo | jolt | 1.23 | 0.56 | 4.72 | 8.87 | 258.01 | 121.78 | 128 |
+| Caída | cannon | 30.95 | 31.75 | 58.39 | 116.84 | 290.67 | 129.65 | — |
+| Caída | jolt | 36.97 | 35.55 | 64.13 | 113.37 | 273.20 | 107.34 | 128 |
+
+Se midió la presentación en Chromium sobre el mismo árbol, con SwiftShader a 640 × 360 y cámara en movimiento. Cada motor dibujó 90 cuadros en dos sesiones. Cada sesión descartó 20 RAF de calentamiento y midió 45. El host compartido ejecutaba las suites de regresión; la variación entre sesiones queda registrada. El control previo con menos carga del host se encuentra en el apartado de la revisión 4ad1f48. [Registro del navegador](measurements/paired-2000-camera-current.json.gz)
+
+| Motor | Dibujos/s | Peor RAF (Hz) | RAF p95 ms | RAF p99 ms | CPU principal ms/RAF |
+|---|---:|---:|---:|---:|---:|
+| cannon | 0.97 | 0.29 | 2899.90 | 3416.50 | 5.31 |
+| jolt | 0.86 | 0.32 | 2249.90 | 3133.20 | 8.69 |
+
 ## Referencia de Cannon
 
 En `1783af0899d517c564abe2c71c908b7172e8c8fb`, `node --test --test-concurrency=6 tests/*.test.cjs` ejecutó 2.342 casos. Pasaron 2.337. Los 5 casos que el proyecto ya marcaba `TODO` no produjeron fallos bloqueantes. La suite incluye lógica real y Cannon 0.6.2 con interfaces gráficas y de audio simuladas. Se guardaron por separado las mediciones sobre el commit original de CPU, perfil por función y Chromium. El perfil y el ensayo de tiempos son corridas independientes.
@@ -84,6 +133,15 @@ Estas escenas se ejecutaron con 100 piezas, 60 pasos de calentamiento y tres rep
 | Cubos apilados a intervalos de 9 cm | 1.34 | 0.96 | 7.03 | 3.35 |
 | Creación y eliminación de 32 cuerpos por paso | 3.37 | 6.66 | 8.25 | 18.60 |
 
+### Planta autónoma del menú
+
+La prueba abrió la planta mediante su API del menú con la frecuencia inicial de 240 Hz. La línea completa tuvo 44 cuerpos en los seis ensayos. Tras 1.200 pasos de calentamiento se midieron 1.920 pasos de juego por repetición, tres por motor y en orden alternado. En los primeros 13 segundos simulados, cada prueba emitió dos piezas y registró un traslado. Los tiempos siguientes corresponden al funcionamiento inicial. Los ensayos de equivalencia cubren el pedido entero. [Muestras de la planta](measurements/plant-performance.json.gz) · [Prueba ejecutable](../../tests/physics/plant-benchmark.mjs)
+
+| Motor | CPU ms/paso | Paso de juego p95 ms | Paso de juego p99 ms |
+|---|---:|---:|---:|
+| cannon | 2.53 | 16.04 | 26.49 |
+| jolt | 2.34 | 15.06 | 24.67 |
+
 ## Escena con cámara en movimiento
 
 Con cámara fija, una sala en reposo puede reutilizar su última imagen y producir cero dibujos nuevos durante el intervalo. Para medir dibujo continuo, el mismo juego se ejecutó también con un barrido de cámara determinista de ±0,14 radianes, a igual resolución y sin tocar la física. Cada combinación tuvo 12 RAF de calentamiento y dos repeticiones de 30 RAF. Los intervalos de RAF incluyen la presentación por SwiftShader. [Mediciones con la cámara en movimiento](measurements/paired-camera.json.gz)
@@ -105,7 +163,7 @@ Una sesión de 2.000 piezas con cámara en movimiento agotó el plazo inicial de
 
 ## Contratos de resultado
 
-En la prueba de caída libre se comparan 24 posiciones antes del primer contacto y sus velocidades, con límites definidos de 1 mm y 0,01 m/s. El cubo terminó apoyado en el suelo con los dos motores. La cinta recta llegó al extremo al mismo paso de 60 Hz, a los 2,5667 s. El débito de la batería fue de 0,499200 J con Cannon y 0,499203 J con Jolt. La muñeca inteligente completó su ciclo en 3,783 s con Cannon y 3,867 s con Jolt. La carga quedó a 7,86 mm y 10,22 mm de B, respectivamente, dentro del radio original de 45 mm. En la planta con la frecuencia predeterminada de 240 Hz, una corrida posterior con Jolt registró sus tres traslados, los seis identificadores y 18 créditos a los 104,2 s simulados. El original con Cannon completó a los 105 s.
+En la prueba de caída libre se comparan 24 posiciones antes del primer contacto y sus velocidades, con límites definidos de 1 mm y 0,01 m/s. El cubo terminó apoyado en el suelo con los dos motores. La cinta recta llegó al extremo al mismo paso de 60 Hz, a los 2,5667 s. El débito de la batería fue de 0,499200 J con Cannon y 0,499203 J con Jolt. La muñeca inteligente completó su ciclo en 3,783 s con Cannon y 3,867 s con Jolt. La carga quedó a 7,86 mm y 10,22 mm de B, respectivamente, dentro del radio original de 45 mm. En la planta con la frecuencia predeterminada de 240 Hz, una corrida posterior con Jolt registró sus tres traslados, los seis identificadores y 18 créditos a los 104,2 s simulados. El original con Cannon completó a los 105 s. En la validación posterior con los cambios de reposo, Jolt cerró la misma planta a los 106,6 s y soltó la carga de la muñeca a 9,86 mm de B. Los débitos de la cinta y sus tiempos de llegada se reprodujeron. [Registro de los escenarios pareados](measurements/mechanisms-524bf80.log.gz)
 
 En un primer pase de las suites de la rama de trabajo con el adaptador de Jolt se ejecutaron 2.344 casos, con 2.236 aprobados, 103 fallidos y 5 TODO. Entre ellos había pruebas de física real, pruebas de JS independientes, pruebas que inspeccionan detalles internos exclusivos de Cannon y errores de instrumentación. El archivo incluye la ubicación y el nombre de cada fallo. Los resultados pertenecen a las huellas de versión guardadas en él. [Primer pase completo](measurements/jolt-full.json.gz)
 
@@ -114,6 +172,35 @@ En el árbol público `52e30ed` el runner de Jolt registró 2.338 resultados. Pa
 En el mismo árbol, la suite original con Cannon registró 2.344 casos, 2.339 aprobados, 0 fallos y 5 TODO. [Segunda ejecución completa de Cannon](measurements/cannon-release.json.gz)
 
 Se repitieron los 75 casos que habían fallado en esa revisión, con las correcciones posteriores del adaptador y la misma condición de identidad en la prueba de muñeca. Pasaron 44 y 31 siguieron fallando. Esta repetición focalizada incluye contratos del juego y detalles de implementación de Cannon. Entre los pendientes observados están el paso de una carga por las tres entradas/salidas del acoplador con extensiones, un arrastre simultáneo con giro contra pared delgada y el segundo corte de piezas sobre cinta. [Repetición de 75 casos](measurements/recheck.json.gz)
+
+## Verificación de las correcciones
+
+En cada revisión, ambos motores ejecutaron los mismos archivos del juego y de las pruebas. El manifiesto incluye las huellas de los recursos, los tests y el HTML, con el algoritmo de cálculo. La plantilla de pruebas montó el WASM real de Jolt en cada mundo del juego. Los casos de lógica que no crean un mundo físico y los que instancian Cannon directamente cuentan en el total histórico.
+
+| Fuentes archivadas | Motor | Casos | Aprobados | Fallos | TODO |
+|---|---|---:|---:|---:|---:|
+| [Antes de corregir el apoyo de cargas](measurements/sources-verified.json.gz) | [cannon](measurements/cannon-verified.json.gz) | 2.344 | 2.339 | 0 | 5 |
+| [Antes de corregir el apoyo de cargas](measurements/sources-verified.json.gz) | [jolt](measurements/jolt-verified.json.gz) | 2.344 | 2.299 | 40 | 5 |
+| [Con apoyo de cargas y alimentadores](measurements/sources-confirmed.json.gz) | [cannon](measurements/cannon-confirmed.json.gz) | 2.345 | 2.340 | 0 | 5 |
+| [Con apoyo de cargas y alimentadores](measurements/sources-confirmed.json.gz) | [jolt](measurements/jolt-confirmed.json.gz) | 2.345 | 2.313 | 27 | 5 |
+
+En la primera de estas dos revisiones, de los 40 fallos de Jolt, 10 aserciones medían directamente la implementación de Cannon. Cinco interceptaban GSSolver para observar impactos, tres examinaban sus ecuaciones de fricción, una contaba invocaciones de su broadphase y otra exigía que la optimización de lógica conservara un lote dormido. En 29 casos falló un contrato observable del juego. Otro caso rechazó un cuerpo dinámico con masa cero que la referencia aceptaba. Cada registro conserva la aserción que detuvo el caso y su clasificación. [Detalle de Jolt](measurements/jolt-verified.json.gz)
+
+En la revisión con apoyo de cargas y alimentadores, 17 aserciones fallaron al comprobar resultados del juego, 10 al observar detalles específicos de Cannon y 0 al adaptar entradas del escenario. Las dos revisiones se identifican por sus fuentes, ya que incluyen cambios posteriores al commit base de cada manifiesto. [Detalle de Jolt](measurements/jolt-confirmed.json.gz)
+
+### Rozamiento de las piezas y caída desde el techo
+
+En una prueba A/B, un cubo arrancó a 1 m/s junto a una placa de ocho piezas. Tras 0,75 s quedó a +0,86 mm de su origen horizontal con Cannon, a +71,18 mm con el adaptador anterior y a −2,89 mm tras aplicar al contacto con el suelo el presupuesto de fricción del juego. En las cinco suites de colocación, cargas, alimentadores, orugas y corte, esta última variante mejoró de 82 a 84 aprobados de 87, incluida la carga restaurada de una pinza. [Comparación de las variantes](measurements/friction-ab.json.gz)
+
+La caída vertical desde un alimentador produce contactos inelásticos en cada vértice de apoyo en Cannon. Se comprobó la proyección del centro sobre la cara de contacto para reproducir el apoyo cuando el barrido continuo de Jolt reporta únicamente una esquina. A 60, 120 y 240 Hz, con cuatro perfiles soltados desde tres metros, Jolt acumuló 0,93 s de reposo para el cubo y la pirámide, y 1,00 s para el tetraedro y el acoplador. En el perfil de 60 Hz se reprodujo el tiempo de Cannon. [Ensayo de los cuatro perfiles](../../tests/ceiling-feeder.test.cjs)
+
+### Tracción de ruedas y giro con orugas
+
+Dos ruedas cuadradas sin oruga impulsaron el mismo chasis durante tres segundos. Cannon lo desplazó −0,58 mm. El adaptador anterior avanzó 473,75 mm. Al distribuir el presupuesto de fricción según la masa de las ruedas y sus puntos de apoyo, Jolt avanzó 144,85 mm en el ensayo con corrección de velocidad de impacto. El límite histórico para esta configuración es 200 mm. Un ensayo separado localizó una diferencia en el giro del chasis de nueve ejes a 120 Hz. Enviar a Jolt las correcciones de posición de los ejes de la oruga recuperó ambos giros, la espera y la marcha atrás. Los 23 casos de orugas pasaron en conjunto. [Comparación de ruedas y proyección de ejes](measurements/wheel-ab.json.gz)
+
+### Revalidación posterior de los 27 fallos
+
+Sobre una nueva copia de las fuentes, se repitieron exclusivamente los casos que habían fallado en el pase amplio. Pasaron 10 y fallaron 17. De los fallos de esta repetición, 12 se produjeron en aserciones sobre resultados del juego y 5 en comprobaciones internas de Cannon. El listado identifica el punto exacto donde se detuvo cada caso. [Resultados de los 27 casos](measurements/confirmed-recheck.json.gz) · [Fuentes de la repetición](measurements/sources-recheck.json.gz)
 
 ## Reproducción y datos
 

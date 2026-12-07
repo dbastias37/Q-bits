@@ -8,9 +8,11 @@ Desde la raíz del repositorio, `python3 -m http.server 8080` sirve el mismo jue
 
 ## Estado de la entrega
 
-La implementación está en la [PR 115](https://github.com/dbastias37/Q-bits/pull/115), en borrador. Se verificó la versión pública en Chromium en el [sitio de Render](https://q-bits.onrender.com). Respondió HTTP 200, mostró el menú, cargó Cannon.js 0.6.2 y terminó el arranque sin errores de consola. El HTML publicado coincidió con el del commit de referencia. La selección de Jolt y su recuperación se comprobaron en la versión de la rama servida por HTTP. La publicación en producción queda pendiente de las diferencias funcionales documentadas.
+El [commit de código sometido a la verificación final](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412) se encuentra en la [PR 115](https://github.com/dbastias37/Q-bits/pull/115), en borrador. Se verificó la versión pública en Chromium en el [sitio de Render](https://q-bits.onrender.com). Respondió HTTP 200, mostró el menú, cargó Cannon.js 0.6.2 y terminó el arranque sin errores de consola. El HTML publicado coincidió con el del commit de referencia. Render devolvió HTTP 200 y `application/wasm` para `assets/physics/contact-sweep.wasm`. La respuesta de producción carecía de COOP/COEP. La selección de Jolt y su recuperación se comprobaron en la versión de la rama servida por HTTP. La publicación en producción queda pendiente. En la misión C, las piezas se acumularon en la rampa y la bandeja recibió siete de diez pares antes de que se agotara la batería. También se reprodujeron diferencias de agarre junto a un panel y de despertar por impacto.
 
-En el banco de la planta autónoma, a los 240 Hz predeterminados, ambos motores entregaron las mismas seis piezas en tres traslados y abonaron 18 dodecaedros. Cannon completó en 105 segundos simulados y Jolt en 104,2. En el ensayo con 2.000 cubos y cámara en movimiento, Chromium con SwiftShader dibujó 4,76 y 4,78 cuadros por segundo. El informe de rendimiento identifica el árbol y el entorno de cada medición, incluye tamaños de muestra, percentiles y memoria, y distingue el tiempo del juego del tiempo en WASM. [Mediciones](PHYSICS_BENCHMARKS.md)
+En la suite final de 2.345 pruebas, Cannon aprobó 2.340. Jolt aprobó 2.322 y presentó 18 fallos. Ambos conservaron cinco TODO. Las trece pruebas adicionales de equivalencia, recuperación y liberación de memoria pasaron. A los 240 Hz predeterminados, la planta entregó las mismas seis piezas en tres traslados y abonó 18 dodecaedros. Terminó a los 105,0 segundos simulados con Cannon y a los 106,6 con Jolt.
+
+En la caída de 2.000 cubos a 60 Hz, el tiempo de CPU por paso fue de 33,33 ms para Cannon y 46,96 ms para Jolt. En reposo bajó a 0,53 y 1,23 ms. Con la cámara en movimiento, Chromium con SwiftShader dibujó 1,03 y 1,13 cuadros por segundo en el último pase. El host compartido ejecutaba las suites completas. En una pasada anterior con menos carga se midieron 4,76 y 4,78. [Mediciones, percentiles y memoria](PHYSICS_BENCHMARKS.md)
 
 ## Archivos de la integración
 
@@ -21,7 +23,7 @@ En el banco de la planta autónoma, a los 240 Hz predeterminados, ambos motores 
 | Creados | `assets/vendor/jolt/runtime.mjs`, sus dos distribuciones oficiales JS/WASM y `LICENSE` | Carga local, versión fijada, recursos del runtime y licencia. |
 | Modificados | `index.html`, `assets/css/settings.css`, `assets/js/boot.js`, `settings.js`, `preferences.js` | Selector en la configuración existente, persistencia, bloqueo de interacción y presentación de fallos. |
 | Modificados | `assets/js/game.js`, `diagnostics.js`, `play-benchmark.js` | Conexión al único reloj del juego, políticas mecánicas compartidas, paneles F2/F3 y comparación en el banco. |
-| Modificados | `tests/game-harness.cjs`, `benchmark-cpu-browser.cjs`, `boot.test.cjs`, `preferences.test.cjs`, `robot-wrist-sensor.test.cjs` | Selección de motor bajo prueba, tiempos de navegador y mensajes de error de identidad en la pinza. |
+| Modificados | `tests/game-harness.cjs`, `benchmark-cpu-browser.cjs`, `boot.test.cjs`, `preferences.test.cjs`, `robot-wrist-sensor.test.cjs`, `rotor-energy-integration.test.cjs`, `mechanical-floor-impact.test.cjs` | Selección de motor bajo prueba, tiempos de navegador, identidad de la pinza, energía bajo carga y contacto antes del impulso de rebote. |
 | Creados | `tests/physics/` | Banco pareado, escenas comparables, precarga de Jolt para las pruebas originales, transición, ciclo de memoria, navegador y control de workers. |
 | Creados o actualizados | `docs/physics/`, `docs/ESTADO_PROYECTO.md`, `THIRD_PARTY_NOTICES.md` | Auditoría, matriz por mecanismo, mediciones comprimidas, estado de continuidad y atribución. |
 
@@ -48,6 +50,8 @@ La distribución de Q-bits tiene SHA-256 `7633532c35f0555573fc5ed8605341cac8777f
 | `conveyorImpactConstraints`, `feederFloorImpacts`, `walkingFootFriction`, `productionContactFriction` | Contactos predictivos y límites tangenciales propios de transportadores, alimentación, marcha y producción. Son casos de equivalencia que exigen pruebas por mecanismo. |
 | `stepPhysics`, `stepSimulation`, `advanceSimulation` | Secuencian fuerzas, motores, gasto de energía, contactos, sensores y eventos. La configuración existente admite 60, 120 y 240 Hz y el valor inicial es 240 Hz. |
 | `settings`, `freshLabDefaults`, `rotor-power.js`, `propeller-power.js`, `lab-room.js` | Fuentes de parámetros originales. El cubo mide 0,09 m. El banco inicia con gravedad 9,8 m/s², fricción 0,38 y restitución 0,12. La sala admite hasta 2.000 piezas. |
+
+El inventario estático conserva la huella de los 75 módulos JavaScript originales. Para los módulos del juego enumera 274 referencias directas a Cannon y 279 accesos directos al objeto `world`, con archivo, línea y función contenedora. También registra 597 declaraciones constantes con valor numérico literal o expresión estructurada corta y los posibles llamadores transitivos por nombre dentro de cada módulo. Las relaciones a través de listeners, referencias de objetos o llamadas dinámicas se contrastaron con las pruebas del juego. El registro incluye los textos originales de las expresiones para poder revisar unidades y valores. [Inventario de la referencia](measurements/original-source-inventory.json.gz)
 
 ## Distribución web y Windows
 
