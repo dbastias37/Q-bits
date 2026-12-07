@@ -86,7 +86,20 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     }
   }
   const shapes = createShapeStore(J, C, s);
-  const ctx = {J, C, world, physics, bodyInterface, scale:1, native:b => records.get(b)?.body,
+  let callbackError;
+  // A JS exception must not unwind the native solver while its bodies are
+  // locked. Finish the update and surface the error before publishing poses.
+  function guardCallback(callback, fallback) {
+    return (a,b,c,d) => {
+      if (callbackError) return fallback;
+      try { return callback(a,b,c,d); }
+      catch (error) {
+        callbackError = error instanceof Error ? error : new Error(String(error));
+        return fallback;
+      }
+    };
+  }
+  const ctx = {J, C, world, physics, bodyInterface, guardCallback, scale:1, native:b => records.get(b)?.body,
     lookupNative:pointer => pointers.get(pointer), readVector, solverBudget:hooks.solverBudget, coldStartBodies:hooks.coldStartBodies, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
   let constraints, contacts, disposed = false, published = false;
   const stats = {version, threads:1 + workers, stepMs:0, syncMs:0, bodyCreationMs:0, initMs:0};
@@ -391,7 +404,9 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     const syncStart = start;
     start = performance.now();
     world.dt = dt;
+    callbackError = null;
     jolt.Step(dt,collisionSteps);
+    if (callbackError) throw callbackError;
     const ended = performance.now();
     stats.stepMs = ended - start;
     const active = physics.GetNumActiveBodies(J.EBodyType_RigidBody);

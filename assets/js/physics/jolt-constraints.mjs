@@ -1,6 +1,6 @@
 // Q-bits' patched Cannon solver clamps accumulated impulse. Jolt motors take
 // force or torque per second. The conversion therefore uses the actual substep.
-export function createConstraints({J, C, world, physics, native, motorImpulse, solverBudget, coldStartBodies, scale = 1}) {
+export function createConstraints({J, C, world, physics, guardCallback, native, motorImpulse, solverBudget, coldStartBodies, scale = 1}) {
   const records = new Map();
   let releasedArticulation = false, stepListener;
   const activeMotors = [];
@@ -130,13 +130,13 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
     if (motorImpulse && steps > 1 && activeMotors.length) {
       if (stepListener) return;
       stepListener = new J.PhysicsStepListenerJS();
-      stepListener.OnStep = pointer => {
+      stepListener.OnStep = guardCallback(pointer => {
         const context = J.wrapPointer(pointer,J.PhysicsStepListenerContext);
         if (context.mIsFirstStep) return;
         // At the start of the next substep the previous motor impulse is
         // complete. The last one is collected after the native update returns.
         for (const r of activeMotors) r.partialImpulse += r.items[0].handle.GetTotalLambdaMotor();
-      };
+      });
       physics.AddStepListener(stepListener);
     } else if (stepListener) {
       physics.RemoveStepListener(stepListener); J.destroy(stepListener); stepListener = null;

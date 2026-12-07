@@ -3,10 +3,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createRequire} from 'node:module';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 const require = createRequire(import.meta.url);
 const C = require('../../assets/js/cannon.min.js');
 
-function manager() {
+function manager(hooks = {}) {
   const win = new EventTarget();
   globalThis.window = win;
   globalThis.CANNON = C;
@@ -22,7 +24,7 @@ function manager() {
   floor.quaternion.setFromEuler(-Math.PI/2,0,0);
   body.position.set(.1,2,0); body.velocity.set(.2,.3,-.1); body.angularVelocity.set(.1,.2,.3);
   world.addBody(floor); world.addBody(body);
-  win.QBitsPhysics.attach(world,{});
+  win.QBitsPhysics.attach(world,hooks);
   return {physics:win.QBitsPhysics,world,body,floor,win};
 }
 function pose(b) {
@@ -133,4 +135,41 @@ test('a throwing collision listener keeps the published step, consumes force and
   assert.equal(post,2);
   assert.equal(world.stepnumber,before+2);
   assert(Number.isFinite(body.position.y));
+});
+
+const contactFailure='a throwing native material callback releases the solver and allows another Jolt world';
+test(contactFailure,async()=>{
+  // A JS exception unwinding WASM can leave a native body locked forever.
+  // Bound that failure in an independent process, including adapter disposal.
+  if (process.env.QBITS_CONTACT_FAILURE_CHILD !== '1') {
+    const result=spawnSync(process.execPath,['--test-name-pattern='+contactFailure,fileURLToPath(import.meta.url)],{
+      env:{...process.env,QBITS_CONTACT_FAILURE_CHILD:'1',NODE_TEST_CONTEXT:''},
+      timeout:10000,killSignal:'SIGKILL',encoding:'utf8'
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status,0,result.stderr+result.stdout);
+    return;
+  }
+  let fail=true, calls=0, recoveries=0;
+  const {physics,world,body,win}=manager({contactPolicy(){
+    calls++;
+    if(fail)throw Error('material callback failed');
+  }});
+  body.position.set(0,.044,0); body.velocity.set(0,-.1,0);
+  win.addEventListener('qbits-physics-recovery',()=>{ recoveries++; });
+  await physics.switchTo('jolt');
+  const before=world.stepnumber;
+  world.step(1/60);
+  assert.equal(physics.active,'cannon');
+  assert.equal(world.stepnumber,before+1);
+  assert.equal(calls,1);
+  assert.equal(recoveries,1);
+  fail=false;
+  body.position.set(0,.044,0); body.velocity.set(0,-.1,0);
+  await physics.switchTo('jolt');
+  world.step(1/60);
+  assert.equal(physics.active,'jolt');
+  assert(calls>1);
+  assert.equal(world.stepnumber,before+2);
+  await physics.switchTo('cannon');
 });

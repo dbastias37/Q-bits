@@ -1,6 +1,6 @@
 // Jolt reports native contacts while bodies are locked. Copy the manifold here
 // and deliver the game's JS events only after native Step has returned.
-export function createContacts({J, C, world, physics, lookupNative, readVector, contactPolicy, pairPolicy, internalContact, scale = 1}) {
+export function createContacts({J, C, world, physics, guardCallback, lookupNative, readVector, contactPolicy, pairPolicy, internalContact, scale = 1}) {
   const listener = new J.ContactListenerJS();
   const disabled = new Set(), waking = new Set();
   const constrained = new Set();
@@ -38,11 +38,11 @@ export function createContacts({J, C, world, physics, lookupNative, readVector, 
       (b.collisionFilterGroup & a.collisionFilterMask) !== 0 && (!disabled.size || !disabled.has(key(a.id,b.id)));
   }
 
-  listener.OnContactValidate = (p1, p2) => {
+  listener.OnContactValidate = guardCallback((p1, p2) => {
     const a = lookupNative(p1)?.source, b = lookupNative(p2)?.source;
     return allowed(a, b) ? J.ValidateResult_AcceptAllContactsForThisBodyPair :
       J.ValidateResult_RejectAllContactsForThisBodyPair;
-  };
+  }, J.ValidateResult_RejectAllContactsForThisBodyPair);
 
   function manifoldKey(a, subA, b, subB) {
     return a + ':' + subA + '/' + b + ':' + subB;
@@ -158,15 +158,14 @@ export function createContacts({J, C, world, physics, lookupNative, readVector, 
     if (written) current.set(manifoldId, contacts);
     else current.delete(manifoldId);
   }
-  listener.OnContactAdded = copyContact;
-  listener.OnContactPersisted = copyContact;
-  listener.OnContactRemoved = pointer => {
+  listener.OnContactAdded = listener.OnContactPersisted = guardCallback(copyContact);
+  listener.OnContactRemoved = guardCallback(pointer => {
     const pair = J.wrapPointer(pointer, J.SubShapeIDPair);
     const id = manifoldKey(pair.GetBody1ID().GetIndexAndSequenceNumber(), pair.GetSubShapeID1().GetValue(),
       pair.GetBody2ID().GetIndexAndSequenceNumber(), pair.GetSubShapeID2().GetValue());
     const old = current.get(id);
     if (old) { for (const c of old) pool.push(c); current.delete(id); }
-  };
+  });
   physics.SetContactListener(listener);
 
   return {
