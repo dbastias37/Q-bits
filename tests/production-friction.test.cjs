@@ -28,9 +28,20 @@ function begin(game,level=20){
  return s;
 }
 function campaign(){
- const game=createGame({graphics:false,gameSource:source});
+ // Read the actual Jolt ContactSettings passed to its manifold solver. Jolt
+ // multiplies this coefficient by the solved normal impulse and has no
+ // Cannon tangent-equation pool to inspect or restore.
+ const probe={};
+ const game=createGame({graphics:false,gameSource:source,physics:{attach(world,hooks){
+  const policy=hooks.contactPolicy;
+  hooks.contactPolicy=(contact,dt,material,first)=>{
+   const base=material.mCombinedFriction;
+   policy(contact,dt,material,first);
+   probe.contact?.(contact,material,base,first,dt);
+  };
+ }}});
  game.t.applyPreferences({physicsHz:60,shadows:'off',music:false,guideVoice:false,footsteps:false,joinSounds:false});
- return {...game,s:begin(game)};
+ return {...game,s:begin(game),probe,jolt:game.sandbox.QBitsPhysics?.active==='jolt'};
 }
 function releaseMaterial(game,role,x,y=game.s.surface+.045){
  const {t,sandbox,s}=game,entries=Array.from({length:role==='package'?2:1},()=>sandbox.QBitsProduction.release(s.ledger));
@@ -71,13 +82,22 @@ test('a flat package starts sliding at 60 Hz with the original torque and four s
  for(const x of [-.8,-1.2,-1.6])releaseMaterial(game,'raw',x);
  const ids=Array.from(pack.parts,p=>p.id),start=pack.body.position.x;
  let supported=false,maxForce=0,maxTorque=0,minY=Infinity;
- const stop=inspectSolver(game,world=>{
+ const observe=world=>{
   supported ||= world.contacts.filter(c=>pair(c,s.surfaceBody,pack.body)).length>=4;
   maxForce=Math.max(maxForce,Math.abs(pack.body.force.x));
- });
+ };
+ const stop=game.jolt?()=>{delete game.probe.contact;}:inspectSolver(game,observe);
+ if(game.jolt)game.probe.contact=(c,material)=>{
+  if(pair(c,s.surfaceBody,pack.body)){
+   assert(Math.abs((c.bi===s.surfaceBody?c.ni.y:-c.ni.y)-1)<.01);
+   assert.equal(material.mCombinedFriction,Math.fround(t.world.defaultContactMaterial.friction));
+   maxForce=Math.max(maxForce,Math.abs(pack.body.force.x));
+  }
+ };
  try{
   for(let i=0;i<72;i++){
    t.advanceSimulation(DT);maxTorque=Math.max(maxTorque,s.rotor.actualTorque);
+   if(game.jolt)supported ||= t.world.contacts.filter(c=>c.enabled&&pair(c,s.surfaceBody,pack.body)).length>=4;
    minY=Math.min(minY,t.bounds(pack).min.y);
    assert(!s.failed,s.reason);
   }
@@ -99,7 +119,7 @@ test('packing-line friction leaves obstacles, side contacts and unrelated bodies
  const oldBatch=t.makeGroup([{id:t.allocateUnitId(),weight:.5,p:t.V(-.9,s.surface+.045,s.z),q:t.Q(),
   mood:{energy:1,production:{batch:s.batch+'-retired',kind:'A',role:'raw'}}}]);
  const seen={support:false,obstacle:false,lateral:false,ordinary:false,oldBatch:false};
- const stop=inspectSolver(game,(world,before)=>{
+ const stop=game.jolt?()=>{delete game.probe.contact;}:inspectSolver(game,(world,before)=>{
   for(const eq of world.frictionEquations){
    const [min,max]=before.get(eq),support=pair(eq,s.surfaceBody,pack.body);
    if(support){seen.support=true;assert(eq.maxForce<max);}
@@ -113,14 +133,66 @@ test('packing-line friction leaves obstacles, side contacts and unrelated bodies
    if(pair(eq,s.surfaceBody,oldBatch.body))seen.oldBatch=true;
   }
  });
+ if(game.jolt)game.probe.contact=(c,material,base,first,dt)=>{
+  if(!first||!c.enabled)return;
+  const upper=c.bi===s.surfaceBody?c.ni.y:-c.ni.y;
+  if(pair(c,s.surfaceBody,pack.body)){seen.support=true;assert(upper>.99);}
+  else if(pair(c,blocker,pack.body)){seen.obstacle=true;assert(Math.abs(c.ni.x)>.99);}
+  else if(pair(c,s.surfaceBody,lateral.body)){seen.lateral=true;assert(Math.abs(upper)<.01);}
+  else if(pair(c,s.surfaceBody,oldBatch.body))seen.oldBatch=true;
+  else if(pair(c,s.surfaceBody,ordinary.body)){
+   // Ordinary loose cubes retain the game's separate static-contact policy.
+   seen.ordinary=true;
+   const gravity=t.world.gravity.norm(),approach=c.getImpactVelocityAlongNormal();
+   assert.equal(material.mCombinedFriction,Math.fround(base*gravity/Math.max(approach,gravity*dt)));
+   return;
+  }else return;
+  assert.equal(material.mCombinedFriction,base);
+ };
  try{for(let i=0;i<60;i++)contactStep(game);}finally{stop();}
- assert.deepEqual(seen,{support:true,obstacle:true,lateral:true,ordinary:true,oldBatch:true},'all exclusion cases must create real Cannon friction equations');
+ assert.deepEqual(seen,{support:true,obstacle:true,lateral:true,ordinary:true,oldBatch:true},'all support and exclusion cases must create real solver contacts');
  assert(pack.body.position.x<.11,'the powered package cannot pass through the real obstacle');
  assert(t.bounds(pack).max.x<.149,'the original obstacle contact still stops its geometry');
 });
 
 test('reset and scene changes retire packing supports, and pooled limits survive a solver exception',()=>{
  const game=campaign(),{t,sandbox}=game;
+ if(game.jolt){
+  const observed=new Set(),oldSurface=game.s.surfaceBody,oldBatch=game.s.batch;
+  const watch=()=>{
+   observed.clear();
+   game.probe.contact=(c,material,base,first)=>{
+    if(!first||!c.enabled)return;
+    const surface=game.s.surfaceBody,body=c.bi===surface?c.bj:c.bj===surface?c.bi:null;
+    if(body?.qubitGroup?.parts.some(p=>p.mood.production)&&(c.bi===surface?c.ni.y:-c.ni.y)>.99){
+     assert.equal(material.mCombinedFriction,base);
+     assert.equal(base,Math.fround(t.world.defaultContactMaterial.friction));observed.add(body);
+    }
+   };
+  };
+  const checkSupport=(role)=>{
+   const group=releaseMaterial(game,role,.2);watch();contactStep(game);
+   assert(observed.has(group.body),'the new material has a real upper support');return group.body;
+  };
+  const oldPackage=checkSupport('package');
+  assert(t.resetProduction());assert.notEqual(game.s.batch,oldBatch);assert(t.startProduction());
+  for(let i=0;i<24;i++)t.advanceSimulation(DT);
+  const nextPackage=checkSupport('package');
+  assert(!observed.has(oldPackage)&&!t.world.bodies.includes(oldPackage));
+  game.s=begin(game,19);assert(!t.world.bodies.includes(oldSurface));checkSupport('raw');
+  assert(!observed.has(nextPackage)&&!t.world.bodies.includes(nextPackage));
+  game.s=begin(game,20);assert.notEqual(game.s.surfaceBody,oldSurface);
+  const pack=releaseMaterial(game,'package',.2),failure=new Error('injected native contact callback failure');
+  game.probe.contact=(c,material,base,first)=>{
+   if(first&&pair(c,game.s.surfaceBody,pack.body)){
+    assert.equal(material.mCombinedFriction,base);material.mCombinedFriction=0;throw failure;
+   }
+  };
+  assert.throws(()=>contactStep(game),error=>error===failure);
+  watch();contactStep(game);
+  assert(observed.has(pack.body),'the next native solve rebuilds the original material after the exception');
+  return;
+ }
  releaseMaterial(game,'package',.2);contactStep(game);
  assert(sandbox.__productionContactTest.limits(t.world,DT)?.size>0);
  const oldSurface=game.s.surfaceBody,oldBatch=game.s.batch;

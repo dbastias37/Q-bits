@@ -58,3 +58,41 @@ test('depleting one rotor does not skip another motor\'s energy bill or recharge
  assert(second.power.drainPerSide>0);
  for(const [i,value]of energies(t,second).entries())assert(Math.abs(value-(.6-(i?second.power.drainB:second.power.drainA)))<1e-12,'both active batteries pay exactly their own model draw without passive recovery');
 });
+
+test('turning an unrelated held arm preserves motor metering and the force applied to a distant body',()=>{
+ function measure(holdArm){
+  const {t,sandbox}=lab(),hz=60,dt=1/hz;
+  sandbox.document.querySelector('#panel').hidden=true;
+  t.applyPreferences({...sandbox.QBitsPreferences.defaults(),physicsHz:hz});
+  t.settings.gravity=0;t.world.gravity.set(0,0,0);
+  const rotor=t.spawnRotor(t.V(3,1,0),{mount:'fixed'});
+  assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(),t.V(0,2,0)));
+  const puck=t.addQubit([5,2,0]).body;
+  assert(t.configureRotor(rotor,{enabled:true}));
+  if(holdArm){
+   const group=t.rotorPart(t.robotArms[0].gripperId).g;
+   t.grabQubit({g:group,part:group.parts[0],point:group.body.position.clone(),distance:1});
+   const hand=t.getHeld();assert(hand);
+   const turn=t.Q();turn.setFromAxisAngle(t.V(0,1,0),-.3);
+   t.keys.add('ShiftLeft');hand.rotation=turn.mult(hand.initialRotation);
+  }
+  const samples=[];
+  for(let i=0;i<6;i++){
+   if(holdArm&&i===3){t.keys.clear();t.releaseQubit();}
+   const clock=t.world.stepnumber,gameTime=t.getSimTime();
+   puck.force.y+=puck.mass;
+   t.stepPhysics(dt);
+   assert.equal(t.world.stepnumber-clock,1);
+   assert(Math.abs(t.getSimTime()-gameTime-dt)<1e-10);
+   samples.push({torque:rotor.actualTorque,rpm:rotor.actualRpm,vy:puck.velocity.y});
+  }
+  return samples;
+ }
+ const reference=measure(false),held=measure(true);
+ for(let i=0;i<reference.length;i++){
+  assert(reference[i].torque>.001);
+  assert(Math.abs(held[i].torque-reference[i].torque)<reference[i].torque*.01);
+  assert(Math.abs(held[i].rpm-reference[i].rpm)<.001);
+  assert(Math.abs(held[i].vy-reference[i].vy)<.0001);
+ }
+});

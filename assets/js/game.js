@@ -6626,7 +6626,11 @@ function wakeRestingConveyorLoads(conveyor){
   const box={min:body.aabb.lowerBound,max:body.aabb.upperBound},near=skins.filter(s=>boundsOverlap(box,s));
   if(!near.length)continue;
   const surfaces=body.qubitGroup?rigidQueryPoses(body.qubitGroup,body.position,body.quaternion):[cargoPose(body.cargoRef)];
-  if(surfaces.some(p=>near.some(s=>obbOverlap(p,s.pose,0))))body.wakeUp();
+  if(surfaces.some(p=>near.some(s=>obbOverlap(p,s.pose,0)))){
+   // The belt starts moving the supports under every layer of this stack.
+   wakeSleepingLoads(body);
+   body.wakeUp();
+  }
  }
 }
 function startConveyor(conveyor){
@@ -7738,7 +7742,7 @@ function clearMechanicalRest(){
  sleepingOn.clear();sleepingLoads.clear();
  mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
 }
-function prepareMechanicalRest(dt,physicsWorld){
+function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   if(traceCall)traceCall('prepareMechanicalRest');
  mechanicalRestStep=[];mechanicalRestRefine=false;
  if(!rotors.some(r=>!r.virtualConveyor?.virtual)){for(const [key,record]of mechanicalRestRecords)discardMechanicalRest(key,record,true);return;}
@@ -7754,7 +7758,7 @@ function prepareMechanicalRest(dt,physicsWorld){
    discardMechanicalRest(key,record,true);record=null;
   }
   if(!floorValid)continue;
-  const externalForce=g=>{const b=g.body;return Math.abs(b.force.x-b.mass*world.gravity.x)+Math.abs(b.force.y-b.mass*world.gravity.y)+Math.abs(b.force.z-b.mass*world.gravity.z)>1e-6||b.torque.norm2()>1e-12;};
+  const externalForce=g=>{const b=g.body,m=gravityInForce?b.mass:0;return Math.abs(b.force.x-m*world.gravity.x)+Math.abs(b.force.y-m*world.gravity.y)+Math.abs(b.force.z-m*world.gravity.z)>1e-6||b.torque.norm2()>1e-12;};
   const passive=members.every(g=>g.body.type===CANNON.Body.DYNAMIC&&g.body.allowSleep&&g.body.collisionResponse&&restSupportFriction(g.body)>0&&(g.body.collisionFilterGroup&floor.collisionFilterMask)&&(g.body.collisionFilterMask&floor.collisionFilterGroup)&&!active.has(g)&&!g.route&&!g.haulJob&&!g.blueprintJob&&!g.robotHeld&&!g.robotGrip&&!g.storySocket&&!g.storyFloat&&!g.storyEmerging&&!heldGroups.has(g)&&!g.parts.some(p=>p.mood.flight?.enabled)&&!externalForce(g));
   if(!passive){if(record)discardMechanicalRest(key,record);continue;}
   if(!record){const joints=rotors.filter(r=>!r.virtualConveyor?.virtual&&rotorGroups(r).some(g=>members.includes(g))).map(r=>({r,constraint:r.constraint,a:r.aId,b:r.bId}));record={members,stamps:members.map(restMemberStamp),joints,topology:mechanicalTopologyIndex(),floorStamp,elapsed:0,reference:null,refineUntil:0,refineUsed:false};mechanicalRestRecords.set(key,record);}
@@ -7811,9 +7815,7 @@ function finishMechanicalRest(dt){
 // This Cannon version compares friction force bounds directly to impulse.
 // Match the true torque cap for driven free bodies without changing legacy
 // walking, hauling or unpowered contact behavior elsewhere in the room.
-const solveRotorContacts=world.solver.solve;
-world.solver.solve=function(dt,physicsWorld){
-  if(traceCall)traceCall('solver.solve');
+function prepareContactBehavior(dt,physicsWorld,gravityInForce=true){
  // Narrowphase has replaced/reused the contacts since the pre-step load checks.
  invalidateConveyorContacts();
  // Propagate actual wake events (impact, grabbing, motor start) through the
@@ -7822,7 +7824,7 @@ world.solver.solve=function(dt,physicsWorld){
   for(const member of component)if(member.body.type===CANNON.Body.DYNAMIC&&member.body.sleepState===CANNON.Body.SLEEPING)member.body.wakeUp();
   for(const member of component)mechanicalWakes.delete(member);
  }
- prepareMechanicalRest(dt,physicsWorld);
+ prepareMechanicalRest(dt,physicsWorld,gravityInForce);
  const driven=new Set();for(const rotor of rotors)if(rotor.enabled&&rotor.mount==='wheel')for(const g of rotorConnectedGroups(rotorGroups(rotor)))driven.add(g.body);
  for(const grip of robotGrips.values())if(driven.has(robotGripperHit(grip.id)?.g.body))driven.add(grip.body);
  // Quiet resting contacts stay inelastic. Real impacts keep the selected
@@ -7833,25 +7835,47 @@ world.solver.solve=function(dt,physicsWorld){
  const articulated=new Set();for(const rotor of rotors){const pair=rotorGroups(rotor);if(pair.some(g=>!articulated.has(g.body)))for(const g of rotorConnectedGroups(pair))articulated.add(g.body);}
  for(const g of awakeGroups)if(!(held?.items||[]).some(item=>item.g===g))g.body.angularDamping=articulated.has(g.body)||g.route||g.haulJob||g.blueprintJob||g.parts.some(p=>p.mood.flight?.enabled)?settings.damping:groupAngularDamping(g.parts.length);
  if(story.scene==='lab')settleSupportedGroups(dt,physicsWorld.contacts,driven,articulated);
- const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];
- if(footLimits||productionLimits||skinPairs.size||driven.size)for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
- conveyorImpactConstraints(dt,physicsWorld,this);
- if(feederDrops.size)feederFloorImpacts(dt,this);
+ return driven;
+}
+function articulationSolverBudget(dt,physicsWorld,equationCount){
  // Refinement also keeps a small held chain's hinge pivots together while
  // its hand turns it. Recheck after predictive contacts; large scenes keep 24.
  const heldChain=(held?.items||[]).some(item=>item.orientationGrip?.equations.some(equation=>equation.enabled));
  // Coarse steps and heavier payloads also need refinement across the four hinges.
  const loadedArm=robotGrips.size>0&&robotArms.some(arm=>arm.running&&robotGrips.get(arm.gripperId)?.weight>1);
  const workingArm=loadedArm||dt>1/100&&robotArms.some(arm=>arm.running||arm.jogging);
- const originalIterations=this.iterations;if((mechanicalRestRefine||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&this.equations.length<=256)this.iterations=Math.max(originalIterations,loadedArm&&dt>1/100?144:96);
+ if((mechanicalRestRefine||heldChain||workingArm)&&physicsWorld.contacts.length<=64&&equationCount<=256)return loadedArm&&dt>1/100?144:96;
+ return 0;
+}
+const solveRotorContacts=world.solver.solve;
+world.solver.solve=function(dt,physicsWorld){
+  if(traceCall)traceCall('solver.solve');
+ const driven=prepareContactBehavior(dt,physicsWorld);
+ const footLimits=walkingFootFriction(physicsWorld,dt),productionLimits=productionContactFriction(physicsWorld,dt),skinPairs=conveyorFrictionPairs(physicsWorld),changed=[];
+ if(footLimits||productionLimits||skinPairs.size||driven.size)for(const eq of physicsWorld.frictionEquations){if(skinPairs.get(eq.bi)?.has(eq.bj)||skinPairs.get(eq.bj)?.has(eq.bi)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce=0;eq.maxForce=0;}else if(footLimits?.has(eq)||productionLimits?.has(eq)){changed.push([eq,eq.minForce,eq.maxForce]);eq.maxForce=footLimits?.get(eq)??productionLimits.get(eq);eq.minForce=-eq.maxForce;}else if(driven.has(eq.bi)||driven.has(eq.bj)){changed.push([eq,eq.minForce,eq.maxForce]);eq.minForce*=dt;eq.maxForce*=dt;}}
+ conveyorImpactConstraints(dt,physicsWorld,this);
+ if(feederDrops.size)feederFloorImpacts(dt,this);
+ const originalIterations=this.iterations;
+ this.iterations=Math.max(originalIterations,articulationSolverBudget(dt,physicsWorld,this.equations.length));
  try{return solveRotorContacts.call(this,dt,physicsWorld);}finally{this.iterations=originalIterations;for(const [eq,min,max]of changed){eq.minForce=min;eq.maxForce=max;}}
 };
 // Cannon still loops over every passive body for gravity, damping, integration,
 // clearing forces and sleep timers. In a completely quiet, unconstrained world
 // all those passes are identities. Keep matrix rotation and the native SAP
 // ordering; the first changed body, hook or contact runs the full substep.
+function passiveWorldBody(b){
+ return b.sleepState===CANNON.Body.SLEEPING&&!b.aabbNeedsUpdate&&!b._wakeUpAfterNarrowphase&&
+  !b.preStep&&!b.postStep&&!b.force.x&&!b.force.y&&!b.force.z&&!b.torque.x&&!b.torque.y&&!b.torque.z&&
+  !b.velocity.x&&!b.velocity.y&&!b.velocity.z&&!b.angularVelocity.x&&!b.angularVelocity.y&&!b.angularVelocity.z;
+}
+function certifySleepingCohort(){
+ const batch=idleMoodBatch;
+ if(batch?.plainSingles&&quietLab()&&
+    world.bodies.length===groups.length+roomWalls.size+1+storyWorld.walls.length&&!mechanicalWakes.size&&
+    !mechanicalRestRecords.size&&!floorSettleGroups.size&&!linkedSensorParts.size)batch.passiveWorld=true;
+}
 function installSleepingWorldStep(){
- const internalStep=world.internalStep,solver=world.solver,solve=solver.solve,sleeping=CANNON.Body.SLEEPING;
+ const internalStep=world.internalStep,solver=world.solver,solve=solver.solve;
  const broadphase=world.broadphase,pairs=broadphase.collisionPairs;
  const narrowphase=world.narrowphase,getContacts=narrowphase.getContacts;
  let sortedAxis=-1;
@@ -7870,16 +7894,8 @@ function installSleepingWorldStep(){
   // surfaces, no game system can move a support between its passive steps.
   const batch=idleMoodBatch;
   if(!batch?.passiveWorld){
-   for(const b of world.bodies){
-    if(b.sleepState!==sleeping||b.aabbNeedsUpdate||b._wakeUpAfterNarrowphase||
-       b.preStep||b.postStep||b.force.x||b.force.y||b.force.z||b.torque.x||b.torque.y||b.torque.z||
-       b.velocity.x||b.velocity.y||b.velocity.z||b.angularVelocity.x||b.angularVelocity.y||b.angularVelocity.z)
-     return fullStep(dt);
-   }
-   if(batch?.plainSingles&&quietLab()&&
-      world.bodies.length===groups.length+roomWalls.size+1+storyWorld.walls.length&&!mechanicalWakes.size&&
-      !mechanicalRestRecords.size&&!floorSettleGroups.size&&!linkedSensorParts.size)
-    batch.passiveWorld=true;
+   if(!world.bodies.every(passiveWorldBody))return fullStep(dt);
+   certifySleepingCohort();
   }
   this.dt=dt;
   // The SAP order survives passive substeps. A changed axis, a topology
@@ -7997,6 +8013,10 @@ function stabilizeRotors(){
    const fixedA=pair[0].body.type!==CANNON.Body.DYNAMIC||pair[0].body.invMassSolve===0,fixedB=pair[1].body.type!==CANNON.Body.DYNAMIC||pair[1].body.invMassSolve===0;
    if(!fixedA)pair[0].body.position.vadd(mul(gap,fixedB?1:pair[1].body.mass/total),pair[0].body.position);
    if(!fixedB)pair[1].body.position.vsub(mul(gap,fixedA?1:pair[0].body.mass/total),pair[1].body.position);
+   if(world.qbitsHingeProjection){
+    if(!fixedA)world.qbitsHingeProjection(pair[0].body,gap,fixedB?1:pair[1].body.mass/total);
+    if(!fixedB)world.qbitsHingeProjection(pair[1].body,gap,fixedA?-1:-pair[0].body.mass/total);
+   }
    const solidsOverlap=rigidGroupsOverlap(pair[0],pair[1]);
    if(solidsOverlap&&rotor.beforeStep){for(let i=0;i<2;i++){pair[i].body.position.copy(rotor.beforeStep[i].p);pair[i].body.quaternion.copy(rotor.beforeStep[i].q);pair[i].body.angularVelocity.set(0,0,0);pair[i].body.velocity.set(0,0,0);}rotor.actualRpm=0;}
    rotor.stalled=rotor.enabled&&(solidsOverlap||rotor.stalled);
@@ -8467,6 +8487,7 @@ function updateGrab(dt){
    // Match the physical body's positional response to the faster hand target.
    // Keep the original coefficients once: switching back to slow is exact, and
    // repeated frames never compound the multiplier or increase the grip force.
+   item.joint.qbitsGrabSpeed=grabSpeed;
    item.gripResponseBase||=item.joint.equations.map(equation=>equation.a);
    for(let i=0;i<item.joint.equations.length;i++){const equation=item.joint.equations[i];if(item.orientationGrip?.equations.includes(equation))continue;equation.a=item.gripResponseBase[i]*grabSpeed;equation.maxForce=force;equation.minForce=-force;}
   }
@@ -9738,7 +9759,7 @@ function resetSimulationClock(time=null,resetLogic=false){
  if(resetLogic)logicAccumulator=0;
 }
 function simulationSuspended(){
- return !!tubePlanner||!!crawlerEditor||document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
+ return window.QBitsSettings?.switching||window.QBitsPhysics?.busy||!!tubePlanner||!!crawlerEditor||document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
   !!settingsScreen?.isOpen||radialOpen()||!!robotPoseDraft||!!cullingLab.benchmark;
 }
 function stepLogic(dt){
@@ -17645,6 +17666,8 @@ function mountHub(t){
  t.body=new CANNON.Body({mass:0,material:world.defaultMaterial});
  t.body.addShape(new CANNON.Box(V((s.width-s.rail-.025)/2,s.lip/2,s.depth/2)));
  if(t.intake===true){
+  t.body.shapes[0].hubReceivingDeck=true;
+  for(const rim of hub.intakeRims)t.body.addShape(new CANNON.Box(V(...rim.half)),V(...rim.p));
   const shape=hub.intakeShape(),box=new CANNON.Box(V(...shape.half));box.material=hubIntakeMaterial;
   t.body.addShape(box,V(...shape.p),shelfQuaternion(shape.q));
  }
@@ -17779,6 +17802,7 @@ function drawHubModule(point,q,width,depth,height,extension,phase,time,ghost=nul
  drawEquipmentFinish('hubDeck',at(deckX,0,center+.017),q.mult(equipmentTopRotation),V(deckWidth/2.272,depth,1),ghost,material);
  if(intake){
   const shape=hub.intakeShape(),base=V(deckX,-lip/2,center);
+  for(const rim of hub.intakeRims)drawBox(add(point,q.vmult(add(base,V(...rim.p)))),q,mul(V(...rim.half),2),ghost||metal.silver,material);
   drawBox(add(point,q.vmult(add(base,V(...shape.p)))),q.mult(shelfQuaternion(shape.q)),mul(V(...shape.half),2),ghost||hubSilver,material);
  }
 }
@@ -20698,12 +20722,18 @@ function applyVisualUniforms(context=gl,loc=uniforms,surface=surfaceTexture,targ
  surface?.bind(visuals);context.uniform1i(loc.uSurface,2);context.uniform1f(loc.uTextureMix,surface?1:0);
  context.uniform1f(loc.uTextureScale,visuals.textureScale);context.uniform1f(loc.uWarp,visuals.warp/100);context.uniform1f(loc.uJitter,visuals.jitter/100);context.uniform2f(loc.uResolution,target.width,target.height);context.uniform1f(loc.uCel,visuals.cel);context.uniform1f(loc.uLighting,visuals.lighting/100);context.uniform1f(loc.uShadows,visuals.shadows==='off'?0:1);
 }
+function applyPhysicsEquationStep(equation){
+ const {stiffness,relaxation,correctionTime}=equation.qbitsSpook;
+ // SPOOK's position bias is 4 / (dt * (1 + 4 * relaxation)).
+ const damping=correctionTime===undefined?relaxation:Math.max(0,(correctionTime/FIXED_STEP-1)/4);
+ equation.setSpookParams(stiffness,damping,FIXED_STEP);
+}
 function setPhysicsEquation(equation,stiffness,relaxation){
- equation.qbitsSpook={stiffness,relaxation};equation.setSpookParams(stiffness,relaxation,FIXED_STEP);
+ equation.qbitsSpook={stiffness,relaxation};applyPhysicsEquationStep(equation);
 }
 function applyPhysicsRate(hz){
  const step=1/hz;if(step===FIXED_STEP)return;FIXED_STEP=step;resetSimulationClock();
- for(const constraint of world.constraints)for(const equation of constraint.equations)if(equation.qbitsSpook){const {stiffness,relaxation}=equation.qbitsSpook;equation.setSpookParams(stiffness,relaxation,step);}
+ for(const constraint of world.constraints)for(const equation of constraint.equations)if(equation.qbitsSpook)applyPhysicsEquationStep(equation);
 }
 function applyPreferences(next){
  cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;
@@ -20719,6 +20749,18 @@ function applyPreferences(next){
  window.QBitsMusic?.setVolume(savedPreferences.volume/100);window.QBitsMusic?.setMuted(!savedPreferences.music);
  restoreSceneProgram();resize();redraw=true;
 }
+function rememberActivePhysics(){
+ const active=window.QBitsPhysics.active;
+ savedPreferences.physicsEngine=active;
+ try{
+  const tx=preferences.transaction(localStorage);
+  tx.draft.physicsEngine=active;tx.save();
+ }catch{/* A browser with read-only preferences still retains the live scenario. */}
+}
+window.addEventListener('qbits-physics-recovery',event=>{
+ rememberActivePhysics();
+ announce(event.detail?.message||'Se recuperó el escenario con Cannon.js.');
+});
 function initSettingsScreen(){
  if(settingsScreen||!window.QBitsSettings)return;
  settingsScreen=window.QBitsSettings.init({capabilities:{anisotropy:surfaceTexture?.maxAnisotropy||1},
@@ -21128,7 +21170,7 @@ function renderScene(time=performance.now(),quietState=null){
  if(playBenchmark?.active)playBenchmark.drawn();
  quietCanvas=null;
  if(traceCall)traceCall('renderScene');
-  const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=measured?performance.now():0;
+  const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=(measured||traceCall)?performance.now():0;
   paintDirectory(time);
   const buildView=tubePlanner?.view,machineView=crawlerEditor?.view||directoryRoomView(),farmView=farmCinema?farmCameraView():null;
   beginVisibilityFrame(buildView||machineView||farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
@@ -21179,6 +21221,7 @@ function renderScene(time=performance.now(),quietState=null){
    renderVisibility.active=false;renderCounts.active=false;cullingLab.renderView=null;
    if(measured&&!cullingLab.benchmark)cullingLab.gpu?.end();
   }
+  if(traceCall)diagnostics.drawn(time,performance.now()-start);
   if(measured){
    cullingLab.last={cpuMs:performance.now()-start,calls:renderCounts.calls,triangles:renderCounts.triangles,groups:renderVisibility.groups,culled:renderVisibility.culled,pieces:renderVisibility.pieces,hiddenPieces:renderVisibility.hiddenPieces};
    if(!cullingLab.benchmark&&!storySuspended()&&!story.transition){if(cullingLab.lastFrame!==null){const dt=time-cullingLab.lastFrame;if(dt>0){cullingLab.frameSamples.push(dt);if(cullingLab.frameSamples.length>180)cullingLab.frameSamples.shift();}}cullingLab.lastFrame=time;}else cullingLab.lastFrame=null;
@@ -21250,6 +21293,9 @@ function measuredBenchmarkFrame(time){
 }
 function frame(time=performance.now()) {
   if (!running) return;
+  if(window.QBitsSettings?.switching||window.QBitsPhysics?.busy){
+   resetSimulationClock();requestAnimationFrame(frame);return;
+  }
   const quietWidth=quietCanvas?canvas.clientWidth:0,quietHeight=quietCanvas?canvas.clientHeight:0;
   if(touchNavigation?.touch)touchNavigation.sync();
   farmPocketRender();
@@ -21671,6 +21717,7 @@ function createBenchmarkRoom(){
   stopFeed(){for(const f of ceilingFeeders)f.enabled=false;},
   census:()=>({pieces:scenePartCount(),limit:room.partLimit,stations:stations.length,drones:[...flightStates.values()].filter(f=>f.enabled).length,belts:conveyors.filter(c=>c.running).length}),
   resetClock:()=>resetSimulationClock(),dropped:()=>tickStats.droppedSeconds,touch:()=>!!touchNavigation?.touch,
+  conditions:()=>JSON.stringify(['style','resolution','sampling','textureScale','filter','anisotropy','shadows','lighting','culling','dither','bits','jitter','warp','cel','bloom','bloomStrength'].map(key=>visuals[key])),
   device:()=>canvas.width+' × '+canvas.height+' · física '+Math.round(1/FIXED_STEP)+' Hz · límite visual '+(visuals.fps?visuals.fps+' FPS':'libre'),
   leave(){
    resetGameInputs();clearNarrativeScene();stations.length=0;
@@ -25652,6 +25699,13 @@ function buildFactoryPlant(plant){
  const middle=add(car.p,rotation.vmult(V(travel/2,-HALF,-rails.offset*CUBE_SIZE)));
  const guide=requirePart(spawnSavedMechanism(rails.recipe('guide',CUBE_SIZE,n),sub(middle,V(0,.003,.12)),rotation),'la guía inclinada');
  requirePart(railDock(guide,car),'el adaptador');railSet(car,{speed:32,capacity:40,action:'hold'});
+ // The parked arm carries its wrist across a fixed pickup and discharge height.
+ // Keep the hinge correction time calibrated at 240 Hz when the step changes.
+ for(const rotor of robotArmRotors(arm))for(const eq of rotor.constraint.equations){
+  if(eq===rotor.constraint.motorEquation)continue;
+  eq.qbitsSpook.correctionTime=(1+4*eq.qbitsSpook.relaxation)/240;
+  applyPhysicsEquationStep(eq);
+ }
  plant.arm=arm;plant.car=car;plant.railPhase='pickup';
  const drop=add(pickup,rotation.vmult(V(travel,0,0)));
  const assemblyOrigin=V(drop.x+.83,0,drop.z-.63);
@@ -25785,6 +25839,200 @@ function leaveFactoryPlant(){
  gameScene('intro');story.started=false;saveSession.labActive=false;saveSession.campaignActive=false;showMain();touchNavigation?.sync();
 }
 
+// Cannon assigns each stance contact the same share of the walker's available
+// friction impulse. Jolt multiplies the material coefficient by its normal
+// impulse. Convert the shared budget using the current supporting contact count.
+const joltWalkingFriction=new Map();
+function prepareJoltWalkingFriction(){
+ joltWalkingFriction.clear();
+ for(const march of servoMarches){
+  if(!march.walk||march.phase!=='march')continue;
+  const {feet,mass}=march.walk,sine=Math.sin(2*Math.PI*march.elapsed/march.period);
+  let stance=0,swing=0;
+  for(const c of world.contacts){
+   if(!c.enabled)continue;
+   const foot=c.bi===floor?c.bj:c.bj===floor?c.bi:null,phase=feet.get(foot);
+   if(phase){if(phase*sine<0)stance++;else swing++;}
+  }
+  const total=stance+swing||feet.size,mu=world.defaultContactMaterial.friction;
+  for(const [foot,phase] of feet){
+   const loaded=phase*sine<0;
+   const share=loaded?1/Math.max(1,stance):Math.min(foot.mass/mass,.04/Math.max(1,swing));
+   joltWalkingFriction.set(foot,mu*total*share);
+  }
+ }
+}
+const joltWheelFriction=new Map();
+function prepareJoltWheelFriction(){
+ joltWheelFriction.clear();
+ if(!joltDrivenBodies.size)return;
+ const supports=new Map();
+ for(const contact of world.contacts){
+  const body=contact.bi===floor?contact.bj:contact.bj===floor?contact.bi:null;
+  if(contact.enabled&&joltDrivenBodies.has(body)&&Math.abs(contact.ni.y)>.995)
+   supports.set(body,(supports.get(body)||0)+1);
+ }
+ if(!supports.size)return;
+ const visited=new Set();
+ for(const rotor of rotors){
+  if(!rotor.enabled||rotor.mount!=='wheel'||rotor.servo)continue;
+  const [base]=rotorGroups(rotor);
+  if(!base||visited.has(base))continue;
+  const members=rotorConnectedGroups([base]);
+  for(const group of members)visited.add(group);
+  if(members.some(group=>group.body.crawlerWheel))continue;
+  // Cannon caps every contact by that wheel's mass times |g| * dt.
+  // Jolt supplies one Coulomb budget for the load supported by the wheel.
+  const mass=members.reduce((n,g)=>n+g.body.mass,0);
+  const grounded=members.filter(g=>supports.has(g.body));
+  for(const {body} of grounded)
+   joltWheelFriction.set(body,body.mass*grounded.length*supports.get(body)/mass);
+ }
+}
+let joltBeltPairs,joltDrivenBodies;
+function joltHubDeckContact(a,b){
+ return a.hubReceivingDeck&&b.material===world.defaultMaterial||b.hubReceivingDeck&&a.material===world.defaultMaterial;
+}
+function legacyJoltFriction(a,b){
+ const looseA=looseMaterialShape(a.qubitGroup),looseB=looseMaterialShape(b.qubitGroup);
+ if(looseA&&looseB)return true;
+ let load,loose;
+ if(a.type===CANNON.Body.STATIC){load=b;loose=looseB;}
+ else if(b.type===CANNON.Body.STATIC){load=a;loose=looseA;}
+ else return false;
+ if(joltDrivenBodies.has(load)||joltWalkingFriction.has(load))return false;
+ return !!(loose||load.cargoRef?.robotPhysical);
+}
+// Cannon's feeder sweep builds an inelastic constraint at each descending
+// vertex. A Jolt linear cast can return only one corner of a flat landing.
+// When the mass center projects inside that face, the distributed support
+// has no net torque. Edge landings and rotating drops keep their inertia.
+function joltFeederFloorImpact(contact,material){
+ const drop=contact.bi===floor?contact.bj:contact.bj===floor?contact.bi:null;
+ const group=drop?.qubitGroup;
+ if(group?.parts.length!==1||!feederDrops.has(group)||group.robotHeld||cubeIsHeld(group))return;
+ const down=drop===contact.bi?contact.ni:mul(contact.ni,-1);
+ const speed=drop.velocity.dot(down);
+ if(speed<=.35)return;
+ material.mCombinedRestitution=0;
+ const normalForce=drop.force.dot(down);
+ if(drop.angularVelocity.norm2()>1e-12||drop.velocity.norm2()-speed*speed>1e-12||
+    drop.torque.norm2()>1e-12||drop.force.norm2()-normalForce*normalForce>1e-12)return;
+ const part=group.parts[0],profile=unitProfile(part.shape),pose=partPose(group,part);
+ const localDown=pose.q.conjugate().vmult(down);
+ const faceIndex=profile.faceNormals.findIndex(n=>n.dot(localDown)>1-1e-10);
+ if(faceIndex<0)return;
+ const face=profile.faces[faceIndex],normal=profile.faceNormals[faceIndex];
+ // Unit profiles put the local origin at the solid's volume centroid.
+ const supported=face.every((index,i)=>{
+  const v=profile.vertices[index],next=profile.vertices[face[(i+1)%face.length]];
+  return sub(next,v).cross(mul(v,-1)).dot(normal)>=-1e-12;
+ });
+ if(supported){
+  if(drop===contact.bi)material.mInvInertiaScale1=0;
+  else material.mInvInertiaScale2=0;
+ }
+}
+const joltBeltSkins=new Map();
+window.QBitsPhysics?.attach(world,{
+ afterInactiveStep:()=>{
+  if(idleMoodBatch?.plainSingles&&!idleMoodBatch.passiveWorld&&!awakeGroups.size&&world.bodies.length>=128&&
+     !rotors.length&&!held&&!feederDrops.size&&!world.contacts.length&&!world.constraints.length&&
+     !world.subsystems.length&&!world._listeners?.preStep?.length&&!world._listeners?.postStep?.length&&
+     world.bodies.every(passiveWorldBody))certifySleepingCohort();
+ },
+ get trace(){return traceCall;},
+ // The autonomous plant ejects small spinning loads onto a fixed rail pickup.
+ // Resolve their impacts at the precision used to commission this installation.
+ // Logic, energy and every machine controller still advance once per game tick.
+ contactHz:()=>factoryPlant?.phase==='running'?240:0,
+ coldStartBodies:()=>{
+  if(!flightStates.size)return null;
+  let bodies;
+  for(const arm of robotArms){
+   if(!arm.running&&!arm.jogging)continue;
+   const flight=activeFlightForGroup(rotorPart(arm.baseId)?.g);
+   if(!flight)continue;
+   bodies??=new Set();
+   for(const group of flight.component)bodies.add(group.body);
+  }
+  return bodies;
+ },
+ solverBudget:(dt,count)=>{
+  const refinement=articulationSolverBudget(dt,world,count);
+  if(refinement||world.contacts.length>64||count>256)return refinement;
+  // Native Jolt distributes position and velocity iterations separately.
+  // Give an active arm the same per-second budget as its 60 Hz Cannon path.
+  if(robotArms.some(arm=>arm.running||arm.jogging))return Math.ceil(96*60*dt);
+  return 0;
+ },
+ beforeStep:dt=>{
+  joltDrivenBodies=prepareContactBehavior(dt,world,false);
+  prepareJoltWalkingFriction();
+  prepareJoltWheelFriction();
+  joltBeltPairs=conveyors.length?conveyorFrictionPairs(world):null;
+  joltBeltSkins.clear();
+  // A joined extension shares its chassis with the original belt. Test the
+  // union of all its plates, including seams between consecutive modules.
+  if(conveyors.length){
+   const bySupport=new Map();
+   for(const conveyor of conveyors){
+    const support=conveyor.surfaceBody;if(!support)continue;
+    let plates=bySupport.get(support);if(!plates)bySupport.set(support,plates=[]);
+    for(const pose of conveyorSurfacePoses(conveyor))plates.push(pose);
+   }
+   for(const poses of bySupport.values())if(poses.length>1)
+    for(const pose of poses)joltBeltSkins.set(pose.surface.shape,{pose,poses});
+  }
+  return joltWalkingFriction.size>0;
+ },
+ // Adjacent plates in a bend occupy overlapping volumes on the same body.
+ // A vertical face inside the neighbouring plate is internal to the union.
+ internalContact:contact=>{
+  const a=joltBeltSkins.get(contact.si),item=a||joltBeltSkins.get(contact.sj);
+  if(!item||Math.abs(item.pose.up.dot(contact.ni))>.05)return false;
+  const body=a?contact.bi:contact.bj,point=add(body.position,a?contact.ri:contact.rj);
+  return item.poses.some(other=>{
+   if(other===item.pose)return false;
+   const local=other.inverse.vmult(sub(point,other.p)),h=other.half;
+   return Math.abs(local.x)<=h.x+.00001&&Math.abs(local.z)<=h.z+.00001&&Math.abs(local.y)<=h.y+.0001;
+  });
+ },
+ pairPolicy:(a,b,material,shapeA,shapeB)=>{
+  // Mission stock coasts across the collecting deck, then settles against
+  // the stops. Jolt uses the native sliding coefficient for this finish.
+  if(joltHubDeckContact(shapeA,shapeB)){material.mCombinedFriction=.04;material.mCombinedRestitution=0;}
+  const foot=a===floor?b:b===floor?a:null;
+  if(joltWalkingFriction.has(foot))material.mCombinedFriction=joltWalkingFriction.get(foot);
+  if(joltBeltPairs?.get(a)?.has(b)||joltBeltPairs?.get(b)?.has(a))material.mCombinedFriction=0;
+ },
+ contactPolicy:(contact,dt,material,firstPoint)=>{
+  // Stock Cannon clamps a tangential impulse to mu * reducedMass * |g|
+  // for loose material. Jolt clamps it to mu * normalImpulse. Convert
+  // using the support or impact speed, evaluated once for the manifold.
+  if(firstPoint&&joltWheelFriction.size&&Math.abs(contact.ni.y)>.995){
+   const wheel=contact.bi===floor?contact.bj:contact.bj===floor?contact.bi:null;
+   if(joltWheelFriction.has(wheel)){
+    const supportSpeed=world.gravity.norm()*dt,approach=Math.max(0,contact.getImpactVelocityAlongNormal());
+    material.mCombinedFriction*=supportSpeed?joltWheelFriction.get(wheel)*supportSpeed/Math.max(approach,supportSpeed):0;
+    const rotor=rotorForGroup(wheel.qubitGroup);
+    if(rotor&&!rotor.enabled&&!rotor.servo&&rotor.mount==='wheel'&&Math.abs(wheel.velocity.y)<.65)material.mCombinedRestitution=0;
+   }
+  }
+  if(firstPoint&&feederDrops.size)joltFeederFloorImpact(contact,material);
+  // The collecting deck defines sliding friction for its own surface.
+  if(firstPoint&&!joltHubDeckContact(contact.si,contact.sj)&&legacyJoltFriction(contact.bi,contact.bj)){
+   const gravity=world.gravity.norm(),approach=Math.max(0,contact.getImpactVelocityAlongNormal());
+   material.mCombinedFriction*=gravity?gravity/Math.max(approach,gravity*dt):0;
+  }
+  if(story.scene==='lab'&&Math.abs(contact.ni.y)>.97&&Math.abs(contact.getImpactVelocityAlongNormal())<.35)material.mCombinedRestitution=0;
+  for(const conveyor of conveyors)if(conveyor.running&&conveyor.speed>=.002&&conveyorSurfaceContact(conveyor,contact)){
+   material.mCombinedFriction=0;break;
+  }
+ },
+ motorImpulse:(equation,impulse)=>{const rotor=motorImpulseObservers.get(equation)?.rotor;if(rotor)rotor.motorImpulse=(rotor.motorImpulse||0)+impulse;}
+});
+
 const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 window.QBitsGame={
   missions:{enter:enterAutomationMission,snapshot:missionSnapshot,requestMaterial:missionRequestMaterial,prepare:missionPrepare,start:missionStartAttempt,stop:missionStopAttempt,help:missionHelp,restore:missionRestoreCheckpoint,repeatSolo:missionRepeatSolo,demo:missionStartDemo,nextContract:missionNextContract,challenge:missionStartChallenge,leaveChallenge:missionLeaveChallenge,storePlan:missionStorePlan},
@@ -25794,6 +26042,12 @@ window.QBitsGame={
   openBenchmark:()=>playBenchmark.open(),
   quickWake,
   applyPreferences:()=>applyPreferences(savedPreferences),
+  async restorePhysicsPreference(){
+    const preferred=savedPreferences.physicsEngine;
+    if(preferred==='cannon')return '';
+    try{await window.QBitsSettings.switchPhysics(preferred);return '';}
+    catch(error){rememberActivePhysics();return 'Q-bits seguirá con Cannon.js. '+error.message;}
+  },
   async prepare(onProgress=()=>{}){
     if(gamePrepared)return;
     saveSession.preparing=true;

@@ -61,3 +61,7 @@ Los metadatos del archivo incluyen `© 2006 The Monotype Corporation. All Rights
 ## SciFi Desk — Sousinho
 
 El cuerpo de la tableta adapta la malla superior del modelo aportado en `scifi_desk.glb`. Se conserva su contorno y bisel. El reverso, los acabados y la pantalla interactiva son adaptaciones para Q-bits. Los metadatos del GLB indican [SciFi Desk](https://sketchfab.com/3d-models/scifi-desk-d4a09022a8874ae6bdc44b3e42a6ea6c) de [Sousinho](https://sketchfab.com/sousinho) y [Sketchfab Standard](https://sketchfab.com/licenses).
+
+## JoltPhysics.js 1.1.2
+
+Los archivos JavaScript y WebAssembly de `assets/vendor/jolt/` provienen del paquete oficial `jolt-physics@1.1.2`. Se conserva la licencia MIT de Jorrit Rouwe en [LICENSE](assets/vendor/jolt/LICENSE). Las distribuciones utilizan WebAssembly de precisión simple. [Proyecto original](https://github.com/jrouwe/JoltPhysics.js) · [Paquete versionado](https://registry.npmjs.org/jolt-physics/-/jolt-physics-1.1.2.tgz)

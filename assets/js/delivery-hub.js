@@ -57,6 +57,18 @@
    p:[-(size.rail-.025)/2,size.lip/2+intake.rise/2-half*Math.cos(angle),size.depth/2-intake.run/2-half*Math.sin(angle)],
    q:[Math.sin(angle/2),0,0,Math.cos(angle/2)]};
  }
+ // The intake is open at the belt. Its side and end stops retain stock as
+ // incoming products coast across the polished deck. Poses are drawer-local.
+ const intakeRims=(()=>{
+  const x=(size.width-size.rail-.025)/2,z=size.depth/2,h=.065,edge=.014,y=size.lip/2+h;
+  const mouth=.32,wing=(x-mouth)/2,rims=[];
+  for(const side of [-1,1]){
+   rims.push({p:[side*(x-edge-.012),y,0],half:[edge,h,z]});
+   rims.push({p:[side*(mouth+wing),y,z-edge-.024],half:[wing,h,edge]});
+  }
+  rims.push({p:[0,y,-z+edge+.024],half:[x,h,edge]});
+  return Object.freeze(rims.map(({p,half})=>Object.freeze({p:Object.freeze(p),half:Object.freeze(half)})));
+ })();
  function snap(f,trays){
   let nearest=.33,result=f;
   for(const t of trays){if(t.wall!==f.wall)continue;
@@ -94,5 +106,5 @@
   if(phase==='verify')return {lit:Math.min(4,1+Math.floor(time/(timings.verify/4))),red:false};
   return {lit:0,red:false};
  }
- return Object.freeze({size,intake,intakeShape,limits,shapes,walls,timings,makeRows,validRows,total,current,origin,at,box,envelope,volume,overlaps,fits,snap,validSnapshot,validOrderId,legacyOrderId,cycle,lamps});
+ return Object.freeze({size,intake,intakeShape,intakeRims,limits,shapes,walls,timings,makeRows,validRows,total,current,origin,at,box,envelope,volume,overlaps,fits,snap,validSnapshot,validOrderId,legacyOrderId,cycle,lamps});
 });

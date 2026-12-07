@@ -76,8 +76,11 @@ test('F3 shows actual invocations, a bounded event log, pause, and a fresh measu
   assert.match(lines(),/world\.step\s+12\b/);assert.match(lines(),/stepLogic\s+1\b/);assert.match(lines(),/renderScene\s+0\b/);
   const first=doc.getElementById('process-page').textContent;press(t,'F3',{shiftKey:true,repeat:true});assert.equal(doc.getElementById('process-page').textContent,first);
   press(t,'F3',{shiftKey:true});assert.match(doc.getElementById('process-page').textContent,/Entrada/);
-  press(t,'F3',{shiftKey:true});press(t,'F3',{shiftKey:true});assert.match(doc.getElementById('process-page').textContent,/Contactos de Cannon/);
-  for(const call of ['broadphase.collisionPairs','narrowphase.getContacts','solver.solve'])assert.match(lines().split('\n').find(line=>line.startsWith(call)),/\s12$/);
+  press(t,'F3',{shiftKey:true});press(t,'F3',{shiftKey:true});
+  const jolt=sandbox.QBitsPhysics?.active==='jolt';
+  assert.match(doc.getElementById('process-page').textContent,jolt?/Contactos de Jolt/:/Contactos de Cannon/);
+  const contacts=jolt?['JoltInterface.Step','constraints.sync','contacts.afterStep']:['broadphase.collisionPairs','narrowphase.getContacts','solver.solve'];
+  for(const call of contacts)assert.match(lines().split('\n').find(line=>line.startsWith(call)),/\s12$/);
   for(let i=0;i<35;i++){t.dispatchControlAction('forward',true);t.dispatchControlAction('forward',false);}
   Object.assign(t.story,{mode:'pause'});t.frame(time+1300);t.frame(time+2100);
   assert.match(doc.getElementById('process-state').textContent,/pausa/);

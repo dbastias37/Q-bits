@@ -8,6 +8,9 @@
   const screen=el('screen'),options=el('options'),fields=el('controls'),play=el('play');
   let active=false,build=null,run=null,queue=0,cursor=0,phaseDraws=0,phaseStart=0,last=null;
   let lastCompleted=null;
+  const completedByEngine=new Map();
+  const engineId=()=>root.QBitsPhysics?.active||'cannon';
+  const engineLabel=id=>id==='jolt'?'Jolt Physics':'Cannon.js';
   let recentTime=0,recentFrames=0,recentDraws=0,readAt=0,result=null,lastActionMs=0;
   const now=()=>performance.now();
   const machines=n=>n===1?'1 acoplador desarmado':n+' acopladores desarmados';
@@ -89,11 +92,13 @@
   function endPhase(time){
    const r=run,dt=time-phaseStart,sorted=r.intervals.slice().sort((a,b)=>a-b);
    const p95=sorted.length?sorted[Math.ceil(sorted.length*.95)-1]:0;
+   const p99=sorted.length?sorted[Math.ceil(sorted.length*.99)-1]:0;
    r.work.sort((a,b)=>a-b);
    const workP95=r.work.length?r.work[Math.ceil(r.work.length*.95)-1]:null;
    r.drawIntervals.sort((a,b)=>a-b);
    const drawP95=r.drawIntervals.length?r.drawIntervals[Math.ceil(r.drawIntervals.length*.95)-1]:null;
-   r.rows.push({name:r.index===2&&r.config.mode!=='loose'?'Transferencia a '+modeLabel(r.config.mode):phases[r.index][0],peak:sorted.at(-1)||0,frames:sorted.length,ms:dt,hz:dt?sorted.length*1000/dt:0,fps:dt?phaseDraws*1000/dt:0,p95,drawP95,workP95,
+   r.rows.push({name:r.index===2&&r.config.mode!=='loose'?'Transferencia a '+modeLabel(r.config.mode):phases[r.index][0],peak:sorted.at(-1)||0,frames:sorted.length,ms:dt,hz:dt?sorted.length*1000/dt:0,fps:dt?phaseDraws*1000/dt:0,p95,p99,drawP95,workP95,
+    minFps:r.drawIntervals.length?1000/r.drawIntervals.at(-1):null,
     draws:phaseDraws,droppedSeconds:Math.max(0,engine.dropped()-r.droppedAt)});
   }
   const format=(v,n=1)=>v.toLocaleString('es-CL',{minimumFractionDigits:n,maximumFractionDigits:n});
@@ -102,12 +107,17 @@
   function showResult(){
    result=run;run=null;
    result.pieces=engine.census().pieces;
-   const previous=lastCompleted;
-   const compare=previous&&previous.emotions!==result.emotions&&!previous.moved&&!result.moved&&
-    previous.config.mode===result.config.mode&&previous.device===result.device&&previous.cubes===result.cubes&&previous.released===result.released&&
-    Object.keys(limits).every(key=>previous.config[key]===result.config[key]);
+   const sameLoad=previous=>previous&&!previous.moved&&!result.moved&&previous.config.mode===result.config.mode&&previous.device===result.device&&previous.conditions===result.conditions&&previous.cubes===result.cubes&&previous.released===result.released&&Object.keys(limits).every(key=>previous.config[key]===result.config[key]);
+   const otherEngine=completedByEngine.get(result.engine==='jolt'?'cannon':'jolt');
+   const compareEngine=sameLoad(otherEngine)&&otherEngine.emotions===result.emotions;
+   const previous=compareEngine?otherEngine:lastCompleted;
+   const compare=compareEngine||(sameLoad(previous)&&previous.engine===result.engine&&previous.emotions!==result.emotions);
    const header=el('previous');header.hidden=!compare;
-   if(compare){result.otherFPS=previous.rows.map(row=>row.fps);text(header,'FPS '+emotionLabel(previous.emotions));}
+   if(compare){
+    result.comparison=compareEngine?engineLabel(previous.engine):emotionLabel(previous.emotions);
+    result.otherFPS=previous.rows.map(row=>row.fps);text(header,'FPS '+result.comparison);
+   }
+   if(!result.moved)completedByEngine.set(result.engine,result);
    lastCompleted=result;
    for(const [index,r] of result.rows.entries()){
     const tr=doc.createElement('tr');
@@ -118,7 +128,7 @@
     el('rows').appendChild(tr);
    }
    const lost=result.rows.reduce((sum,r)=>sum+r.droppedSeconds,0);
-   result.note='Pasada '+emotionLabel(result.emotions)+'. FPS de dibujo · Hz del navegador · RAF mide el intervalo entre cuadros. Trabajo mide la duración del bucle del juego en el hilo principal. Meta de trabajo p95: 2 ms. '+cubes(result.cubes)+' · '+(result.config.mode==='loose'?machines(result.released):result.released+' acopladores procesados')+' en '+format(result.releaseMs)+' ms. '+result.pieces+' piezas al final · '+modeLabel(result.config.mode)+' · pico RAF durante el desarme '+format(result.rows[2].peak)+' ms'+(compare?' (pasada anterior: '+previous.pieces+')':'')+'. '+result.device+' · simulación descartada: '+format(lost,2)+' s · cámara '+(result.moved?'recorrida':'fija')+'.';
+   result.note=engineLabel(result.engine)+' · Pasada '+emotionLabel(result.emotions)+'. FPS de dibujo · Hz del navegador · RAF mide el intervalo entre cuadros. Trabajo mide la duración del bucle del juego en el hilo principal. Meta de trabajo p95: 2 ms. '+cubes(result.cubes)+' · '+(result.config.mode==='loose'?machines(result.released):result.released+' acopladores procesados')+' en '+format(result.releaseMs)+' ms. '+result.pieces+' piezas al final · '+modeLabel(result.config.mode)+' · pico RAF durante el desarme '+format(result.rows[2].peak)+' ms'+(compare?' (pasada anterior: '+previous.pieces+')':'')+'. '+result.device+' · simulación descartada: '+format(lost,2)+' s · cámara '+(result.moved?'recorrida':'fija')+'.';
    text(el('notes'),result.note);el('results').hidden=false;status(compare?'Pasada completa · comparación con la anterior':'Pasada completa. Cambia las emociones y repite con la cámara fija para comparar.');buttons();
   }
   function read(time){
@@ -132,11 +142,14 @@
   }
   function tick(time){
    if(!active||doc.hidden)return;
+   if(run&&run.engine!==engineId()){
+    stop('Cambió el motor de físicas. Repite la pasada para medir un solo motor.');return;
+   }
    if(build){
     try{
      if(build.index<build.jobs.length){const [key,i]=build.jobs[build.index++];engine.spawn(key,i);return;}
      const b=build;build=null;engine.ready();
-     if(b.measure)run={config:b.c,emotions:engine.emotions(),device:engine.device(),index:-1,rows:[],moved:false,cubes:0,released:0,releaseMs:0};
+     if(b.measure)run={engine:engineId(),conditions:engine.conditions?.(),config:b.c,emotions:engine.emotions(),device:engine.device(),index:-1,rows:[],moved:false,cubes:0,released:0,releaseMs:0};
      status(b.measure?'Midiendo…':'Escena lista para recorrer');last=null;buttons();
      if(!b.measure&&doc.activeElement===el('title'))play.focus({preventScroll:true});
      readAt=0;read(time);return;
@@ -184,7 +197,7 @@
    if(!result)return;
    const copied=result,c=copied.config;
    const report=['Benchmark de Q-bits · '+c.stations+' acopladores, '+c.drones+' drones, '+c.belts+' cintas',
-    ...result.rows.map((r,i)=>r.name+' · '+format(r.fps)+' FPS · '+format(r.hz)+' Hz · p95 RAF '+format(r.p95)+' ms · p95 trabajo '+(r.workP95===null?'—':format(r.workP95)+' ms')+' · máximo RAF '+format(r.peak)+' ms · p95 dibujo '+(r.drawP95===null?'—':format(r.drawP95)+' ms')+' · '+r.draws+' dibujos'+(result.otherFPS?' · '+emotionLabel(!result.emotions)+' '+format(result.otherFPS[i])+' FPS':'')),result.note].join('\n');
+    ...result.rows.map((r,i)=>r.name+' · '+format(r.fps)+' FPS · '+format(r.hz)+' Hz · p95 RAF '+format(r.p95)+' ms · p99 RAF '+format(r.p99)+' ms · mínimo entre dibujos '+(r.minFps===null?'n/d':format(r.minFps)+' FPS')+' · p95 trabajo '+(r.workP95===null?'—':format(r.workP95)+' ms')+' · máximo RAF '+format(r.peak)+' ms · p95 dibujo '+(r.drawP95===null?'—':format(r.drawP95)+' ms')+' · '+r.draws+' dibujos'+(result.otherFPS?' · '+result.comparison+' '+format(result.otherFPS[i])+' FPS':'')),result.note].join('\n');
    try{await root.navigator.clipboard.writeText(report);if(active&&result===copied)status('Resultado copiado');}
    catch{if(active&&result===copied){const field=el('report');field.hidden=false;field.value=report;field.focus();field.select();status('Selecciona y copia el resultado.');}}
   });

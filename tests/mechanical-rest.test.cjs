@@ -3,7 +3,22 @@ const createGame=require('./game-harness.cjs');
 let source=fs.readFileSync(process.env.REST_SOURCE||path.join(__dirname,'../assets/js/game.js'),'utf8');
 source=source.replace('try{return solveRotorContacts.call(this,dt,physicsWorld);}','try{window.__restIterations.push(this.iterations);return solveRotorContacts.call(this,dt,physicsWorld);}');
 const at=source.lastIndexOf('})();');source=source.slice(0,at)+'window.__restIterations=[];window.__restTest={floor,records:mechanicalRestRecords,supports:mechanicalFloorSupports,getStep:()=>mechanicalRestStep};'+source.slice(at);
-function lab(hz=120){const game=createGame({graphics:false,gameSource:source}),{t,sandbox}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});return {...game,hz};}
+function lab(hz=120){
+ let nativeIterations;
+ // Observe the velocity iteration budget selected for the native hinges.
+ // A zero override inherits the world's normal solver iteration count.
+ const physics={attach(world,hooks){
+  const chooseBudget=hooks.solverBudget;
+  hooks.solverBudget=(dt,count)=>{
+   const override=chooseBudget(dt,count);
+   nativeIterations?.push(override||world.solver.iterations);
+   return override;
+  };
+ }};
+ const game=createGame({graphics:false,gameSource:source,physics}),{t,sandbox}=game;
+ nativeIterations=sandbox.__restIterations;
+ t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});return {...game,hz};
+}
 function steps(game,seconds){for(let i=0;i<Math.round(seconds*game.hz);i++)game.t.stepPhysics(1/game.hz);}
 function spawn(game,kind='rotor',height=0){const {t}=game;if(kind==='rotor')return t.spawnRotor(t.V(0,height,0));assert(t.spawnSavedMechanism(kind==='arm'?t.robotArmBlueprintTemplate():t.servoBlueprintTemplate(kind),t.V(0,height,0)));return t.rotors[0];}
 function physical(t){return t.groups.filter(g=>!g.virtualConveyor);}
@@ -20,7 +35,14 @@ for(const action of ['force','impulse','torque'])test(`direct ${action} wakes th
 });
 test('a real collision wakes a stopped mechanism and transfers momentum',()=>{
  const game=lab(),{t}=game,r=spawn(game);steps(game,3);settled(game);const before=t.rotorGroups(r)[1].body.position.clone(),projectile=t.addQubit([-.4,.17,0]);projectile.body.velocity.x=2;projectile.body.wakeUp();let awake=false;
- for(let i=0;i<60;i++){t.stepPhysics(1/game.hz);awake ||= t.rotorGroups(r).some(g=>g.body.sleepState!==2);}
+ const members=t.rotorGroups(r);
+ for(let i=0;i<60;i++){
+  t.stepPhysics(1/game.hz);
+  if(!awake&&members.some(g=>g.body.sleepState!==2)){
+   assert(members.every(g=>g.body.sleepState!==2&&g.body.velocity.norm()>0),'the hinge transmits the first impact to both members in the same step');
+   awake=true;
+  }
+ }
  assert(awake);assert(t.rotorGroups(r)[1].body.position.distanceTo(before)>.003);
 });
 test('disconnecting the final sleeping joint lets its unsupported moving member fall',()=>{

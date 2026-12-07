@@ -2,11 +2,25 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const createGame=require('./game-harness.cjs');
 function setup(hz=120){
  let source=fs.readFileSync(process.env.QBITS_GAME_SOURCE||path.join(__dirname,'../assets/js/game.js'),'utf8');const i=source.lastIndexOf('})();');source=source.slice(0,i)+'window.__floorImpactTest={floor};'+source.slice(i);
- const game=createGame({graphics:false,gameSource:source}),{t,sandbox}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});return {...game,hz,floor:sandbox.__floorImpactTest.floor};
+ let onNativeImpact;
+ const physics={attach(_world,hooks){
+  const policy=hooks.contactPolicy;
+  hooks.contactPolicy=(row,dt,material,firstPoint)=>{
+   policy(row,dt,material,firstPoint);
+   onNativeImpact?.(row,material.mCombinedRestitution);
+  };
+ }};
+ const game=createGame({graphics:false,gameSource:source,physics}),{t,sandbox}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});return {...game,hz,floor:sandbox.__floorImpactTest.floor,observeNative:callback=>{onNativeImpact=callback;}};
 }
 function step(game,seconds){for(let i=0;i<Math.round(seconds*game.hz);i++)game.t.stepPhysics(1/game.hz);}
 function observeFirstImpact(game){
  const {t,floor}=game,original=t.world.solver.solve,seen={speed:null,maxRestitution:null};
+ // Both probes run after contact generation, before the first impact is solved.
+ // Jolt exposes its selected material coefficient as an IEEE-754 float.
+ game.observeNative((row,restitution)=>{
+  if(seen.speed!==null||row.bi!==floor&&row.bj!==floor)return;
+  seen.native=true;seen.speed=Math.abs(row.getImpactVelocityAlongNormal());seen.maxRestitution=restitution;
+ });
  t.world.solver.solve=function(dt,world){const contact=world.contacts.find(c=>c.bi===floor||c.bj===floor),first=contact&&seen.speed===null;if(first)seen.speed=Math.abs(contact.getImpactVelocityAlongNormal());const value=original.call(this,dt,world);if(first)seen.maxRestitution=Math.max(...world.contacts.filter(c=>c.bi===floor||c.bj===floor).map(c=>c.restitution));return value;};return seen;
 }
 for(const hz of [60,120,240])test(`a falling rotor reaches the contact solver with its impact velocity at ${hz} Hz`,()=>{
@@ -17,7 +31,7 @@ for(const hz of [60,120,240])test(`a falling rotor reaches the contact solver wi
 test('a rigid assembly retains the selected restitution instead of a size-dependent hidden cap',()=>{
  const game=setup(),{t}=game;t.world.defaultContactMaterial.restitution=.6;t.makeGroup(Array.from({length:8},(_,i)=>({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V((i%2)*.09,1.045+(i>>2)*.09,((i>>1)%2)*.09),q:t.Q()})));const hit=observeFirstImpact(game);let up=0;
  for(let i=0;i<120;i++){t.stepPhysics(1/120);if(hit.speed!==null)up=Math.max(up,t.groups[0].body.velocity.y);}
- assert.equal(hit.maxRestitution,.6);assert(up>1.5,'a chosen bouncy material must remain bouncy when its cubes are joined');
+ assert.equal(hit.maxRestitution,hit.native?Math.fround(.6):.6);assert(up>1.5,'a chosen bouncy material must remain bouncy when its cubes are joined');
 });
 test('mechanical rebound remains controlled by the actual material value',()=>{
  function rebound(restitution){const game=setup(),{t}=game;t.world.defaultContactMaterial.restitution=restitution;t.spawnRotor(t.V(0,1,0));const hit=observeFirstImpact(game);let up=0;for(let i=0;i<120;i++){t.stepPhysics(1/120);if(hit.speed!==null)up=Math.max(up,...t.groups.map(g=>g.body.velocity.y));}return up;}

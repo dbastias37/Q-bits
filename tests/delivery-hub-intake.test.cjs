@@ -7,18 +7,24 @@ const plain=value=>JSON.parse(JSON.stringify(value));
 test('mission intake is opt-in, validated, persisted and restored without changing ordinary drawers',()=>{
  const {t}=fixture.setup(),plainTray=t.createHubTray({wall:'east',u:-1.35,v:.034});
  const tray=t.createHubTray({wall:'east',u:1.35,v:.034,intake:true});
- assert.equal(plainTray.body.shapes.length,1);assert.equal(tray.body.shapes.length,2);
+ const ramp=1+hub.intakeRims.length;
+ assert.equal(plainTray.body.shapes.length,1);assert.equal(tray.body.shapes.length,ramp+1);
+ for(const [i,rim]of hub.intakeRims.entries()){
+  assert.deepEqual(plain(tray.body.shapes[i+1].halfExtents.toArray()),rim.half);
+  assert.deepEqual(plain(tray.body.shapeOffsets[i+1].toArray()),rim.p);
+ }
  const shape=hub.intakeShape();
- assert.deepEqual(plain(tray.body.shapes[1].halfExtents.toArray()),shape.half);
- assert.deepEqual(plain(tray.body.shapeOffsets[1].toArray()),shape.p);
- assert.deepEqual(plain(tray.body.shapeOrientations[1].toArray()),shape.q);
- const material=t.world.getContactMaterial(tray.body.shapes[1].material,t.world.defaultMaterial);
+ assert.deepEqual(plain(tray.body.shapes[ramp].halfExtents.toArray()),shape.half);
+ assert.deepEqual(plain(tray.body.shapeOffsets[ramp].toArray()),shape.p);
+ assert.deepEqual(plain(tray.body.shapeOrientations[ramp].toArray()),shape.q);
+ const material=t.world.getContactMaterial(tray.body.shapes[ramp].material,t.world.defaultMaterial);
  assert.equal(material.friction,0);assert.equal(material.restitution,0);
+ assert.equal(tray.body.shapes[0].hubReceivingDeck,true);assert.equal(plainTray.body.shapes[0].hubReceivingDeck,undefined);
  const snapshot=plain(t.serializeDeliveryHub()),materials=t.world.contactmaterials.length;
  assert.equal(snapshot.trays[0].intake,undefined);assert.equal(snapshot.trays[1].intake,true);
  assert(hub.validSnapshot(snapshot,t.room));
  for(const bad of [0,1,'true',null,{},[]]){const invalid=plain(snapshot);invalid.trays[1].intake=bad;assert(!hub.validSnapshot(invalid,t.room));}
- for(let i=0;i<3;i++){t.restoreDeliveryHub(snapshot);assert.equal(t.hubTrays[0].body.shapes.length,1);assert.equal(t.hubTrays[1].body.shapes.length,2);assert.equal(t.world.contactmaterials.length,materials);}
+ for(let i=0;i<3;i++){t.restoreDeliveryHub(snapshot);assert.equal(t.hubTrays[0].body.shapes.length,1);assert.equal(t.hubTrays[1].body.shapes.length,ramp+1);assert.equal(t.world.contactmaterials.length,materials);}
  assert.deepEqual(plain(t.serializeDeliveryHub()),snapshot);
  assert.equal(t.startHubOrder(),'');fixture.advance(t,1);
  assert.doesNotThrow(()=>t.drawDeliveryHub());
