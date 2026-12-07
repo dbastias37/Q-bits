@@ -18,8 +18,7 @@ const blockWasm=options.wasm==='blocked';
 if(blockWasm && !wasmAvailable) throw Error('No contact module to block in this revision');
 if(wasmAvailable) runtime[wasmFile]=fs.readFileSync(wasmFile);
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-const harness = fs.readFileSync(path.join(__dirname, 'game-harness.cjs'), 'utf8');
-const hook = harness.match(/const hook = `([\s\S]*?)`;\n  scripts/)[1];
+const hook = require('./game-harness.cjs').readGameHook(root);
 const hooks = `
 ${hook}
 window.stress = (${fixture.toString()})(__testGame, document, (type, fields) => {

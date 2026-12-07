@@ -59,10 +59,34 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
     return Math.max(Math.abs(local.x),Math.abs(local.y),Math.abs(local.z))>1-1e-10;
   }
   // Jolt chooses its active constraints before it adds bodies awakened by a
-  // collision. If an overlap already exists at the start of the step, wake
+  // collision. For an overlap or an incoming hit within this step, wake
   // the connected dynamic bodies together so the hinge shares that impulse.
   const sleepingLinks = new Map(), movers = new Map();
-  let impactQuery, queryTargets;
+  let impactQuery, queryTargets, castTarget;
+  // A fast incoming body can cover the whole gap within one 60 Hz step.
+  // Confirm the sweep against the parked body's actual shapes before waking its joints.
+  function reachesLink(mover, link, q) {
+    if (mover.velocity.norm2() === 0) return false;
+    const raw = native(mover), target = native(link);
+    const v = raw.GetLinearVelocity();
+    q.travel.Set(v.GetX()*stepSeconds, v.GetY()*stepSeconds, v.GetZ()*stepSeconds);
+    const cast = new J.RShapeCast(raw.GetShape(), q.scale, raw.GetCenterOfMassTransform(), q.travel);
+    castTarget = target.GetID().GetIndexAndSequenceNumber();
+    try {
+      q.castHits.Reset();
+      physics.GetNarrowPhaseQuery().CastShape(cast,q.castSettings,q.origin,q.castHits,q.broad,q.layer,q.body,q.shape);
+      const hits = q.castHits.mHits;
+      for (let i=0; i<hits.size(); i++) {
+        const hit = hits.at(i);
+        if (shapeAt(mover,raw,hit.mSubShapeID1)?.collisionResponse &&
+            shapeAt(link,target,hit.mSubShapeID2)?.collisionResponse) return true;
+      }
+      return false;
+    } finally {
+      castTarget = undefined;
+      J.destroy(cast);
+    }
+  }
   function activateImpactIslands() {
     sleepingLinks.clear(); movers.clear();
     if (!constrained.size) return;
@@ -72,10 +96,13 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
         sleepingLinks.set(native(body).GetID().GetIndexAndSequenceNumber(), body);
     }
     if (!sleepingLinks.size) return;
+    let maxSpeed2 = 0;
     for (const body of world.bodies) {
       if (body.type !== C.Body.STATIC && body.sleepState === C.Body.AWAKE && body.collisionResponse &&
-          body.velocity.norm2()+body.angularVelocity.norm2() >= 2*body.sleepSpeedLimit**2)
+          body.velocity.norm2()+body.angularVelocity.norm2() >= 2*body.sleepSpeedLimit**2) {
         movers.set(native(body).GetID().GetIndexAndSequenceNumber(), body);
+        maxSpeed2 = Math.max(maxSpeed2,body.velocity.norm2());
+      }
     }
     if (!movers.size) return;
     // Query the smaller set so a single parked rotor costs two queries even
@@ -89,20 +116,30 @@ export function createContacts({J, C, world, physics, guardCallback, lookupNativ
       // passing near a parked mechanism must not interrupt its rest.
       if (!impactQuery) {
         const filter = new J.BodyFilterJS();
-        filter.ShouldCollide = ptr => queryTargets.has(J.wrapPointer(ptr,J.BodyID).GetIndexAndSequenceNumber());
+        filter.ShouldCollide = ptr => {
+          const id = J.wrapPointer(ptr,J.BodyID).GetIndexAndSequenceNumber();
+          return castTarget === undefined ? queryTargets.has(id) : id === castTarget;
+        };
         filter.ShouldCollideLocked = () => true;
         impactQuery = {settings:new J.CollideShapeSettings(), hits:new J.CollideShapeAllHitCollisionCollector(),
+          castSettings:new J.ShapeCastSettings(), castHits:new J.CastShapeAllHitCollisionCollector(), travel:new J.Vec3(),
           scale:new J.Vec3(1,1,1), origin:new J.RVec3(), broad:new J.BroadPhaseLayerFilter(),
           layer:new J.ObjectLayerFilter(), body:filter, shape:new J.ShapeFilter()};
       }
       const q = impactQuery, raw = native(source);
+      q.settings.mMaxSeparationDistance = stepSeconds*Math.sqrt(fromSleepers ? maxSpeed2 : source.velocity.norm2())*scale;
       q.hits.Reset();
       physics.GetNarrowPhaseQuery().CollideShape(raw.GetShape(), q.scale, raw.GetCenterOfMassTransform(),
         q.settings, q.origin, q.hits, q.broad, q.layer, q.body, q.shape);
       const hits = q.hits.mHits;
       for (let i=0; i<hits.size(); i++) {
         const hit = hits.at(i), other = queryTargets.get(hit.mBodyID2.GetIndexAndSequenceNumber());
-        if (!allowed(source,other) || hit.mPenetrationDepth <= 0) continue;
+        if (!allowed(source,other)) continue;
+        if (hit.mPenetrationDepth <= 0) {
+          const mover=fromSleepers?other:source, link=fromSleepers?source:other;
+          if (!wake?.has(link) && reachesLink(mover,link,q)) (wake ||= new Set()).add(link);
+          continue;
+        }
         if (shapeAt(source,raw,hit.mSubShapeID1)?.collisionResponse &&
             shapeAt(other,native(other),hit.mSubShapeID2)?.collisionResponse) (wake ||= new Set()).add(fromSleepers ? source : other);
       }

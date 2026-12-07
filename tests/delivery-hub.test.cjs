@@ -112,9 +112,8 @@ test('partial, wrong, extra and mouse-handled loads leave the original IDs in pl
   assert.equal(t.hubLoad(f).items.length,bad==='extra'?2:1);
  }
 });
-test('fast falling pieces land on the thin deck on every wall at 60, 120 and 240 Hz',()=>{
- for(const hz of [60,120,240]){
-  const {t}=lab();t.applyPreferences({physicsHz:hz});
+test('fast falling pieces land on the thin deck on every wall at 60 Hz',()=>{
+  const {t}=lab();
   const trays=Object.keys(hub.walls).map(wall=>t.createHubTray({wall,u:0,v:.12}));
   begin(t);
   const loads=trays.map(tray=>{
@@ -125,7 +124,6 @@ test('fast falling pieces land on the thin deck on every wall at 60, 120 and 240
   for(const [i,tray] of trays.entries()){
    assert.equal(t.hubInspect(tray),'');assert(Math.abs(loads[i].body.position.y-(tray.v+.045))<.005);
   }
- }
 });
 test('supports up to four stacked cubes, lights in order, final recheck, pause and retry with a clean load',()=>{
  const {t,sandbox}=lab(),f=add(t);f.rows=[row('cube',4)];begin(t);

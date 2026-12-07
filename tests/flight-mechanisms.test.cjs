@@ -1,4 +1,5 @@
 const test=require('node:test');
+const hz=60;
 const assert=require('node:assert/strict');
 const {lab,tick,machine}=require('./flight-mechanism-fixture.cjs');
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -17,14 +18,14 @@ test('four propellers hold a real four-axis arm through panel motions to B and A
   const energy=t.externalBatterySummary(base).storedJ,phase=flight.phase,rotation=base.body.quaternion.clone();
   assert(t.robotPanelAction('goto',{pose}).ok,arm.status);
   let frames=0,minimum=Infinity,paidMotors=false,paidFlight=false;
-  while(arm.jogging&&frames++<1200){
-   t.stepPhysics(1/120);
+  while(arm.jogging&&frames++<10*hz){
+   t.stepPhysics(1/hz);
    assert(flight.enabled,flight.status);assert(dynamic(t),'moving tools must not fix the carrier to the world');
    minimum=Math.min(minimum,t.flightSnapshot(flight).height);
    paidMotors||=t.robotArmRotors(arm).some(r=>r.power?.spentJoules>0);
    paidFlight||=flight.power?.spentJoules>0;
   }
-  assert(frames>12&&frames<1200,arm.status);assert.equal(arm.jogging,false);assert.match(arm.status,/Postura lista/);
+  assert(frames>.1*hz&&frames<10*hz,arm.status);assert.equal(arm.jogging,false);assert.match(arm.status,/Postura lista/);
   assert(t.robotArmRotors(arm).every((r,i)=>Math.abs(t.robotTargetError(r,arm.poses[pose][i]))<.055));
   assert(minimum>.5,`minimum flight clearance ${minimum}`);assert(paidMotors&&paidFlight,'both controllers consume energy');
   assert(t.externalBatterySummary(base).storedJ<energy);assert.notEqual(flight.phase,phase,'propellers continue animating');
@@ -100,17 +101,17 @@ test('a compact four-propeller carrier picks, carries and releases one cube with
  assert(t.startFlight(flight));tick(t,5);
  // Teach a clear 30-degree delivery with the real jog controller. A 90-degree
  // swing intersects this compact frame and must still be rejected by planning.
- assert(t.jogRobotArm(arm,0,30));for(let i=0;i<1200&&arm.jogging;i++)t.stepPhysics(1/120);
+ assert(t.jogRobotArm(arm,0,30));for(let i=0;i<10*hz&&arm.jogging;i++)t.stepPhysics(1/hz);
  assert.match(arm.status,/Postura lista/);assert(t.teachRobotArmPose(arm,'place'));
  assert(t.configureRotor(t.robotArmRotors(arm)[0],{rpm:1},true));assert(t.configureRobotArm(arm,{repeat:false}));assert(t.startRobotArm(arm));
- for(let i=0;i<1800&&arm.state!=='wait';i++)t.stepPhysics(1/120);assert.equal(arm.state,'wait',arm.status);
+ for(let i=0;i<15*hz&&arm.state!=='wait';i++)t.stepPhysics(1/hz);assert.equal(arm.state,'wait',arm.status);
  const face=t.robotKinematics(arm),point=face.point.vadd(face.normal.scale(.06)),payload=t.addQubit([point.x,point.y,point.z]),origin=payload.body.position.clone();
  arm.scan=0;const before=structure(t),energy=t.externalBatterySummary(base).storedJ;let carrying=0,minimum=Infinity;
- for(let i=0;i<1800&&arm.running;i++){
-  t.stepPhysics(1/120);assert(flight.enabled,flight.status);assert(dynamic(t));
+ for(let i=0;i<15*hz&&arm.running;i++){
+  t.stepPhysics(1/hz);assert(flight.enabled,flight.status);assert(dynamic(t));
   if(t.robotGrips.has(arm.gripperId)){carrying++;minimum=Math.min(minimum,t.flightSnapshot(flight).height);assert(t.flightSnapshot(flight).load>53.7,'payload participates in the lift budget');}
  }
- assert(carrying>240,'loaded flight must last beyond the former two-second tipping failure');
+ assert(carrying>2*hz,'loaded flight must last beyond the former two-second tipping failure');
  assert.equal(arm.cycles,1,arm.status);assert.match(arm.status,/Ciclo completado/);assert.equal(t.robotGrips.size,0);assert(payload.body.position.distanceTo(origin)>.2);
  assert(minimum>.55,`loaded clearance ${minimum}`);assert(t.externalBatterySummary(base).storedJ<energy);assert.deepEqual(structure(t),before);
  tick(t,2);assert(flight.enabled,flight.status);assert(t.flightSnapshot(flight).height>.6);assert(payload.body.position.y<.07);
@@ -120,7 +121,7 @@ test('shoulder, elbow and wrist jogs move their real joints without disabling on
  const {t,mechanism:arm,flight}=machine();assert(t.startFlight(flight));tick(t,5);
  for(const joint of [1,2,3])for(const degrees of [15,-15]){
   assert(t.jogRobotArm(arm,joint,degrees),arm.status);
-  for(let i=0;i<1200&&arm.jogging;i++){t.stepPhysics(1/120);assert(flight.enabled,flight.status);assert(dynamic(t));assert(t.flightSnapshot(flight).height>.5);}
+  for(let i=0;i<10*hz&&arm.jogging;i++){t.stepPhysics(1/hz);assert(flight.enabled,flight.status);assert(dynamic(t));assert(t.flightSnapshot(flight).height>.5);}
   assert.equal(arm.jogging,false);assert.match(arm.status,/Postura lista/);
  }
 });
@@ -135,7 +136,7 @@ test('a sensor directed at the arm stops its sequence while the drone keeps hove
  tick(t,2);assert(flight.enabled,flight.status);assert(t.flightSnapshot(flight).height>.6);assert(t.externalBatterySummary(base).storedJ<energy);
 });
 
-for(const hz of [60,120,240])test('inverted catalog arm collects and delivers at a drone route stop at '+hz+' Hz',()=>{
+test('inverted catalog arm collects and delivers at a drone route stop at '+hz+' Hz',()=>{
  const {t,mechanism:arm,base,flight}=machine('arm',{graphics:false},{invertedArm:true});
  t.applyPreferences({physicsHz:hz});
  const until=(done,seconds)=>{for(let i=0;i<hz*seconds&&!done();i++)t.stepPhysics(1/hz);assert(done(),arm.status+' · '+flight.status);};

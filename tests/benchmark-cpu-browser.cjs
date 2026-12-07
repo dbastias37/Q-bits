@@ -13,13 +13,13 @@ const args=Object.fromEntries(process.argv.slice(2).map(s=>s.replace(/^--/,'').s
 const root=path.resolve(__dirname,'..'),enginePair=args['engine-pair']==='true';
 const roots={baseline:enginePair?root:path.resolve(root,args['baseline-root']||'../qbits-baseline'),optimized:root};
 const playwright=require(process.env.QBITS_PLAYWRIGHT||'playwright');
-const hook=fs.readFileSync(path.join(__dirname,'game-harness.cjs'),'utf8').match(/const hook = `([\s\S]*?)`;\n  scripts/)[1];
 const viewport=(args.viewport||'1280x720').split('x').map(Number);
 if(viewport.length!==2||!viewport.every(v=>Number.isInteger(v)&&v>0&&v<=8192))throw Error('invalid viewport');
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 const gameSources=Object.fromEntries(Object.entries(roots).map(([k,p])=>[k,fs.readFileSync(path.join(p,'assets/js/game.js'),'utf8')]));
 const sourceHashes=Object.fromEntries(Object.entries(gameSources).map(([k,source])=>[k,sha(source)]));
-const browserHooks=`${hook}
+const gameHooks=Object.fromEntries(Object.entries(roots).map(([variant,tree])=>[variant,require('./game-harness.cjs').readGameHook(tree)]));
+const browserHooks=`
 window.__cpuAudit={f:(${fixtureFactory.toString()})(__testGame),samples:[],record:null};
 const auditPrepare=QBitsGame.prepare;
 QBitsGame.prepare=async function(...args){const result=await auditPrepare(...args);window.__auditPrepared=true;return result;};
@@ -88,7 +88,7 @@ const server=http.createServer((req,res)=>{
   const file=path.resolve(roots[variant],segments.join('/')||'index.html');
   if(!file.startsWith(roots[variant]+path.sep)&&file!==path.join(roots[variant],'index.html')){res.writeHead(403).end();return;}
   let body=fs.readFileSync(file);
-  if(file.endsWith('/assets/js/game.js')){const source=gameSources[variant],at=source.lastIndexOf('})();');body=source.slice(0,at)+browserHooks+source.slice(at);}
+  if(file.endsWith('/assets/js/game.js')){const source=gameSources[variant],at=source.lastIndexOf('})();');body=source.slice(0,at)+gameHooks[variant]+browserHooks+source.slice(at);}
   const ext=path.extname(file),type={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.css':'text/css','.ttf':'font/ttf','.woff2':'font/woff2','.wav':'audio/wav','.mp3':'audio/mpeg','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg','.json':'application/json'}[ext]||'application/octet-stream';
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(body);
  }catch{res.writeHead(404).end();}
@@ -132,7 +132,7 @@ function topAllocations(profile){
     for(let r=0;r<output.configuration.repetitions;r++)for(const variant of r%2?['optimized','baseline']:['baseline','optimized']){
      const {context,page,errors,meta}=await pageFor(variant);
      try{
-      await page.evaluate(({kind,pieces,hz,shadows})=>{__testGame.applyPreferences({physicsHz:hz,quality:'custom',shadows,style:'clean',resolution:100,sampling:1,fps:60,music:false,guideVoice:false,footsteps:false,joinSounds:false});__cpuAudit.f.scene(kind,pieces,kind==='factory'||kind==='many-mechanisms');}, {kind,pieces,hz:Number(args.hz||120),shadows:output.configuration.shadows});
+      await page.evaluate(({kind,pieces,hz,shadows})=>{__testGame.applyPreferences({physicsHz:hz,quality:'custom',shadows,style:'clean',resolution:100,sampling:1,fps:60,music:false,guideVoice:false,footsteps:false,joinSounds:false});__cpuAudit.f.scene(kind,pieces,kind==='factory'||kind==='many-mechanisms');}, {kind,pieces,hz:Number(args.hz||60),shadows:output.configuration.shadows});
       const requestedEngine=enginePair?(variant==='baseline'?'cannon':'jolt'):null;
       if(enginePair)await page.evaluate(async name=>{await QBitsPhysics.switchTo(name);if(QBitsPhysics.active!==name)throw Error('Failed to select '+name);},requestedEngine);
       const cdp=await context.newCDPSession(page);await cdp.send('Performance.enable',{timeDomain:'threadTicks'});
@@ -144,7 +144,7 @@ function topAllocations(profile){
       const thread=delta('ThreadTime');
       const physics=enginePair?await page.evaluate(()=>QBitsPhysics.metrics()):null;
       if(enginePair&&physics.engine!==requestedEngine)errors.push('Engine changed during measurement: '+physics.engine);
-      output.reports.push({scenario:kind,pieces,hz:Number(args.hz||120),variant,requestedEngine,physics,repetition:r+1,meta,errors,...result,
+      output.reports.push({scenario:kind,pieces,hz:Math.round(1/result.final.physicsDt),variant,requestedEngine,physics,repetition:r+1,meta,errors,...result,
        mainThreadCpuMsPerRaf:result.samples.length&&thread!==null?thread*1000/result.samples.length:null,
        gpuMsPerDrawnFrame:stats(result.gpuMs),workMs:stats(result.samples.map(s=>s.workMs)),rafMs:stats(result.samples.map(s=>s.rafMs)),
        devtoolsMeasured:{threadSeconds:thread,scriptSeconds:delta('ScriptDuration'),layoutSeconds:delta('LayoutDuration')}});

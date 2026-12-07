@@ -15,7 +15,7 @@ function sampleFrames(hz,cap,{seconds=10,jitter=0}={}){
 
 function frameGaps(draws){return draws.slice(1).map((draw,i)=>draw.frame-draws[i].frame);}
 
-for(const hz of [60,120])for(const jitter of [.6,1,2]){
+for(const hz of [30,60])for(const jitter of [.6,1,2]){
  test(`${hz} FPS on ${hz} Hz does not discard alternating RAF callbacks with ±${jitter} ms jitter`,()=>{
   const {draws}=sampleFrames(hz,hz,{jitter});
   assert.equal(draws.length,hz*10,'a nominal refresh must not become a half-rate camera update');
@@ -35,14 +35,14 @@ for(const jitter of [.6,1,2]){
 
 test('a cap above the display refresh preserves every callback despite RAF jitter',()=>{
  for(const jitter of [.6,1,2]){
-  const {draws}=sampleFrames(60,120,{jitter});
-  assert.equal(draws.length,600);
+  const {draws}=sampleFrames(30,60,{jitter});
+  assert.equal(draws.length,300);
   assert(frameGaps(draws).every(gap=>gap===1));
  }
 });
 
 test('non-divisible refresh rates preserve both the frame budget and distribution',()=>{
- for(const [hz,cap] of [[144,60],[165,120],[75,30]]){
+ for(const [hz,cap] of [[144,60],[165,60],[75,30]]){
   const {draws}=sampleFrames(hz,cap,{seconds:3});
   assert.equal(draws.length,cap*3,`${hz} Hz → ${cap} FPS`);
   const shortest=Math.floor(hz/cap),longest=Math.ceil(hz/cap);
@@ -55,7 +55,7 @@ test('non-divisible refresh rates preserve both the frame budget and distributio
  }
 });
 
-for(const [hz,cap,jitter]of [[165,120,2],[144,120,2],[90,60,4]]){
+for(const [hz,cap,jitter]of [[165,60,2],[144,30,2],[90,60,4]]){
  test(`${hz} Hz → ${cap} FPS with ±${jitter} ms jitter preserves the rate without accumulated bursts`,()=>{
   const {draws}=sampleFrames(hz,cap,{jitter});
   assert(Math.abs(draws.length-cap*10)<=1,`expected about ${cap*10} draws, got ${draws.length}`);
@@ -65,13 +65,15 @@ for(const [hz,cap,jitter]of [[165,120,2],[144,120,2],[90,60,4]]){
    while(end<draws.length&&draws[end].time<draw.time+1000-1e-7)end++;
    assert(end-index<=cap+1,'a rolling second cannot hide a catch-up burst above the cap');
   }
-  const maximumGap=Math.ceil(hz/cap)*1000/hz+2*jitter;
+  // A phase deadline can fall just after a refresh. The next opportunity
+  // is at most one monitor interval (including timestamp jitter) later.
+  const maximumGap=1000/cap+1000/hz+2*jitter;
   assert(draws.slice(1).every((draw,index)=>draw.time-draws[index].time<=maximumGap+1e-7),'small timestamp jitter cannot introduce long presentation holes');
  });
 }
 
 test('a long pause resumes with one draw and never replays missed frame debt',()=>{
- for(const cap of [30,60,120]){
+ for(const cap of [30,60]){
   const {t}=sampleFrames(144,cap,{seconds:3});
   assert(t.visualFrameDue(15000,cap));
   for(const elapsed of [0,.1,.2,.5,1])assert.equal(t.visualFrameDue(15000+elapsed,cap),false,'do not render a catch-up burst');
@@ -79,10 +81,9 @@ test('a long pause resumes with one draw and never replays missed frame debt',()
  }
 });
 
-test('uncapped presentation accepts every refresh at ideal and jittered times',()=>{
- for(const jitter of [0,.6,1,2]){
-  const {draws}=sampleFrames(144,0,{seconds:3,jitter});
-  assert.equal(draws.length,432);
-  assert(frameGaps(draws).every(gap=>gap===1));
+test('obsolete or unsupported FPS values fall back to 60 on fast displays',()=>{
+ for(const oldCap of [0,120,144,null]){
+  const {draws}=sampleFrames(144,oldCap,{seconds:3,jitter:1});
+  assert.equal(draws.length,180);
  }
 });

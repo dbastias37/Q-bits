@@ -77,7 +77,7 @@ let trajectorySystem=null,trajectoryPanel=null,trajectoryDraft=null,trajectoryGr
 let radialGlassStamp='',radialGlassAllocated=false;
 const preferences=window.QBitsPreferences;
 const mechanismDirectory={catalog:null,items:null,key:null,ui:null,view:'list',presentation:null,observing:null,lastImage:null,nextModel:0,nextThumb:0};
-let savedPreferences=preferences.load(window.localStorage),visuals=preferences.effective(savedPreferences),settingsScreen=null,lastVisualFrame=0,lastVisualCheck=null,previewViewport=null;
+let savedPreferences=preferences.load(window.localStorage),visuals={...savedPreferences},settingsScreen=null,previewViewport=null;
 const uiAudio=window.QBitsUIAudio;
 uiAudio?.init(savedPreferences);
 // During a world press, the action that actually succeeds owns its sound.
@@ -150,13 +150,11 @@ const postEffects=window.QBitsGraphics?.create(gl),surfaceTexture=window.QBitsGr
 // Visibility is a render decision only. Bodies, energy, routes and sensors keep
 // their normal simulation even when none of their geometry reaches the GPU.
 const visibilityFrustum=window.QBitsCulling?.createFrustum();
-const renderVisibility={active:false,enabled:false,serial:0,groups:0,culled:0,pieces:0,hiddenPieces:0,shadowGroups:0};
-const cullingLab={observer:false,stats:false,renderView:null,benchmark:null,result:null,last:null,frameSamples:[],simulationMs:0,lastFrame:null,nextHud:0,gpu:null};
-const renderCounts={active:false,calls:0,triangles:0,lines:0};
+const renderVisibility={active:false,enabled:false,serial:0,shadowGroups:0};
+let renderView=null;
 const geometryRadii=new Map();
 let sceneGeometryBindings=null;
 function submitDraw(mode,first,count){
- if(renderCounts.active){renderCounts.calls++;if(mode===gl.TRIANGLES)renderCounts.triangles+=count/3;else if(mode===gl.TRIANGLE_STRIP)renderCounts.triangles+=Math.max(0,count-2);else if(mode===gl.LINES)renderCounts.lines+=count/2;}
  gl.drawArrays(mode,first,count);
 }
 function deleteRenderBuffer(b){geometryRadii.delete(b);sceneGeometryBindings?.release(b);gl.deleteBuffer(b);}
@@ -185,10 +183,17 @@ function renderGroupVisible(g){
  if(g.renderVisibilitySerial!==renderVisibility.serial){g.renderVisibilitySerial=renderVisibility.serial;g.renderVisible=renderSphereVisible(g.body.position,renderGroupRadius(g));}
  return g.renderVisible;
 }
+// Maximum outward expansion of a projected silhouette, in world metres.
+const maxShadowPenumbra=.14,projectedShadowKind=2.5;
+function shadowCullRadius(radius,sharp){
+ return sharp?radius*1.219+maxShadowPenumbra+.025:radius+.30;
+}
+function shadowSphereVisible(p,r,sharp){
+ const h=Math.max(0,p.y);
+ return visibilityFrustum.intersectsSphere(sharp?p.x+.6*h:p.x,sharp?.0015:.001,sharp?p.z-.35*h:p.z,shadowCullRadius(r,sharp));
+}
 function renderShadowVisible(g){
- if(!renderVisibility.enabled)return true;
- const p=g.body.position,r=renderGroupRadius(g);
- return visuals.shadows==='sharp'?visibilityFrustum.intersectsSphere(p.x+.6*Math.max(0,p.y),.0015,p.z-.35*Math.max(0,p.y),r*1.219+.025):visibilityFrustum.intersectsSphere(p.x,.001,p.z,r+.43);
+ return !renderVisibility.enabled||shadowSphereVisible(g.body.position,renderGroupRadius(g),visuals.shadows==='sharp');
 }
 const vertexSource = `
   attribute vec3 aPosition;
@@ -201,10 +206,7 @@ const vertexSource = `
   attribute vec3 aInstanceDimensions;
   uniform bool uUseInstances;
   varying float vPartMark;
-  uniform float uJitter;
-  uniform vec2 uResolution;
   varying vec2 vSurfaceUV;
-  varying vec3 vAffineUV;
   uniform vec3 uCamera;
   uniform vec2 uLook;
   uniform vec2 uTorusPhase;
@@ -308,13 +310,11 @@ const vertexSource = `
         - 2.0 * farClip * nearClip / (farClip - nearClip),
       depth
     );
-    if(uJitter>0. && depth>nearClip){vec2 grid=max(vec2(1.),uResolution/(1.+uJitter*7.));vec2 ndc=gl_Position.xy/depth;gl_Position.xy=mix(ndc,floor(ndc*grid+.5)/grid,uJitter)*depth;}
     if(!strokeVisible)gl_Position=vec4(0.0,0.0,2.0,1.0);
     vec3 texPos=uKind>.5?aPiecePosition:world;
     vec3 n=abs(aPieceNormal);
     vSurfaceUV=n.y>.5?texPos.xz:(n.x>.5?texPos.zy:texPos.xy);
     if (uKind > 26.5) vSurfaceUV = vec2(aPosition.z,aNormal.z);
-    vAffineUV=vec3(vSurfaceUV*depth,depth);
     vPosition = world;
     vNormal = uKind > 0.5 ? rotate(surfaceNormal, rotation) : surfaceNormal;
     vLocal = aPiecePosition;
@@ -339,9 +339,8 @@ const fragmentSource = `
   uniform sampler2D uSurface;
   uniform sampler2D uTrajectoryAtlas;
   uniform float uTrajectoryGlyph;
-  uniform float uTextureMix,uTextureScale,uWarp,uCel,uLighting,uShadows;
+  uniform float uTextureMix,uTextureScale,uLighting,uShadows;
   varying vec2 vSurfaceUV;
-  varying vec3 vAffineUV;
   varying vec3 vPosition;
   varying vec3 vNormal;
   uniform vec3 uRoomSize;
@@ -361,14 +360,17 @@ const fragmentSource = `
     return mix(color, color * vec3(.72,.85,.98) + vec3(.025,.09,.19), vPartMark);
   }
   float surfaceGrain(){
-    vec2 uv=mix(vSurfaceUV,vAffineUV.xy/max(.001,vAffineUV.z),uWarp)*uTextureScale;
+    vec2 uv=vSurfaceUV*uTextureScale;
     return mix(1.,.965+.035*texture2D(uSurface,uv).r,uTextureMix);
   }
-  float lightBands(float value){return uCel>1. ? floor(value*(uCel-1.)+.5)/(uCel-1.):value;}
   vec3 accentLight() {
     vec3 result = vec3(0.0);
     for(int i=0;i<4;i++) { vec3 delta=uLightPos[i]-vPosition; float d=length(delta); result+=uLightColor[i]*(max(0.0,dot(vNormal,delta/max(d,0.001)))+uLighting*.3)*0.045*uGlow/(1.0+d*d*2.0); }
     return result;
+  }
+  float softShadowFalloff(vec2 local){
+    float r2=dot(local,local);
+    return exp(-5.*r2)*(1.-smoothstep(.04,.25,r2));
   }
   void main() {
     if (uFocusMask > 0.5) { gl_FragColor = vec4(1.0); return; }
@@ -531,8 +533,7 @@ const fragmentSource = `
       gl_FragColor=vec4(color,opacity*uTint.a);return;
     }
     if (uKind > 21.5) {
-      vec2 uv = (vPosition.xz - vLocal.xz) / vLocal.y;
-      gl_FragColor = vec4(vec3(0.06), exp(-dot(uv,uv)*7.0) * vLocalNormal.y * uShadows);
+      gl_FragColor = vec4(vec3(.06),softShadowFalloff(vLocalNormal.xz)*vLocalNormal.y*uShadows);
       return;
     }
     if (uKind > 19.5) {
@@ -554,8 +555,7 @@ const fragmentSource = `
       gl_FragColor=vec4(mix(vec3(.008),vec3(.95),ink),1.);return;
     }
     if (uKind > 17.5) {
-      vec3 color = uKind > 18.5 ? mix(vec3(.06,.09,.1),vec3(.1,.15,.16),vLocalNormal.z) : uTint.rgb;
-      gl_FragColor=vec4(color,uTint.a);return;
+      gl_FragColor=uTint;return;
     }
     if (uKind > 16.5) {
       // Cached circuit ribbons encode transverse/longitudinal coordinates in
@@ -651,7 +651,7 @@ const fragmentSource = `
       vec3 lightDir = normalize(vec3(-0.6, 1.0, 0.35));
       float light = 0.77 + 0.22 * max(0.0, dot(vNormal, lightDir)) + 0.06 * max(0.0, dot(vNormal, normalize(vec3(0.7,0.2,-0.6))));
       vec3 albedo = vPartMark < -2.5 ? vec3(.53,.59,.58) : vPartMark < -1.5 ? vec3(.20,.23,.24) : vPartMark < -.5 ? vec3(.48) : markedAlbedo(uTint.rgb);
-      gl_FragColor = vec4(clamp(albedo * lightBands(light) * surfaceGrain() + accentLight(), 0.0, 1.0), vPartMark < -.5 ? 1.0 : uTint.a);
+      gl_FragColor = vec4(clamp(albedo * light * surfaceGrain() + accentLight(), 0.0, 1.0), vPartMark < -.5 ? 1.0 : uTint.a);
       return;
     }
     if (uKind > 2.5) {
@@ -660,9 +660,13 @@ const fragmentSource = `
       return;
     }
     if (uKind > 1.5) {
-      vec2 uv = (vPosition.xz - uCenter.xz) / uScale;
-      float alpha = exp(-dot(uv, uv) * 7.0) * uShadow * uShadows;
-      gl_FragColor = vec4(vec3(0.06), alpha);
+      if(uKind==2.5){
+        // The triangle fan carries distance from its centre, the end of the
+        // umbra, and peak opacity. The outer contour is fully transparent.
+        float alpha=(1.-smoothstep(vLocalNormal.y,1.,vLocalNormal.x))*vLocalNormal.z;
+        gl_FragColor=vec4(.04,.06,.06,alpha);return;
+      }
+      gl_FragColor = vec4(vec3(.06),softShadowFalloff(vLocal.xz)*uShadow*uShadows);
       return;
     }
     if (uKind > 0.5) {
@@ -675,7 +679,7 @@ const fragmentSource = `
       float fill = max(0.0, dot(vNormal, normalize(vec3(0.7,0.2,-0.6))));
       vec3 halfVector = normalize(lightDir + normalize(uCamera - vPosition));
       float sheen = 0.065 * pow(max(0.0, dot(vNormal, halfVector)), 24.0);
-      float black = 0.035 + 0.13 * lightBands(light) + 0.045 * fill + sheen*(1.+uLighting*2.) + edgeLight;
+      float black = 0.035 + 0.13 * light + 0.045 * fill + sheen*(1.+uLighting*2.) + edgeLight;
       black*=surfaceGrain();black+=uLighting*.025*max(vNormal.y,0.);
       gl_FragColor = vec4(markedAlbedo(vec3(black))+accentLight(), 1.0);
       return;
@@ -742,7 +746,7 @@ for (const [name, offset] of [['aPosition', 0], ['aNormal', 12], ['aPiecePositio
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 24, offset);
 }
-const uniforms = Object.fromEntries(['uCrawlerPath','uCrawlerDisplay','uUseInstances','uTorusPhase','uFarmBed','uFarmDisc','uFarmCrystal','uTrayEffect','uTrajectoryAtlas','uTrajectoryGlyph','uJitter','uResolution','uSurface','uTextureMix','uTextureScale','uWarp','uCel','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane','uDrawerPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
+const uniforms = Object.fromEntries(['uCrawlerPath','uCrawlerDisplay','uUseInstances','uTorusPhase','uFarmBed','uFarmDisc','uFarmCrystal','uTrayEffect','uTrajectoryAtlas','uTrajectoryGlyph','uSurface','uTextureMix','uTextureScale','uLighting','uShadows','uFocal','uOutlineStroke','uFocusMask','uGlow','uLightPos[0]','uLightColor[0]','uTime','uCamera','uLook','uAspect','uRoomSize','uKind','uCenter','uScale','uShadow','uDimensions','uQuaternion','uTint','uLiquidNormal','uLiquidPlane','uDrawerPlane'].map(name => [name, gl.getUniformLocation(program, name)]));
 // The postprocessing framebuffer uses texture unit 0. Keep the route sampler
 // on its own unit even before the first marker allocates the glyph atlas.
 gl.uniform1i(uniforms.uTrajectoryAtlas,3);
@@ -779,7 +783,7 @@ function setHudInput(enabled,source='keyboard'){
 }
 function dispatchControlAction(id,down,source='keyboard',event={}){
  if(traceCall){traceCall('dispatchControlAction');if(down&&!event.cancelled)diagnostics.event(performance.now(),'dispatchControlAction · '+id);}
- if(cullingLab.benchmark||playBenchmark?.active)return;
+ if(playBenchmark?.active)return;
  if(factoryPlant&&down&&!['forward','backward','left','right','crouch','inspect','fullscreen','pause'].includes(id)){
   if(id==='primary'&&story.mode==='playing')canvas.focus({preventScroll:true});
   return;
@@ -787,7 +791,6 @@ function dispatchControlAction(id,down,source='keyboard',event={}){
  if(down&&(tubePlanner||crawlerEditor||familyUi?.isOpen()))return;
  if(down&&familyGroupingJob){if(id==='pause'){cancelFamilyGrouping();announce('Agrupación cancelada · piezas conservadas');}return;}
  if(down&&familyPlacement&&!['forward','backward','left','right','crouch','shift','primary','secondary','interact','pause','near','far','fullscreen'].includes(id)&&!['ShiftLeft','ShiftRight','KeyE','Enter','Escape'].includes(window.QBitsControls?.actions.find(a=>a.id===id)?.code))return;
- if(cullingLab.observer&&down&&!['forward','backward','left','right','crouch','pause','tools','fullscreen'].includes(id)){announce('Modo observador · 7 numérico para volver y manipular');return;}
  const token=source+':'+id,holders=controlHolds.get(id)||new Set();
  if(down){if(holders.has(token))return;holders.add(token);controlHolds.set(id,holders);if(holders.size>1)return;}
  else {holders.delete(token);if(holders.size)return;controlHolds.delete(id);}
@@ -855,7 +858,6 @@ function onPhysicalKeyDown(event){
   return;
  }
  if(familyUi?.isOpen())return;
- if(cullingLab.benchmark){if(event.code==='Escape'){event.preventDefault();cancelCullingBenchmark();}return;}
  if(tabletVisible()&&!event.defaultPrevented){
   const action=window.QBitsControls?.keyboardAction(savedPreferences.controls.keyboard,event.code);
   if(action==='tablet'||event.code==='Escape'||workshopPanel?.isOpen&&event.code==='KeyE'&&!editableTarget(event.target)){
@@ -870,7 +872,6 @@ function onPhysicalKeyDown(event){
     !window.QBitsControls?.keyboardAction(savedPreferences.controls.keyboard,event.code)&&farmPocketCanCycle(true)){
   event.preventDefault();if(!event.repeat)farmPocketSelect(playerPocket.slots[Number(event.code.slice(-1))-1]||null);return;
  }
- if(story.mode==='playing'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!window.QBitsControls?.keyboardAction(savedPreferences.controls.keyboard,event.code)&&['Numpad7','Numpad8','Numpad9','Slash'].includes(event.code)){event.preventDefault();if(!event.repeat)({'Numpad7':toggleCullingObserver,'Numpad8':toggleCullingStats,'Numpad9':startCullingBenchmark,'Slash':toggleCulling})[event.code]();return;}
  if(!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&(event.code==='Backquote'||event.key==='º')&&quickWake()){event.preventDefault();return;}
  if((robotPoseDraft||trajectoryDraft)&&['Escape','Enter'].includes(event.code)){handleKey(event);return;}
  if(event.code==='Escape'){event.preventDefault();if(hudInputActive){hudReturnCapture=false;setHudInput(false);}handleKey(controlEvent('Escape',event));return;}
@@ -1010,7 +1011,6 @@ function pause(release=true) {
 }
 
 function resize() {
-  if(cullingLab.benchmark)cancelCullingBenchmark();
   const scale = visualResolution(canvas.clientWidth,canvas.clientHeight,visuals);
   const width = Math.max(1, Math.round(canvas.clientWidth * scale));
   const height = Math.max(1, Math.round(canvas.clientHeight * scale));
@@ -1103,7 +1103,7 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('pointerlockerror', () => { if(!lockPromisePending)lockFailed(); });
 document.addEventListener('mousemove', event => {
-  if(cullingLab.benchmark||document.hidden)return;
+  if(document.hidden)return;
   // A malformed sample must not contaminate yaw/pitch or any gesture state.
   // Valid large movements remain intact: fast turns are intentional input.
   if(!Number.isFinite(event.movementX)||!Number.isFinite(event.movementY))return;
@@ -1152,10 +1152,9 @@ canvas.addEventListener('webglcontextrestored', () => window.location.reload());
 
 // Q-bits lab · rigid bodies, compound structures, face rolling and drop guides.
 const CUBE_SIZE=.09, HALF=.045, MAX_QUBITS=QBitsLabRoom.ranges.partLimit[1];
-let FIXED_STEP=1/savedPreferences.physicsHz;
-// Keep the existing 60/120/240 Hz setting and its constraint recalibration.
+const FIXED_STEP=1/window.QBitsFrameClock.simulationHz;
 const LOGIC_HZ=15, LOGIC_DT=1/LOGIC_HZ;
-const MAX_FRAME_DT=.05, MAX_PHYSICS_STEPS=12, TICK_EPS=1e-9;
+const MAX_FRAME_DT=.05, MAX_PHYSICS_STEPS=Math.round(MAX_FRAME_DT/FIXED_STEP), TICK_EPS=1e-9;
 let logicAccumulator=0;
 const tickStats={physics:0,logic:0,droppedSeconds:0};
 const diagnostics=window.QBitsDiagnostics.create(document,{
@@ -3192,9 +3191,8 @@ function drawCreationPlacement(){
   drawLines(lines,[.22,.64,.72,.55]);
  }
  const color=creationPreview.valid?[.25,.75,1,.5]:[1,.25,.2,.5];
- // The placement tool stays smooth even when the world uses PSX vertex jitter.
  // Merged exact boxes remove internal faces and subpixel cracks between cubes.
- gl.uniform1f(uniforms.uJitter,0);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  const kind=creationPreview.faceBuild?21:3;
  if(creationPreview.faceBuild)gl.uniform1f(uniforms.uScale,1/CUBE_SIZE);
  const eye=V(...camera),ordered=creationPreview.drawPoses.slice().sort((a,b)=>b.p.distanceSquared(eye)-a.p.distanceSquared(eye));
@@ -3202,7 +3200,7 @@ function drawCreationPlacement(){
  else for(const pose of ordered){const tint=pose.tint||color;if(pose.half)drawBox(pose.p,pose.q,mul(pose.half,2),tint,kind);else drawUnitMesh(pose,tint,kind);}
  if(creationPreview.cutterConfigs.size)for(const pose of creationPreview.poses){const cfg=creationPreview.cutterConfigs.get(pose.key);if(cfg)drawCutterHead(pose,cfg,color);}
  if(creationPreview.record&&!creationPreview.faceBuild)drawConveyorBlueprintArrows({shape:{mechanism:creationPreview.record}},creationPreview.poses);
- gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(uniforms.uJitter,visuals.jitter/100);
+ gl.depthMask(true);gl.disable(gl.BLEND);
 }
 
 function spawnQuickElement(id){
@@ -4035,7 +4033,7 @@ function livePartSelection(){
 function canBrushParts(){
  return !!selected?.g&&!held&&!marquee&&!selectedRotorIds.length&&gameInputActive()&&storyActionAllowed()&&!openingProtected()&&
   !creationPreview&&!shelfPreview&&!familyPlacement&&!robotPoseDraft&&!trajectoryDraft&&!powerDraft&&!sceneAuthoringMarkerDraft&&
-  !radialOpen()&&!cullingLab.observer&&!settingsScreen?.isOpen;
+  !radialOpen()&&!settingsScreen?.isOpen;
 }
 function brushVisiblePart(dir,hit=aimQubit(4,dir)){
  if(!hit||hit.conveyorSurface||aimFamily(dir,hit.distance)||aimShelf(dir,hit.distance))return false;
@@ -4677,7 +4675,7 @@ function drawFamilies(){
   else drawBox(p,q,V(side,side,side),[...rgb,1]);
   // Two slim bands identify a family from every side, including black shells.
   const accent=rgb.map(v=>.38+v*.55);drawBox(at(V(0,-.045,0)),q,V(side+.002,.005,side+.002),[...accent,1]);drawBox(at(V(0,.045,0)),q,V(side+.002,.005,side+.002),[...accent,1]);
-  const distance=p.distanceTo(eye);if(distance<8&&!cullingLab.renderView&&candidates.length<64){const point=project(at(V(.05,.10,0)));if(point)candidates.push({f,point,distance});}
+  const distance=p.distanceTo(eye);if(distance<8&&!renderView&&candidates.length<64){const point=project(at(V(.05,.10,0)));if(point)candidates.push({f,point,distance});}
  }
  // Bound occlusion work independently of inventory size. Labels reuse a short
  // visibility cache; at most four wall-ray queries are refreshed per frame.
@@ -4693,12 +4691,12 @@ function drawFamilyGlass(){
  for(const f of visible)drawAsset({buffer:cubeGeometry,count:36},f.body.position,f.body.quaternion,V(.149,.149,.149),[.72,.84,.88,1],16);gl.depthMask(true);gl.disable(gl.BLEND);
 }
 function drawFamilyPlacement(){
- if(!familyPlacement?.poses.length)return;gl.uniform1f(uniforms.uJitter,0);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);const color=familyPlacement.valid?[.25,.75,1,.5]:[1,.25,.2,.5];
+ if(!familyPlacement?.poses.length)return;gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);const color=familyPlacement.valid?[.25,.75,1,.5]:[1,.25,.2,.5];
  if(familyPlacement.mode==='withdraw'&&familyPlacement.local.length>16){
   const draft=familyPlacement;
   draft.mesh||=buildPreviewMesh(draft.local.map(p=>({shape:p.shape,p:[p.p.x,p.p.y,p.p.z],q:[p.q.x,p.q.y,p.q.z,p.q.w]})),V());
   drawPreviewMesh(draft.mesh,draft.point,draft.q,1,0,color);
- }else for(const pose of familyPlacement.poses){if(pose.half)drawBox(pose.p,pose.q,mul(pose.half,2),color);else drawUnitMesh(pose,color,3);}gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(uniforms.uJitter,visuals.jitter/100);
+ }else for(const pose of familyPlacement.poses){if(pose.half)drawBox(pose.p,pose.q,mul(pose.half,2),color);else drawUnitMesh(pose,color,3);}gl.depthMask(true);gl.disable(gl.BLEND);
 }
 function serializeDisassembly(){return disassemblyJobs.map(j=>({parts:j.parts.slice(j.cursor).map(p=>({id:p.id,shape:p.shape,weight:p.weight,p:[p.p.x,p.p.y,p.p.z],q:[p.q.x,p.q.y,p.q.z,p.q.w],mood:JSON.parse(JSON.stringify(p.mood))})),origin:[j.origin.x,j.origin.y,j.origin.z]}));}
 function restoreDisassembly(records){
@@ -5156,6 +5154,18 @@ function robotMotionDeadline(arm){
   return 5+1.5*Math.abs(robotTargetError(rotor,arm.target[i]))/speed;
  }));
 }
+function setRobotHingeResponse(rotor,precision){
+ const joint=rotor.constraint;
+ if(!joint||!!joint.qbitsArmPrecision===precision)return;
+ joint.qbitsArmPrecision=precision;
+ for(const eq of joint.equations){
+  if(eq===joint.motorEquation||!eq.qbitsSpook)continue;
+  // Keep the original correction time on a powered or rail-mounted arm.
+  // The old per-step relaxation at 60 Hz allows a load to sag during transit.
+  const originalResponse=(1+4*eq.qbitsSpook.relaxation)/240;
+  applyPhysicsEquationStep(eq,precision?eq.qbitsSpook.correctionTime??originalResponse:undefined);
+ }
+}
 function robotBeginMotion(arm,target,jogging=false){
  const members=robotArmRotors(arm),base=robotGripperHit(arm.baseId),hit=robotGripperHit(arm.gripperId),component=hit?rotorConnectedGroups([hit.g]):[];
  if(members.length!==arm.joints.length||!base||!hit||!component.includes(base.g)||!robotPoseValid(target,members.length)){arm.status='Revisa el montaje y guarda las posturas del brazo.';return false;}
@@ -5311,6 +5321,8 @@ function updateRobotArms(dt){
  for(const arm of [...robotArms]){
   const members=robotArmRotors(arm),hit=robotGripperHit(arm.gripperId),base=robotGripperHit(arm.baseId);
   if(!hit||!base||members.length!==arm.joints.length||!rotorConnectedGroups([hit.g]).includes(base.g)){stopRobotArm(arm,'Brazo incompleto');robotRemoveBrakes(arm);robotArms.splice(robotArms.indexOf(arm),1);continue;}
+  const precision=arm.running||arm.jogging||railLocked(base.g);
+  for(const rotor of members)setRobotHingeResponse(rotor,precision);
   if(!arm.running&&!arm.jogging){if(!arm.brakes.length)robotApplyBrakes(arm);continue;}
   if(members.some(r=>!r.enabled)){stopRobotArm(arm,robotPowerProblem(arm)||'Motor detenido · revisa energía y carga',true);continue;}
   arm.elapsed+=dt;
@@ -5703,7 +5715,7 @@ function drawRobotPoseDraft(){
  const draft=robotPoseDraft;if(!draft?.surface)return;
  const valid=!!draft.solution?.pose,color=valid?[.25,.75,1,.43]:[1,.26,.21,.4];
  const {point,normal}=draft.surface,rotation=Q();rotation.setFromVectors(V(0,1,0),normal);
- gl.uniform1f(uniforms.uJitter,0);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  drawBox(add(point,mul(normal,.002)),rotation,V(.07,.003,.07),color);
  drawWideLines([point,draft.target],[...color.slice(0,3),.9],2);
  const links=draft.solution?.sample?.links||[];
@@ -5719,7 +5731,7 @@ function drawRobotPoseDraft(){
    if(pose.half)drawBox(pose.p,pose.q,mul(pose.half,2),color);else drawUnitMesh(pose,color,3);
   }
  }
- gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(uniforms.uJitter,visuals.jitter/100);
+ gl.depthMask(true);gl.disable(gl.BLEND);
 }
 function drawRobotPickupGrid(center,q,color){
  const lines=[],half=GRIPPER_GRID_HALF,at=(x,z)=>add(center,q.vmult(V(x,0,z)));
@@ -7549,6 +7561,12 @@ function checkMovedSupports(){
      held?.items?.some(item=>item.g.body===b))wakeSleepingLoads(b);
  }
 }
+function fixedRestSupportMoved(record){
+ if(record.fixedSupports)for(const {group,stamp,pose} of record.fixedSupports.values()){
+  if(group.body.world!==world||!restPoseUnchanged(group.body,pose)||!restMemberUnchanged(group,stamp))return true;
+ }
+ return false;
+}
 function wakeMechanicalRest(){
  if(traceCall)traceCall('wakeMechanicalRest');
  if(!idleMoodBatch?.passiveWorld){
@@ -7559,7 +7577,7 @@ function wakeMechanicalRest(){
  const floorStamp=restFloorStamp();
  for(const [key,record] of mechanicalRestRecords){
   const floorChanged=!world.bodies.includes(floor)||floorStamp.length!==record.floorStamp.length||!floorStamp.every((v,i)=>v===record.floorStamp[i]);
-  if(floorChanged||!restTopologyUnchanged(record)||record.members.some((g,i)=>!groups.includes(g)||!restMemberUnchanged(g,record.stamps[i])||g.body.force.norm2()>1e-12||g.body.torque.norm2()>1e-12||g.body.sleepState===CANNON.Body.SLEEPING&&(g.body.velocity.norm2()+g.body.angularVelocity.norm2()>1e-12||record.sleepPose&&!restPoseUnchanged(g.body,record.sleepPose[i])))){
+  if(floorChanged||fixedRestSupportMoved(record)||!restTopologyUnchanged(record)||record.members.some((g,i)=>!groups.includes(g)||!restMemberUnchanged(g,record.stamps[i])||g.body.force.norm2()>1e-12||g.body.torque.norm2()>1e-12||g.body.sleepState===CANNON.Body.SLEEPING&&(g.body.velocity.norm2()+g.body.angularVelocity.norm2()>1e-12||record.sleepPose&&!restPoseUnchanged(g.body,record.sleepPose[i])))){
    discardMechanicalRest(key,record,true);
   }
  }
@@ -7742,6 +7760,46 @@ function clearMechanicalRest(){
  sleepingOn.clear();sleepingLoads.clear();
  mechanicalRestRecords.clear();mechanicalFloorSupports.clear();mechanicalRestStep=[];mechanicalRestRefine=false;
 }
+// A braked arm on a conveyor chassis can be supported yet retain the downward
+// speed of each solver step after its hinge and floor positions are projected.
+// Sample only a quiet, grounded mount. The normal 2 mm / 0.6 s rest test still
+// governs sleep, including impacts, missing support and moving machinery.
+function sampleMountedArmHeights(record,supported,touching){
+ record.trackHeight=false;
+ if(!supported||!conveyors.length||!robotArms.length)return;
+ const parts=mechanicalPartIndex();
+ const mounted=robotArms.some(arm=>{
+  const base=parts.get(arm.baseId)?.g;
+  if(arm.running||arm.jogging||!touching.has(base))return false;
+  let hasBelt=false;
+  for(const belt of conveyors)if(parts.get(belt.baseId)?.g===base){
+   if(belt.running)return false;
+   hasBelt=true;
+  }
+  return hasBelt;
+ });
+ if(!mounted||!record.members.every(g=>g.body.velocity.norm()<.3&&g.body.angularVelocity.norm()*Math.max(.045,g.body.boundingRadius)<.12))return;
+ record.trackHeight=true;record.startHeights??=new Float64Array(record.members.length);
+ for(let i=0;i<record.members.length;i++)record.startHeights[i]=record.members[i].body.position.y;
+}
+function reconcileMountedArmHeight(record,dt){
+ if(!record.trackHeight)return;
+ const limit=2*Math.abs(world.gravity.y)*dt;
+ for(let i=0;i<record.members.length;i++){
+  const body=record.members[i].body;
+  if(body.sleepState===CANNON.Body.SLEEPING)continue;
+  const measured=(body.position.y-record.startHeights[i])/dt;
+  const residual=measured-body.velocity.y;
+  // Relax only a gravity-sized normal discrepancy; preserve impact momentum.
+  if(Math.abs(residual)<limit)body.velocity.y+=.5*residual;
+ }
+}
+function restContactFriction(c){
+ const a=c.si?.material||c.bi.material,b=c.sj?.material||c.bj.material;
+ if(a?.friction===0||b?.friction===0)return 0;
+ if(a?.friction>=0&&b?.friction>=0)return a.friction*b.friction;
+ return (a&&b&&world.getContactMaterial(a,b)||world.defaultContactMaterial).friction;
+}
 function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   if(traceCall)traceCall('prepareMechanicalRest');
  mechanicalRestStep=[];mechanicalRestRefine=false;
@@ -7749,6 +7807,23 @@ function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
  const floorStamp=restFloorStamp(),normal=floor.quaternion.mult(floor.shapeOrientations[0]||Q()).vmult(V(0,0,1)),floorValid=physicsWorld.bodies.includes(floor)&&floor.collisionResponse&&floor.type===CANNON.Body.STATIC&&floor.shapes.length===1&&floor.shapes[0] instanceof CANNON.Plane&&floor.shapes[0].collisionResponse!==false&&Math.abs(normal.y-1)+Math.abs(normal.x)+Math.abs(normal.z)<1e-8&&world.gravity.y<0&&Math.abs(world.gravity.x)+Math.abs(world.gravity.z)<1e-8&&world.defaultContactMaterial.friction>0;
  const seen=new Set(),visited=new Set(),heldGroups=new Set((held?.items||[]).map(i=>i.g)),active=new Set();
  for(const r of rotors)if(r.enabled)for(const g of rotorGroups(r))active.add(g);
+ const passiveMember=g=>{
+  const b=g.body,m=gravityInForce?b.mass:0;
+  return world.allowSleep&&b.type===CANNON.Body.DYNAMIC&&b.allowSleep&&b.collisionResponse&&restSupportFriction(b)>0&&
+   (b.collisionFilterGroup&floor.collisionFilterMask)&&(b.collisionFilterMask&floor.collisionFilterGroup)&&
+   !active.has(g)&&!heldGroups.has(g)&&!g.route&&!g.haulJob&&!g.blueprintJob&&!g.robotHeld&&!g.robotGrip&&
+   !g.storySocket&&!g.storyFloat&&!g.storyEmerging&&!g.parts.some(p=>p.mood.flight?.enabled)&&
+   Math.abs(b.force.x-m*world.gravity.x)+Math.abs(b.force.y-m*world.gravity.y)+Math.abs(b.force.z-m*world.gravity.z)<=1e-6&&b.torque.norm2()<=1e-12;
+ };
+ const quietNeighbors=new Map();
+ function quietMechanism(body){
+  const group=body.qubitGroup;
+  if(!group||!mechanicalTopologyIndex().byGroup.has(group))return false;
+  const component=mechanicalComponentGroups(group);
+  if(!quietNeighbors.has(component))quietNeighbors.set(component,component.every(g=>
+   passiveMember(g)&&g.body.velocity.norm2()<.3**2&&g.body.angularVelocity.norm2()*Math.max(.045,g.body.boundingRadius)**2<.4**2));
+  return quietNeighbors.get(component);
+ }
  for(const rotor of rotors){
   if(rotor.virtualConveyor?.virtual)continue;const pair=rotorGroups(rotor);if(pair.some(g=>!g)||pair.every(g=>visited.has(g)))continue;
   const members=rotorConnectedGroups(pair).filter(g=>!g.virtualConveyor);for(const g of members)visited.add(g);
@@ -7758,9 +7833,7 @@ function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
    discardMechanicalRest(key,record,true);record=null;
   }
   if(!floorValid)continue;
-  const externalForce=g=>{const b=g.body,m=gravityInForce?b.mass:0;return Math.abs(b.force.x-m*world.gravity.x)+Math.abs(b.force.y-m*world.gravity.y)+Math.abs(b.force.z-m*world.gravity.z)>1e-6||b.torque.norm2()>1e-12;};
-  const passive=members.every(g=>g.body.type===CANNON.Body.DYNAMIC&&g.body.allowSleep&&g.body.collisionResponse&&restSupportFriction(g.body)>0&&(g.body.collisionFilterGroup&floor.collisionFilterMask)&&(g.body.collisionFilterMask&floor.collisionFilterGroup)&&!active.has(g)&&!g.route&&!g.haulJob&&!g.blueprintJob&&!g.robotHeld&&!g.robotGrip&&!g.storySocket&&!g.storyFloat&&!g.storyEmerging&&!heldGroups.has(g)&&!g.parts.some(p=>p.mood.flight?.enabled)&&!externalForce(g));
-  if(!passive){if(record)discardMechanicalRest(key,record);continue;}
+  if(!members.every(passiveMember)){if(record)discardMechanicalRest(key,record);continue;}
   if(!record){const joints=rotors.filter(r=>!r.virtualConveyor?.virtual&&rotorGroups(r).some(g=>members.includes(g))).map(r=>({r,constraint:r.constraint,a:r.aId,b:r.bId}));record={members,stamps:members.map(restMemberStamp),joints,topology:mechanicalTopologyIndex(),floorStamp,elapsed:0,reference:null,refineUntil:0,refineUsed:false};mechanicalRestRecords.set(key,record);}
   const sleeping=members.every(g=>g.body.sleepState===CANNON.Body.SLEEPING);
   if(record.sleeping&&sleeping&&record.sleepPose.every((pose,i)=>restPoseUnchanged(members[i].body,pose)))continue;
@@ -7769,8 +7842,22 @@ function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   for(const c of physicsWorld.contacts){
    if(c.enabled===false)continue;
    const a=bodies.has(c.bi),b=bodies.has(c.bj);if(a===b)continue;const body=a?c.bi:c.bj,other=a?c.bj:c.bi;
-   if(other!==floor){if(other.type===CANNON.Body.DYNAMIC&&other.sleepState!==CANNON.Body.SLEEPING)foreign=true;continue;}
-   if(Math.abs(c.ni.y)<.9999)continue;const g=body.qubitGroup,offset=a?c.ri:c.rj;let list=points.get(g);if(!list)points.set(g,list=[]);list.push({x:body.position.x+offset.x,z:body.position.z+offset.z});touching.add(g);
+   const fixedTop=other!==floor&&other.type===CANNON.Body.STATIC&&other.world===physicsWorld&&other.collisionResponse&&restContactFriction(c)>0&&!conveyors.some(belt=>belt.surfaceBody===other);
+   if(other!==floor&&!fixedTop){
+    // A quiet, passive neighbor touching a side can coexist with this body's
+    // own ground support. It never contributes points to the support polygon.
+    if(other.type!==CANNON.Body.STATIC&&other.sleepState!==CANNON.Body.SLEEPING&&!(Math.abs(c.ni.y)<.35&&quietMechanism(other)))foreign=true;
+    continue;
+   }
+   if((a?-c.ni.y:c.ni.y)<.9999)continue;
+   if(fixedTop){
+    record.fixedSupports??=new Map();
+    if(!record.fixedSupports.has(other)){
+     const group={body:other};
+     record.fixedSupports.set(other,{group,stamp:restMemberStamp(group),pose:restBodyPose(other)});
+    }
+   }
+   const g=body.qubitGroup,offset=a?c.ri:c.rj;let list=points.get(g);if(!list)points.set(g,list=[]);list.push({x:body.position.x+offset.x,z:body.position.z+offset.z});touching.add(g);
   }
   const support=[];
   for(const g of members){
@@ -7790,6 +7877,7 @@ function prepareMechanicalRest(dt,physicsWorld,gravityInForce=true){
   const refine=dt>1/100&&physicsWorld.contacts.length<=64&&physicsWorld.solver.equations.length<=256&&!foreign&&touching.size&&members.every(g=>g.body.velocity.norm()<.3&&g.body.angularVelocity.norm()*Math.max(.045,g.body.boundingRadius)<.4);
   if(refine&&!record.refineUsed){record.refineUntil=simTime+3;record.refineUsed=true;}
   if(refine&&simTime<record.refineUntil){mechanicalRestRefine=true;}
+  sampleMountedArmHeights(record,supported,touching);
   record.supported=supported;record.slow=slow;record.foreign=foreign;
   if(!supported||!slow){record.elapsed=0;record.reference=null;}
   mechanicalRestStep.push(record);
@@ -7800,6 +7888,7 @@ function finishMechanicalRest(dt){
  if(traceCall)traceCall('finishMechanicalRest');
  let slept=false;
  for(const record of mechanicalRestStep){
+  reconcileMountedArmHeight(record,dt);
   const {members}=record;
   if(!record.supported||!record.slow)continue;
   const poses=members.map(g=>restBodyPose(g.body));
@@ -9760,7 +9849,7 @@ function resetSimulationClock(time=null,resetLogic=false){
 }
 function simulationSuspended(){
  return window.QBitsSettings?.switching||window.QBitsPhysics?.busy||!!tubePlanner||!!crawlerEditor||document.hidden||playBenchmark?.building||storySuspended()||!!story.transition||
-  !!settingsScreen?.isOpen||radialOpen()||!!robotPoseDraft||!!cullingLab.benchmark;
+  !!settingsScreen?.isOpen||radialOpen()||!!robotPoseDraft;
 }
 function stepLogic(dt){
  if(!Number.isFinite(dt)||dt<=0||simulationSuspended())return;
@@ -9900,7 +9989,6 @@ function handleWheel(event){
   draft.heightCm=clamp(Math.round((draft.heightCm-Math.sign(event.deltaY)*(event.shiftKey?.5:2))*10)/10,0,robotMaxPoseOffsetCm());
   updateRobotPoseDraft(performance.now(),true);updateTarget();return;
  }
- if(cullingLab.benchmark)return;
  if(radialOpen()){event.preventDefault();return;}
  if(!gameInputActive())return;
  if(farmDraft==='wall'||farmDraft==='press'){
@@ -11068,18 +11156,16 @@ function renderBlockPose(g){
  return pose;
 }
 function submitPoseInstances(vertices){
- const count=blockInstances.count;
  gl.uniform1i(uniforms.uUseInstances,1);
  blockInstances.flush(vertices);gl.uniform1i(uniforms.uUseInstances,0);
- if(renderCounts.active){renderCounts.calls++;renderCounts.triangles+=vertices/3*count;}
 }
 function flushBlockInstances(outline){
  if(!blockInstances?.count)return;
  const vertices=outline?72:36;
  if(outline){
   bindGeometry(boxOutlineGeometry,'outline');
-  gl.uniform2f(uniforms.uOutlineStroke,visuals.style==='cel'?visuals.outlineWidth:1,Math.max(1,previewViewport?.height||canvas.clientHeight));
-  tint(...(visuals.style==='cel'?[.06,.09,.1]:[.48,.51,.54]),.88);
+  gl.uniform2f(uniforms.uOutlineStroke,1,Math.max(1,previewViewport?.height||canvas.clientHeight));
+  tint(.48,.51,.54,.88);
  }else bindGeometry(cubeGeometry);
  gl.uniform1f(uniforms.uKind,outline?18:1);submitPoseInstances(vertices);
 }
@@ -11134,8 +11220,16 @@ function writeShadowVertex(x,y,z,a,b,c){
  groupShadowData[i]=x;groupShadowData[i+1]=y;groupShadowData[i+2]=z;
  groupShadowData[i+3]=a;groupShadowData[i+4]=b;groupShadowData[i+5]=c;
 }
-function writeSoftShadow(p){
- const height=Math.max(0,p.y-HALF),scale=.23+Math.min(height,2)*.18,opacity=.22/(1+height*3);
+function softShadowSize(side,height){return side*2+Math.min(height,2)*.12;}
+function softShadowOpacity(height){return .24/(1+height*3);}
+function drawSoftShadow(p,side){
+ const height=Math.max(0,p.y-side*.5),size=softShadowSize(side,height);
+ bindGeometry(shadowGeometry);gl.uniform1f(uniforms.uKind,2);
+ setPose(V(p.x,.001,p.z),Q(),V(size,1,size));gl.uniform1f(uniforms.uShadow,softShadowOpacity(height));
+ submitDraw(gl.TRIANGLES,0,6);
+}
+function writeSoftShadow(p,side=CUBE_SIZE){
+ const height=Math.max(0,p.y-side*.5),scale=softShadowSize(side,height),opacity=softShadowOpacity(height);
  reserveShadowFloats(36);
  for(const corner of softShadowCorners){
   const i=groupShadowUsed;groupShadowUsed+=6;
@@ -11171,7 +11265,7 @@ function captureShadowGeometry(sharp){
  groupShadowUsed=0;
  for(const g of groups){
   const p=g.body.position,r=renderGroupRadius(g),h=Math.max(0,p.y);
-  entries.push({start:groupShadowUsed,x:sharp?p.x+.6*h:p.x,y:sharp?.0015:.001,z:sharp?p.z-.35*h:p.z,r:sharp?r*1.219+.025:r+.43});
+  entries.push({start:groupShadowUsed,x:sharp?p.x+.6*h:p.x,y:sharp?.0015:.001,z:sharp?p.z-.35*h:p.z,r:shadowCullRadius(r,sharp)});
   writeSingleShadow(g,sharp);
  }
  return {sharp,entries,mask,data:groupShadowData.slice(0,groupShadowUsed),pass:null};
@@ -11204,7 +11298,7 @@ function fillMovingShadows(sharp){
   if(renderVisibility.active)renderVisibility.shadowGroups++;
   if(g.parts.length===1&&!g.virtualConveyor&&!g.family){writeSingleShadow(g,sharp);continue;}
   for(const pose of g.virtualConveyor?g.parts.map(part=>virtualConveyorVisualPose(g,part)):poses(g)){
-   if(sharp)drawSharpShadow(pose);else writeSoftShadow(pose.p);
+   if(sharp)drawSharpShadow(pose);else writeSoftShadow(pose.p,pose.half?2*pose.half.x:CUBE_SIZE);
   }
  }
 }
@@ -11227,8 +11321,7 @@ function drawGroupShadows(quietState=null){
  }
  if(!groupShadowUsed)return;
  bindGeometry(groupShadowBuffer);
- gl.uniform1f(uniforms.uKind,sharp?3:22);setPose(V(),Q(),V(1,1,1));
- if(sharp)tint(.04,.06,.06,.23);
+ gl.uniform1f(uniforms.uKind,sharp?projectedShadowKind:22);setPose(V(),Q(),V(1,1,1));
  submitDraw(gl.TRIANGLES,0,groupShadowUsed/6);
 }
 // Store the original piece-local triangles and shader pose for contiguous runs
@@ -11245,9 +11338,9 @@ function beginRestPages(){
  const large=groups.length>=128&&groups.length<=MAX_QUBITS;
  const length=large?Math.ceil(groups.length/restPageSize):0;
  while(restPages.length>length)releaseRestPage(restPages.pop());
- if(!large||partSelection||selectedRotorIds.length||visuals.style==='cel'||!renderVisibility.active)return false;
+ if(!large||partSelection||selectedRotorIds.length||!renderVisibility.active)return false;
  restSelection=new Set(selectionGroups());
- const stamp=[renderVisibility.enabled,...camera,yaw,pitch,heldFocus.focal,canvas.width,canvas.height,visuals.jitter];
+ const stamp=[renderVisibility.enabled,...camera,yaw,pitch,heldFocus.focal,canvas.width,canvas.height];
  if(stamp.every((value,i)=>value===restViewStamp[i]))restViewStable++;
  else{restViewStamp=stamp;restViewSerial++;restViewStable=0;}
  return true;
@@ -11696,7 +11789,7 @@ const boxOutlineGeometry=(()=>{
 })();
 function drawOutline(p,q,size,alpha=.85,selectedOutline=false){
  if(!renderSphereVisible(p,Math.hypot(size.x,size.y,size.z)/2+.02))return;
- const color=selectedOutline?visualRGB('outlineColor'):visuals.style==='cel'?[.06,.09,.1]:[.48,.51,.54],width=selectedOutline||visuals.style==='cel'?visuals.outlineWidth:1;
+ const color=selectedOutline?visualRGB('outlineColor'):[.48,.51,.54],width=selectedOutline?visuals.outlineWidth:1;
  bindGeometry(boxOutlineGeometry,'outline');gl.uniform1f(uniforms.uKind,18);gl.uniform2f(uniforms.uOutlineStroke,width,Math.max(1,previewViewport?.height||canvas.clientHeight));
  setPose(p,q,V(size.x+.0009,size.y+.0009,size.z+.0009));tint(...color,alpha);submitDraw(gl.TRIANGLES,0,72);
 }
@@ -11709,10 +11802,10 @@ function disposeRigidOutline(g){
  for(const batch of g.outlineCache?.batches||[]){deleteRenderBuffer(batch.buffer);if(boundGeometry===batch.buffer)boundGeometry=null;}
  delete g.outlineCache;
 }
-function drawRigidOutline(g,alpha,chosen){
+function drawRigidOutline(g,alpha){
  // Roller cartridges animate without physical bodies. Their three visible
  // parts use the same phase as the solid and shadow, never a frozen cache.
- if(g.virtualConveyor){for(const part of g.parts)drawUnitOutline(virtualConveyorVisualPose(g,part),alpha,chosen);return;}
+ if(g.virtualConveyor){for(const part of g.parts)drawUnitOutline(virtualConveyorVisualPose(g,part),alpha,true);return;}
  let cache=g.outlineCache;
  if(!cache||cache.parts!==g.parts){
   disposeRigidOutline(g);
@@ -11741,7 +11834,7 @@ function drawRigidOutline(g,alpha,chosen){
  }
  // Camera motion, carrying, width, color and selection are uniform changes.
  // Mixed materials also stay in one draw, retaining their original edge order.
- for(const batch of cache.batches)if(batch.count){bindGeometry(batch.buffer,'outline');gl.uniform1f(uniforms.uKind,chosen?18:19);gl.uniform2f(uniforms.uOutlineStroke,visuals.outlineWidth,Math.max(1,previewViewport?.height||canvas.clientHeight));setPose(g.body.position,g.body.quaternion,V(1,1,1));tint(...visualRGB('outlineColor'),alpha);submitDraw(gl.TRIANGLES,0,batch.count);}
+ for(const batch of cache.batches)if(batch.count){bindGeometry(batch.buffer,'outline');gl.uniform1f(uniforms.uKind,18);gl.uniform2f(uniforms.uOutlineStroke,visuals.outlineWidth,Math.max(1,previewViewport?.height||canvas.clientHeight));setPose(g.body.position,g.body.quaternion,V(1,1,1));tint(...visualRGB('outlineColor'),alpha);submitDraw(gl.TRIANGLES,0,batch.count);}
 }
 function selectionGroups(){if(selectedRotors().length)return [];const chosen=new Set(multiSelection);if(selected?.g)chosen.add(selected.g);return groups.filter(g=>chosen.has(g));}
 function selectionHudSnapshot(team=selectionGroups()){
@@ -11786,7 +11879,7 @@ function drawStructureOutlines(restPass=0){
   flushBlockInstances(true);
   if(visible){
    if(g.block){const p=renderBlockPose(g);drawOutline(p.p,p.q,p.size,.88,chosen);}
-   else if((!g.railParts&&visuals.style==='cel')||chosen)drawRigidOutline(g,.85,chosen);
+   else if(chosen)drawRigidOutline(g,.85);
   }
   // A screen-space marker extends beyond its body's bound. Keep it separate
   // so a selected body just below the view does not hide its visible marker.
@@ -13524,7 +13617,7 @@ function storeDesignPortrait(record,canvas2d){
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)return false;
   renderVisibility.active=false;restoreSceneProgram();applyVisualUniforms();gl.viewport(0,0,size,size);gl.clearColor(0,0,0,0);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  gl.uniform1f(uniforms.uAspect,1);gl.uniform1f(uniforms.uFocal,3);gl.uniform3fv(uniforms.uCamera,[eye.x,eye.y,eye.z]);gl.uniform2f(uniforms.uLook,az,-el);gl.uniform1f(uniforms.uJitter,0);gl.uniform1f(uniforms.uFocusMask,0);
+  gl.uniform1f(uniforms.uAspect,1);gl.uniform1f(uniforms.uFocal,3);gl.uniform3fv(uniforms.uCamera,[eye.x,eye.y,eye.z]);gl.uniform2f(uniforms.uLook,az,-el);gl.uniform1f(uniforms.uFocusMask,0);
   for(const group of record.groups||[]){
    for(const run of railRuns(group.parts.filter(p=>p.rail==='guide'),true)){
     const center=mul(add(V(...run[0].p),V(...run.at(-1).p)),.5);railDrawAt(center,shelfQuaternion(run[0].q),'guide',run.length);
@@ -14202,7 +14295,7 @@ function paintDirectoryModel(item,target){
   gl.clearColor(.776,.839,.824,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.uniform1f(uniforms.uAspect,w/h);gl.uniform1f(uniforms.uFocal,focal);
   gl.uniform2f(uniforms.uLook,view.yaw,view.pitch);gl.uniform3fv(uniforms.uCamera,view.eye);
-  gl.uniform1f(uniforms.uJitter,0);gl.uniform1f(uniforms.uFocusMask,0);
+  gl.uniform1f(uniforms.uFocusMask,0);
   for(const g of item.groups){
    drawGroupSolid(g);
    for(const part of g.parts){
@@ -14307,12 +14400,16 @@ tabletGrip.addEventListener('lostpointercapture',()=>{
 function cargoTint(color,alpha=1){return [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).concat(alpha);}
 function drawCargos(){
  for(const c of cargos){
-  if(c.mineral&&!renderSphereVisible(c.body.position,c.size))continue;
+  const mineralVisible=!c.mineral||renderSphereVisible(c.body.position,c.size);
+  if(!mineralVisible&&(visuals.shadows==='off'||!shadowSphereVisible(c.body.position,c.size,visuals.shadows==='sharp')))continue;
   if(c.dimensions){drawMatter(c);continue;}
-  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);bindGeometry(shadowGeometry);gl.uniform1f(uniforms.uKind,2);const s=c.size*2;
-  if(visuals.shadows==='sharp'){drawProjectedShadow(unitProfile('cube').vertices.map(p=>add(c.body.position,c.body.quaternion.vmult(mul(p,c.size/CUBE_SIZE)))));}else if(visuals.shadows!=='off'){setPose(V(c.body.position.x,.001,c.body.position.z),Q(),V(s,1,s));gl.uniform1f(uniforms.uScale,s);gl.uniform1f(uniforms.uShadow,.2);submitDraw(gl.TRIANGLES,0,6);}
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+  if(visuals.shadows==='sharp'){
+   const half=c.size/2;
+   drawProjectedShadow(corners({p:c.body.position,q:c.body.quaternion,half:V(half,half,half)}));
+  }else if(visuals.shadows==='soft')drawSoftShadow(c.body.position,c.size);
   if(c.mineral){
-   farmQueueCrystal(c.mineral,c.body.position,c.body.quaternion,c.size,0,0,farmSelected.has(c));
+   if(mineralVisible)farmQueueCrystal(c.mineral,c.body.position,c.body.quaternion,c.size,0,0,farmSelected.has(c));
    gl.depthMask(true);gl.disable(gl.BLEND);continue;
   }
   const intake=c.intake||0,drawSize=c.size*(1-intake*.85);gl.depthMask(intake===0);if(intake===0)gl.disable(gl.BLEND);bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,5);setPose(V(c.body.position.x,c.robotPhysical?c.body.position.y:drawSize/2,c.body.position.z),c.body.quaternion,V(drawSize,drawSize,drawSize));
@@ -16154,7 +16251,7 @@ const buttonMeshes=[
 ];
 const buttonChargeMesh=buildLathe([[.276,.1686],[.292,.1686],[.309,.151]],128);
 
-// Q-bits dialogue director. Text is scheduled outside the 240 Hz physics loop.
+// Q-bits dialogue director. Text is scheduled outside the fixed physics loop.
 // Three reusable DOM nodes, bounded queues, one speaker per structure.
 function registerSpeechGroup(g){
  if(!cubeEmotions)return;
@@ -16413,7 +16510,7 @@ function gameMode(mode){
   else cancelSaveTimer();
  }
  if(sceneAuthoringActive&&(mode==='levels'||mode==='saves')){sceneAuthoringActive=false;clearNarrativeScene();story.lab=null;saveSession.labActive=false;saveSession.campaignActive=false;gameScene('intro');story.started=false;}
- if(story.mode!==mode)resetSimulationClock();if(mode!=='playing'){window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);window.QBitsPressAudio?.setPaused(true);}if(mode!=='playing')closeUnitRadial(false);story.mode=mode;if(mode==='playing'&&saveActivity)armSaveTimer();if(mode!=='playing'){cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.lastFrame=null;}updateCullingHud(true);window.QBitsMusic?.setPaused(!['playing','menu','levels','codex','settings','saves'].includes(mode));document.body.dataset.gameMode=mode;for(const [key,el] of [['menu',ui.main],['pause',ui.pause],['levels',ui.levels],['complete',ui.complete],['codex',document.querySelector('#codex-screen')],['saves',document.querySelector('#saves-screen')]])el.hidden=mode!==key;document.querySelector('#pause-button').hidden=mode!=='playing';hint.hidden=true;redraw=true;}
+ if(story.mode!==mode)resetSimulationClock();if(mode!=='playing'){window.QBitsGuideAudio?.setPaused(true);window.QBitsFootsteps?.setPaused(true);window.QBitsJoinAudio?.setPaused(true);window.QBitsPressAudio?.setPaused(true);}if(mode!=='playing')closeUnitRadial(false);story.mode=mode;if(mode==='playing'&&saveActivity)armSaveTimer();window.QBitsMusic?.setPaused(!['playing','menu','levels','codex','settings','saves'].includes(mode));document.body.dataset.gameMode=mode;for(const [key,el] of [['menu',ui.main],['pause',ui.pause],['levels',ui.levels],['complete',ui.complete],['codex',document.querySelector('#codex-screen')],['saves',document.querySelector('#saves-screen')]])el.hidden=mode!==key;document.querySelector('#pause-button').hidden=mode!=='playing';hint.hidden=true;redraw=true;}
 function gameScene(scene){if(scene!==story.scene){cancelSaveTimer();saveActivity=false;awaitingSaveGesture=false;frozenSaveMode=null;}story.scene=scene;syncCubeEmotions();document.body.dataset.gameScene=scene;const label=document.querySelector('#chapter-label');label.hidden=scene==='lab';document.querySelector('#chapter-number').textContent=scene==='intro'?'PRÓLOGO / 00':'NIVEL / '+String(story.level||1).padStart(2,'0');document.querySelector('#chapter-name').textContent=scene==='intro'?'El primer encuentro':chapters[story.level||1][1];}
 // Context menus release input capture, but their machines and the world stay live.
 function storySuspended(){return !!story.dialogue?.modal||!!trajectoryPanel?.isOpen||!!familyGroupingJob||!!familyUi?.isOpen()||radialOpen()||story.ready&&(story.mode!=='playing'||document.hidden);}
@@ -16646,7 +16743,6 @@ function clearNarrativeScene(){
  cutterRuns.clear();cutterPassParts.clear();cutterEffects.length=0;cutterManualOff.clear();cutterAutoScanLeft=0;
  clearMechanicalRest();sensorContactsCache=null;
  resetSimulationClock(performance.now(),true);
- cancelCullingBenchmark();cullingLab.observer=false;cullingLab.lastFrame=null;document.body.dataset.cullingObserver='false';
  window.QBitsFootsteps?.reset();window.QBitsJoinAudio?.stop();
  clearRobotArms();if(typeof clearConveyors==='function')clearConveyors();
  closeWorkshopPanel(false);cancelShelfPlacement();cancelUnitCreation();
@@ -18730,7 +18826,7 @@ function drawShelfContents(){
   else if(cell.minerals?.length)farmQueueCrystal(cell.minerals[0].kind,center,shelf.q,.13);
   else{const preview=shelfPreviewMesh(shelf,index,cell.items[0]);drawPreviewMesh(preview.mesh,center,shelf.q,preview.scale);}
   if(!shelf.labels[index]){const label=document.createElement('span');label.className='shelf-count';label.style.cssText='position:fixed;z-index:8;pointer-events:none;padding:2px 5px;border-radius:4px;background:rgba(20,27,29,.78);color:white;font:11px system-ui;transform:translate(-50%,0);';document.body.appendChild(label);shelf.labels[index]=label;}
-  const label=shelf.labels[index],screen=visible&&!cullingLab.renderView&&project(add(front,V(0,-.085,0)));label.hidden=!screen;if(screen){label.textContent='×'+count;label.style.left=screen.x+'px';label.style.top=screen.y+'px';}
+  const label=shelf.labels[index],screen=visible&&!renderView&&project(add(front,V(0,-.085,0)));label.hidden=!screen;if(screen){label.textContent='×'+count;label.style.left=screen.x+'px';label.style.top=screen.y+'px';}
  }
 }
 const defaultWorkshopPlacement={x:-1.75,z:1.3,angle:0};
@@ -18847,7 +18943,7 @@ function dodecaTorqueProgress(source=story.progress){
 }
 function drawDodecahedra(){
  if(!dodecaFX.count)return;
- const frame=dodecaFX.batches(cullingLab.renderView?.eye||camera);dodecaGeometry||=gl.createBuffer();
+ const frame=dodecaFX.batches(renderView?.eye||camera);dodecaGeometry||=gl.createBuffer();
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
  for(const batch of frame.triangles){
   if(!batch.count)continue;bindGeometry(dodecaGeometry);gl.bufferData(gl.ARRAY_BUFFER,batch.data.subarray(0,batch.count*6),gl.DYNAMIC_DRAW);
@@ -20718,12 +20814,12 @@ function visualResolution(w,h,s){
 }
 function suspendSceneAttributes(){sceneGeometryBindings?.unbind();for(const [location]of attributes)gl.disableVertexAttribArray(location);boundGeometry=null;}
 function restoreSceneProgram(){sceneGeometryBindings?.unbind();gl.useProgram(program);for(const [location]of attributes)gl.enableVertexAttribArray(location);boundGeometry=null;}
-function applyVisualUniforms(context=gl,loc=uniforms,surface=surfaceTexture,target=canvas){
+function applyVisualUniforms(context=gl,loc=uniforms,surface=surfaceTexture){
  surface?.bind(visuals);context.uniform1i(loc.uSurface,2);context.uniform1f(loc.uTextureMix,surface?1:0);
- context.uniform1f(loc.uTextureScale,visuals.textureScale);context.uniform1f(loc.uWarp,visuals.warp/100);context.uniform1f(loc.uJitter,visuals.jitter/100);context.uniform2f(loc.uResolution,target.width,target.height);context.uniform1f(loc.uCel,visuals.cel);context.uniform1f(loc.uLighting,visuals.lighting/100);context.uniform1f(loc.uShadows,visuals.shadows==='off'?0:1);
+ context.uniform1f(loc.uTextureScale,visuals.textureScale);context.uniform1f(loc.uLighting,visuals.lighting/100);context.uniform1f(loc.uShadows,visuals.shadows==='off'?0:1);
 }
-function applyPhysicsEquationStep(equation){
- const {stiffness,relaxation,correctionTime}=equation.qbitsSpook;
+function applyPhysicsEquationStep(equation,correctionTime=equation.qbitsSpook.correctionTime){
+ const {stiffness,relaxation}=equation.qbitsSpook;
  // SPOOK's position bias is 4 / (dt * (1 + 4 * relaxation)).
  const damping=correctionTime===undefined?relaxation:Math.max(0,(correctionTime/FIXED_STEP-1)/4);
  equation.setSpookParams(stiffness,damping,FIXED_STEP);
@@ -20731,15 +20827,10 @@ function applyPhysicsEquationStep(equation){
 function setPhysicsEquation(equation,stiffness,relaxation){
  equation.qbitsSpook={stiffness,relaxation};applyPhysicsEquationStep(equation);
 }
-function applyPhysicsRate(hz){
- const step=1/hz;if(step===FIXED_STEP)return;FIXED_STEP=step;resetSimulationClock();
- for(const constraint of world.constraints)for(const equation of constraint.equations)if(equation.qbitsSpook)applyPhysicsEquationStep(equation);
-}
 function applyPreferences(next){
- cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;
  resetGameInputs();
  farmPocketDirty=true;
- savedPreferences=preferences.sanitize(next);tabletPreferences();visuals=preferences.effective(savedPreferences);syncCubeEmotions();applyPhysicsRate(savedPreferences.physicsHz);
+ savedPreferences=preferences.sanitize(next);tabletPreferences();visuals={...savedPreferences};syncCubeEmotions();
  window.qbitsSelectionHud?.setHint?.('Mantén '+inputLabel('hud')+' para elegir · Ctrl + clic para quitar');
  uiAudio?.configure(savedPreferences);
  window.QBitsSubtitles?.apply(savedPreferences);
@@ -20777,17 +20868,17 @@ function initSettingsScreen(){
   },
   close(mode){
    const backdrop=document.querySelector('#settings-room-backdrop');backdrop.hidden=true;backdrop.width=backdrop.height=1;
-   visuals=preferences.effective(savedPreferences);previewViewport=null;restoreSceneProgram();resize();gameMode(mode);redraw=true;
+   visuals={...savedPreferences};previewViewport=null;restoreSceneProgram();resize();gameMode(mode);redraw=true;
   },
   apply:applyPreferences
  });
  for(const id of ['main-settings','pause-settings'])document.querySelector('#'+id).addEventListener('click',()=>{if(story.ready&&!story.transition)settingsScreen.open(story.mode);});
 }
-function drawWorldTriangles(data,color){
- if(!data.length)return;gl.bindBuffer(gl.ARRAY_BUFFER,lineGeometry);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);boundGeometry=null;bindGeometry(lineGeometry);gl.uniform1f(uniforms.uKind,3);setPose(V(),Q(),V(1,1,1));tint(...color);submitDraw(gl.TRIANGLES,0,data.length/6);
+function drawWorldTriangles(data,color,kind=3){
+ if(!data.length)return;gl.bindBuffer(gl.ARRAY_BUFFER,lineGeometry);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);boundGeometry=null;bindGeometry(lineGeometry);gl.uniform1f(uniforms.uKind,kind);setPose(V(),Q(),V(1,1,1));tint(...color);submitDraw(gl.TRIANGLES,0,data.length/6);
 }
 function wideLineTriangles(points,width=1,data=[]){
- const basis=cullingLab.renderView?.basis||cameraBasis(),eye=cullingLab.renderView?.eye||camera,h=previewViewport?.height||canvas.clientHeight;data.length=0;
+ const basis=renderView?.basis||cameraBasis(),eye=renderView?.eye||camera,h=previewViewport?.height||canvas.clientHeight;data.length=0;
  for(let i=0;i+1<points.length;i+=2){const a=points[i],b=points[i+1],pa=projectWithBasis(a,basis,eye),pb=projectWithBasis(b,basis,eye);if(!pa||!pb)continue;
   const dx=pb.x-pa.x,dy=pb.y-pa.y,len=Math.hypot(dx,dy);if(len<.01)continue;
   const nx=-dy/len,ny=-dx/len,ax=basis.right.x*nx+basis.up.x*ny,ay=basis.right.y*nx+basis.up.y*ny,az=basis.right.z*nx+basis.up.z*ny;
@@ -20801,7 +20892,7 @@ function drawWideLines(points,color,width=1){
  drawWorldTriangles(wideLineTriangles(points,width),color);
 }
 function drawSelectionMarker(anchor,time){
- const basis=cullingLab.renderView?.basis||cameraBasis(),projected=projectWithBasis(anchor,basis,cullingLab.renderView?.eye||camera);if(!projected)return;const h=previewViewport?.height||canvas.clientHeight;
+ const basis=renderView?.basis||cameraBasis(),projected=projectWithBasis(anchor,basis,renderView?.eye||camera);if(!projected)return;const h=previewViewport?.height||canvas.clientHeight;
  const unit=2*projected.depth/(heldFocus.focal*h),float=visuals.markerMotion?Math.sin(time*2)*3:0;
  const center=add(anchor,mul(basis.up,(23+float)*unit));
  const pts=[[-12,9],[0,2],[12,9],[0,-12]].map(([x,y])=>add(center,add(mul(basis.right,x*unit),mul(basis.up,y*unit))));
@@ -20812,13 +20903,39 @@ function shadowHull(points){
  const half=list=>{const out=[];for(const p of list){while(out.length>1&&cross(out.at(-2),out.at(-1),p)<=0)out.pop();out.push(p);}out.pop();return out;};
  return [...half(sorted),...half([...sorted].reverse())];
 }
+function writeProjectedShadow(points,write){
+ const hull=shadowHull(points);
+ if(hull.length<3)return;
+ let cx=0,cz=0,clearance=Infinity;
+ for(const v of hull){cx+=v.x;cz+=v.z;}
+ cx/=hull.length;cz/=hull.length;
+ for(const p of points)clearance=Math.min(clearance,p.y);
+ clearance=Math.max(0,clearance);
+ let radius2=0;
+ for(const v of hull)radius2=Math.max(radius2,(v.x-cx)**2+(v.z-cz)**2);
+ const radius=Math.sqrt(radius2);
+ if(radius<1e-6)return;
+ // Increase penumbra with clearance from the receiving floor. Growing both
+ // inward and outward keeps the contact silhouette centred on its projection.
+ const blur=Math.min(maxShadowPenumbra,radius*.025+clearance*.16);
+ const outerScale=1+blur/radius,umbra=Math.max(0,radius-blur)/(radius+blur);
+ const opacity=.25/(1+clearance*2.5);
+ for(const p of hull){p.x=cx+(p.x-cx)*outerScale;p.z=cz+(p.z-cz)*outerScale;}
+ for(let i=0;i<hull.length;i++){
+  const a=hull[i],b=hull[(i+1)%hull.length];
+  write(cx,a.y,cz,0,umbra,opacity);
+  write(a.x,a.y,a.z,1,umbra,opacity);
+  write(b.x,b.y,b.z,1,umbra,opacity);
+ }
+}
 function drawProjectedShadow(points){
- const hull=shadowHull(points),data=[];for(let i=1;i+1<hull.length;i++)for(const v of [hull[0],hull[i],hull[i+1]])data.push(v.x,v.y,v.z,0,1,0);
- drawWorldTriangles(data,[.04,.06,.06,.23]);
+ const data=[];
+ writeProjectedShadow(points,(x,y,z,r,umbra,opacity)=>data.push(x,y,z,r,umbra,opacity));
+ drawWorldTriangles(data,[.04,.06,.06,1],projectedShadowKind);
 }
 function drawSharpShadow(pose){
- const hull=shadowHull(unitProfile(pose).vertices.map(p=>add(pose.p,pose.q.vmult(p))));
- for(let i=1;i+1<hull.length;i++)for(const v of [hull[0],hull[i],hull[i+1]])writeShadowVertex(v.x,v.y,v.z,0,1,0);
+ const points=pose.half?corners(pose):unitProfile(pose).vertices.map(v=>add(pose.p,pose.q.vmult(v)));
+ writeProjectedShadow(points,writeShadowVertex);
 }
 function renderSettingsPreview(time){
  if(traceCall)traceCall('renderSettingsPreview');
@@ -20839,7 +20956,7 @@ function renderSettingsPreview(time){
   const q=Q();q.setFromAxisAngle(V(0,1,0),time*.00028);const center=V(0,.3,0),size=V(.6,.6,.6);
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
   if(visuals.shadows==='sharp')drawProjectedShadow(unitProfile('cube').vertices.map(p=>add(center,q.vmult(mul(p,.6/CUBE_SIZE)))));
-  else if(visuals.shadows==='soft'){bindGeometry(shadowGeometry);gl.uniform1f(uniforms.uKind,2);setPose(V(0,.001,0),Q(),V(1.45,1,1.45));gl.uniform1f(uniforms.uScale,1.45);gl.uniform1f(uniforms.uShadow,.32);submitDraw(gl.TRIANGLES,0,6);}
+  else if(visuals.shadows==='soft')drawSoftShadow(center,size.x);
   gl.depthMask(true);gl.disable(gl.BLEND);bindGeometry(cubeGeometry);gl.uniform1f(uniforms.uKind,1);setPose(center,q,size);submitDraw(gl.TRIANGLES,0,36);
   gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);drawOutline(center,q,size,1,true);if(visuals.markers)drawSelectionMarker(V(0,.67,0),time/1000);gl.depthMask(true);gl.disable(gl.BLEND);
   drawNeonPath([V(-.1,.006,.65),V(.8,.006,.65),V(.8,.006,.65),V(.8,.006,-.5)]);
@@ -20847,7 +20964,7 @@ function renderSettingsPreview(time){
   if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();}
   if(target.width!==canvas.width)target.width=canvas.width;if(target.height!==canvas.height)target.height=canvas.height;
   ctx.drawImage(canvas,0,0,target.width,target.height);
-  document.querySelector('#settings-preview-state').textContent=(postEffects?.failed?'Efectos de pantalla no disponibles · ':visuals.style.toUpperCase()+' · ')+Math.round(visuals.resolution)+' %';
+  document.querySelector('#settings-preview-state').textContent=(postEffects?.failed?'Bloom no disponible · ':'')+Math.round(visuals.resolution)+' %';
  }finally{camera.splice(0,3,...old.camera);yaw=old.yaw;pitch=old.pitch;heldFocus.focal=old.focal;visuals=old.visuals;previewViewport=null;}
 }
 
@@ -20980,91 +21097,13 @@ function radialGlassFrame(time){
   const stamp=panels.length?canvas.width+':'+canvas.height+':'+canvas.clientWidth+':'+canvas.clientHeight+':'+opacity.toFixed(4)+':'+panels.map(p=>[p.hovered,p.selected,p.locked].join(',')).join(';'):'';
   return {panels,opacity,stamp};
 }
-// Diagnostic controls belong to the test bench; the render optimization also
-// applies in campaign. The observer never replaces the player's camera/rays.
 function beginVisibilityFrame(view=null){
  if(traceCall)traceCall('beginVisibilityFrame');
  syncVirtualConveyors();
- renderVisibility.active=true;renderVisibility.enabled=!!visibilityFrustum&&(cullingLab.benchmark?cullingLab.benchmark.enabled:visuals.culling!==false);renderVisibility.serial++;
- renderVisibility.groups=groups.length;renderVisibility.culled=renderVisibility.pieces=renderVisibility.hiddenPieces=renderVisibility.shadowGroups=0;
- if(renderVisibility.enabled)visibilityFrustum.set(view?.eye||camera,view?.yaw??yaw,view?.pitch??pitch,canvas.width/canvas.height,heldFocus.focal,Math.max(.02,window.QBitsCulling.psxGuardBand(canvas.width,canvas.height,visuals.jitter/100)));
- if(cullingLab.stats||cullingLab.observer||cullingLab.benchmark)for(const g of groups){renderVisibility.pieces+=g.parts.length;if(!renderGroupVisible(g)){renderVisibility.culled++;renderVisibility.hiddenPieces+=g.parts.length;}}
+ renderVisibility.active=true;renderVisibility.enabled=!!visibilityFrustum;renderVisibility.serial++;
+ renderVisibility.shadowGroups=0;
+ if(renderVisibility.enabled)visibilityFrustum.set(view?.eye||camera,view?.yaw??yaw,view?.pitch??pitch,canvas.width/canvas.height,heldFocus.focal);
 }
-function cullingObserverView(){
- const right=V(Math.cos(yaw),0,-Math.sin(yaw)),forward=V(-Math.sin(yaw),0,-Math.cos(yaw));
- const eye=[clamp(camera[0]-forward.x*4+right.x*3,-room.width/2+.5,room.width/2-.5),clamp(camera[1]+3,.4,room.height-.5),clamp(camera[2]-forward.z*4+right.z*3,-room.length/2+.5,room.length/2-.5)];
- const target=add(V(...camera),mul(forward,1.7)),d=sub(target,V(...eye));d.normalize();const y=Math.atan2(-d.x,-d.z),p=Math.asin(d.y);
- return {eye,yaw:y,pitch:p,basis:{forward:d,right:V(Math.cos(y),0,-Math.sin(y)),up:V(Math.sin(y)*Math.sin(p),Math.cos(p),Math.cos(y)*Math.sin(p))}};
-}
-function drawCullingObserver(){
- const wasActive=renderVisibility.active,wasCounting=renderCounts.active;renderVisibility.active=false;renderCounts.active=false;
- try{
-  gl.uniform1f(uniforms.uJitter,0);
-  const q=Q();q.setFromAxisAngle(V(0,1,0),yaw);const p=V(position[0],0,position[2]);
-  drawBox(add(p,V(0,.96,0)),q,V(.34,.64,.18),[.16,.30,.34,1]);
-  drawBox(add(p,V(0,posture.height-.08,0)),q,V(.22,.22,.22),[.3,.62,.66,1]);
-  for(const side of [-1,1])drawBox(add(p,q.vmult(V(side*.105,.35,0))),q,V(.12,.7,.14),[.16,.30,.34,1]);
-  const b=cameraBasis(),origin=V(...camera),depth=8,h=depth/heldFocus.focal,w=h*canvas.width/canvas.height,center=add(origin,mul(b.forward,depth));
-  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>add(center,add(mul(b.right,x*w),mul(b.up,y*h))));
-  const lines=[];for(let i=0;i<4;i++)lines.push(origin,corners[i],corners[i],corners[(i+1)%4]);
-  gl.disable(gl.DEPTH_TEST);drawLines(lines,[.1,.61,.66,1]);drawLines([origin,add(origin,mul(b.forward,2))],[.85,.4,.1,1]);gl.enable(gl.DEPTH_TEST);
- }finally{renderVisibility.active=wasActive;renderCounts.active=wasCounting;gl.uniform1f(uniforms.uJitter,visuals.jitter/100);}
-}
-function toggleCulling(){
- if(cullingLab.benchmark)return false;
- savedPreferences.culling=visuals.culling===false;visuals=preferences.effective(savedPreferences);
- try{window.localStorage.setItem(preferences.KEY,JSON.stringify(savedPreferences));}catch{}
- cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;redraw=true;announce('Culling '+(visuals.culling?'activado':'desactivado')+' · física y máquinas siguen activas');updateCullingHud(true);return visuals.culling;
-}
-function toggleCullingObserver(){
- if(cullingLab.benchmark||story.scene!=='lab'||story.mode!=='playing'||story.transition||held||creationPreview||shelfPreview||radialOpen()){announce('Observador: entra al banco y suelta o cancela la pieza primero.');return false;}
- cullingLab.observer=!cullingLab.observer;cullingLab.stats=true;cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;resetGameInputs();finishMarquee(true);redraw=true;
- document.body.dataset.cullingObserver=String(cullingLab.observer);announce(cullingLab.observer?'Observador · WASD y mouse mueven al jugador · 7 numérico para volver':'Vista del jugador');updateCullingHud(true);return cullingLab.observer;
-}
-function toggleCullingStats(){cullingLab.stats=!cullingLab.stats;cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;updateCullingHud(true);redraw=true;return cullingLab.stats;}
-function startCullingBenchmark(){
- if(disassemblyJobs.length){announce('A/B: espera a que termine el desarme.');return false;}
- if(cullingLab.benchmark)return false;
- if(story.scene!=='lab'||story.mode!=='playing'||story.transition||held||creationPreview||shelfPreview||radialOpen()||settingsScreen?.isOpen){announce('A/B: entra al banco y suelta o cancela la pieza primero.');return false;}
- resetGameInputs();cullingLab.observer=false;document.body.dataset.cullingObserver='false';cullingLab.stats=true;cullingLab.result=null;cullingLab.lastFrame=null;
- cullingLab.gpu?.dispose();cullingLab.gpu=null;
- cullingLab.benchmark={phase:0,frame:0,enabled:false,order:[false,true,true,false],off:[],on:[],config:{width:canvas.width,height:canvas.height,shadows:visuals.shadows,style:visuals.style,pieces:scenePartCount()}};
- panel.hidden=true;closeDetachMenu(false);closeCommandMenu(false);resetSimulationClock();redraw=true;updateCullingHud(true);return true;
-}
-function finishCullingBenchmark(cancelled=false){
- const bench=cullingLab.benchmark;if(!bench)return;
- if(!cancelled){const summary=rows=>({samples:rows.length,cpu:window.QBitsCulling.summarize(rows.map(r=>r.cpuMs)),calls:window.QBitsCulling.summarize(rows.map(r=>r.calls)),triangles:window.QBitsCulling.summarize(rows.map(r=>r.triangles)),hidden:window.QBitsCulling.summarize(rows.map(r=>r.hiddenPieces))});cullingLab.result={off:summary(bench.off),on:summary(bench.on),config:bench.config};}
- cullingLab.benchmark=null;cullingLab.lastFrame=null;cullingLab.frameSamples.length=0;cullingLab.gpu?.dispose();cullingLab.gpu=null;resetSimulationClock();redraw=true;updateCullingHud(true);
- if(cancelled)announce('Comparación cancelada · configuración conservada');
-}
-function cancelCullingBenchmark(){finishCullingBenchmark(true);}
-function advanceCullingBenchmark(time){
- const b=cullingLab.benchmark;if(!b)return;
- if(document.hidden||story.mode!=='playing'||story.scene!=='lab'||story.transition){cancelCullingBenchmark();return;}
- b.enabled=b.order[b.phase];renderScene(time);if(b.frame>=12)(b.enabled?b.on:b.off).push({...cullingLab.last});b.frame++;
- if(b.frame>=48){b.frame=0;b.phase++;if(b.phase===b.order.length)finishCullingBenchmark();}
-}
-function updateCullingHud(force=false){
- const el=document.querySelector('#culling-hud');if(!el)return;
- el.hidden=!(cullingLab.stats||cullingLab.observer||cullingLab.benchmark)||story.mode!=='playing';
- document.querySelector('#culling-toggle').textContent='Culling: '+(visuals.culling===false?'desactivado':'activado');
- if(el.hidden||(!force&&performance.now()<cullingLab.nextHud))return;cullingLab.nextHud=performance.now()+300;
- const r=cullingLab.last,b=cullingLab.benchmark,fmt=n=>Number.isFinite(n)?n.toFixed(2):'—';
- const lines=[cullingLab.observer?'OBSERVADOR · frustum del jugador':'RENDIMIENTO · vista del jugador'];
- lines.push('Render: WebGL '+renderContext.version+(sceneGeometryBindings?.supported?' · geometría persistente':''));
- lines.push('Simulación: '+savedPreferences.physicsHz+' pasos/s');
- if(b)lines.push('A/B · escena congelada · '+(b.phase+1)+'/4 · culling '+(b.enabled?'ON':'OFF')+' · Esc cancela');
- else lines.push('Culling '+(visuals.culling===false?'OFF':'ON')+' · / alternar · Num7 observador · Num8 panel · Num9 A/B');
- if(r){lines.push('Q-bits omitidos: '+r.hiddenPieces+'/'+r.pieces+' · conjuntos '+r.culled+'/'+r.groups);lines.push('Dibujo escena: '+r.calls+' llamadas · '+Math.round(r.triangles)+' triángulos');lines.push('CPU render: '+fmt(r.cpuMs)+' ms · simulación: '+(b?'pausada':fmt(cullingLab.simulationMs)+' ms'));}
- const samples=window.QBitsCulling.summarize(cullingLab.frameSamples);if(samples.count&&!b)lines.push('Fotograma p50 / p95: '+fmt(samples.median)+' / '+fmt(samples.p95)+' ms · '+fmt(1000/samples.mean)+' FPS');
- if(!b)lines.push('GPU: '+(cullingLab.gpu?.supported?fmt(cullingLab.gpu.latestMs)+' ms':'no disponible'));
- if(cullingLab.observer)lines.push('Avatar y cámara externa añaden coste · líneas: tramo de 8 m · alcance real 60 m');
- lines.push('Física, energía y máquinas continúan fuera de cámara.');
- const result=cullingLab.result;if(result){const off=result.off,on=result.on;lines.push('A/B final · misma escena · '+result.config.pieces+' piezas · '+result.config.width+'×'+result.config.height);lines.push('OFF → ON · llamadas '+Math.round(off.calls.median)+' → '+Math.round(on.calls.median)+' · triángulos '+Math.round(off.triangles.median)+' → '+Math.round(on.triangles.median));lines.push('CPU render p50: '+fmt(off.cpu.median)+' → '+fmt(on.cpu.median)+' ms · p95: '+fmt(off.cpu.p95)+' → '+fmt(on.cpu.p95));lines.push('72 muestras por modo · sin física ni observador. No mide FPS ni tiempo GPU.');}
- el.textContent=lines.join('\n');
-}
-for(const [id,action]of [['culling-toggle',toggleCulling],['culling-observer',()=>{const enabled=toggleCullingObserver();if(enabled){panel.hidden=true;captureMouse();}}],['culling-stats',toggleCullingStats],['culling-benchmark',startCullingBenchmark]])document.querySelector('#'+id).addEventListener('click',action);
-
 // The browser compositor retains the last presented canvas until a drawing-buffer
 // write. Skip that write only in a plain lab whose complete visible state still
 // matches the frame presented. Input, HUD, simulation and its clocks keep ticking.
@@ -21074,7 +21113,7 @@ function quietLab(){
  if(looseWinches.some(s=>!s.asleep)||presses.some(p=>p.job||press.issuing(p)||p.automatic&&press.outputCount(p)<4&&p.slots.filter(Boolean).length>=p.size)||farmDraft||farmCinema||farmWork||farmHand||farmPickupFlights.length||mineralFarm&&farmBeds().some(f=>f.phase==='charging'||f.phase==='waiting'||!f.wall&&f.phase==='forming'||f.wall&&f.dropTime<1.25||f.tray&&f.tray.phase!=='loading')||dodecaFX.count)return false;
  return story.scene==='lab'&&story.mode==='playing'&&!story.transition&&!story.passage&&!story.firstCycle&&!story.campaign&&
   groups.length>=128&&groups.length<=MAX_QUBITS&&!awakeGroups.size&&!puzzle.active&&
-  !cullingLab.stats&&!cullingLab.observer&&!cullingLab.benchmark&&!held&&!snap&&!heldFocus.amount&&
+  !held&&!snap&&!heldFocus.amount&&
   !selectedRotorIds.length&&!partSelection&&!selectedCargo&&
   panel.hidden&&!panel.dataset.stowing&&!radialOpen()&&!settingsScreen?.isOpen&&!marquee&&
   !sceneAuthoringActive&&!robotPoseDraft&&!creationPreview&&!shelfPreview&&!familyPlacement&&!powerDraft&&!trajectoryDraft&&!routeInspection&&
@@ -21170,15 +21209,14 @@ function renderScene(time=performance.now(),quietState=null){
  if(playBenchmark?.active)playBenchmark.drawn();
  quietCanvas=null;
  if(traceCall)traceCall('renderScene');
-  const measured=cullingLab.stats||cullingLab.observer||!!cullingLab.benchmark,start=(measured||traceCall)?performance.now():0;
+  const start=traceCall?performance.now():0;
   paintDirectory(time);
   const buildView=tubePlanner?.view,machineView=crawlerEditor?.view||directoryRoomView(),farmView=farmCinema?farmCameraView():null;
-  beginVisibilityFrame(buildView||machineView||farmView);renderCounts.active=measured;renderCounts.calls=renderCounts.triangles=renderCounts.lines=0;
-  if(measured&&!cullingLab.benchmark){cullingLab.gpu??=window.QBitsCulling.createGpuTimer(gl);cullingLab.gpu.poll();cullingLab.gpu.begin();}
-  cullingLab.renderView=buildView||machineView||(cullingLab.observer&&story.mode==='playing'&&story.scene==='lab'?cullingObserverView():farmView);
+  beginVisibilityFrame(buildView||machineView||farmView);
+  renderView=buildView||machineView||farmView;
   try{
   const destination=postEffects?.begin(canvas.width,canvas.height,visuals)||null;
-  const focused=!cullingLab.renderView&&heldFocus.amount>.001&&ensureFocusPass();
+  const focused=!renderView&&heldFocus.amount>.001&&ensureFocusPass();
   restoreSceneProgram();applyVisualUniforms();
   gl.bindFramebuffer(gl.FRAMEBUFFER,focused?focusPass.scene.framebuffer:destination);
   gl.viewport(0,0,focused?focusPass.width:canvas.width,focused?focusPass.height:canvas.height);
@@ -21186,14 +21224,13 @@ function renderScene(time=performance.now(),quietState=null){
   updateAccentLights();
   if(crawlerEditor)gl.clearColor(.84,.88,.87,1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);if(crawlerEditor)gl.clearColor(1,1,1,1);
-  gl.uniform3fv(uniforms.uCamera,cullingLab.renderView?.eye||camera);
-  gl.uniform2f(uniforms.uLook,cullingLab.renderView?.yaw??yaw,cullingLab.renderView?.pitch??pitch);
+  gl.uniform3fv(uniforms.uCamera,renderView?.eye||camera);
+  gl.uniform2f(uniforms.uLook,renderView?.yaw??yaw,renderView?.pitch??pitch);
   if(crawlerEditor)crawlerEditorDraw();
   else{if(buildView)tubeDrawConstructionRoom();else drawFarmRoom();
    drawStoryWorld();drawQubits(quietState);drawStoryGlass();drawDodecahedra();}
-  if(cullingLab.renderView&&!buildView&&!farmView&&!machineView)drawCullingObserver();
   if(focused)compositeHeldFocus(destination);
-  if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();if(measured){const passes=visuals.bloom&&visuals.bloomStrength>0?3:1;renderCounts.calls+=passes;renderCounts.triangles+=passes*2;}}
+  if(destination){suspendSceneAttributes();postEffects.end(visuals);restoreSceneProgram();}
   const glass=radialGlassFrame(time);
   if(glass.panels.length&&radialGlass){
     suspendSceneAttributes();
@@ -21218,30 +21255,11 @@ function renderScene(time=performance.now(),quietState=null){
   radialGlassStamp=glass.stamp;
   redraw=false;
   }finally{
-   renderVisibility.active=false;renderCounts.active=false;cullingLab.renderView=null;
-   if(measured&&!cullingLab.benchmark)cullingLab.gpu?.end();
+   renderVisibility.active=false;renderView=null;
   }
   if(traceCall)diagnostics.drawn(time,performance.now()-start);
-  if(measured){
-   cullingLab.last={cpuMs:performance.now()-start,calls:renderCounts.calls,triangles:renderCounts.triangles,groups:renderVisibility.groups,culled:renderVisibility.culled,pieces:renderVisibility.pieces,hiddenPieces:renderVisibility.hiddenPieces};
-   if(!cullingLab.benchmark&&!storySuspended()&&!story.transition){if(cullingLab.lastFrame!==null){const dt=time-cullingLab.lastFrame;if(dt>0){cullingLab.frameSamples.push(dt);if(cullingLab.frameSamples.length>180)cullingLab.frameSamples.shift();}}cullingLab.lastFrame=time;}else cullingLab.lastFrame=null;
-   updateCullingHud();
-  }
 }
-// Keep the cap's phase, but accept the nearest refresh and retain at most one
-// frame of short-term debt. A fixed 0.5 ms margin plus skipping every elapsed
-// period turned 60 Hz with alternating +/-0.6 ms timestamps into 30 FPS.
-// Long gaps start a fresh phase rather than causing a burst after a pause.
-function visualFrameDue(time,fps){
- if(!Number.isFinite(time)||lastVisualCheck!==null&&time<=lastVisualCheck)return false;
- const gap=lastVisualCheck===null?time:time-lastVisualCheck;
- lastVisualCheck=time;
- if(!fps){lastVisualFrame=time;return true;}
- const period=1000/fps,elapsed=time-lastVisualFrame;
- if(elapsed+period/2+1e-7<period)return false;
- lastVisualFrame=gap>Math.max(100,period*4)?time:Math.max(lastVisualFrame+period,time-period);
- return true;
-}
+const visualFrameDue=window.QBitsFrameClock.createFrameLimiter();
 let panelNextRead=0,panelActiveStamp='';
 function liveMechanismPanel(time){
  if(traceCall)traceCall('liveMechanismPanel');
@@ -21304,7 +21322,6 @@ function frame(time=performance.now()) {
   if(diagnostics.visible&&!document.hidden)diagnostics.refresh(time);
   if(traceCall)traceCall('frame');
   window.QBitsPressAudio?.setPaused(simulationSuspended()||!farmSceneActive());
-  if(cullingLab.benchmark){advanceCullingBenchmark(time);requestAnimationFrame(nextFrame);return;}
   const rawDt=previousTime===null?0:Math.max((time-previousTime)/1000,0);
   const dt=Number.isFinite(rawDt)?Math.min(rawDt,MAX_FRAME_DT):0;
   let distance = 0;
@@ -21332,7 +21349,7 @@ function frame(time=performance.now()) {
   }
   if(radialOpen()){
     accumulator=0;if(!unitRadialAllowed())closeUnitRadial(false);
-    updateHeldFocus(dt,false);if(redraw&&!document.hidden)renderScene(time);
+    updateHeldFocus(dt,false);if(redraw&&!document.hidden&&visualFrameDue(time,visuals.fps))renderScene(time);
     requestAnimationFrame(nextFrame);return;
   }
   tickStory(dt,false);
@@ -21385,7 +21402,6 @@ function frame(time=performance.now()) {
   let checkedGeometry;
   if(robotPoseDraft&&!frozen&&!document.hidden){accumulator=0;updateRobotPoseDraft(time);updateTarget();}
   else if (!document.hidden&&!frozen) {
-    const simulationStart=cullingLab.stats?performance.now():0;
     if(window.QBitsFootsteps){if(traceCall)traceCall('QBitsFootsteps.update');window.QBitsFootsteps.update(camera,yaw,walkingAudioGroups(),dt);}
     if(window.QBitsJoinAudio){if(traceCall)traceCall('QBitsJoinAudio.update');window.QBitsJoinAudio.update(camera,yaw,dt);}
     const simulatedDt=advanceSimulation(rawDt);
@@ -21395,7 +21411,6 @@ function frame(time=performance.now()) {
     checkedGeometry=quietCanvas&&quietGeometryMatches()?quietCanvas:null;
     updateTarget(checkedGeometry);
     updateSpeechLayout();updateStoryMarker();
-    if(cullingLab.stats)cullingLab.simulationMs=performance.now()-simulationStart;
   }else{accumulator=0;}
 
   if(frozen&&tabletAcceptsSelection()&&!tabletReducedMotion.matches&&tabletMeshCharge>=0&&tabletMeshCharge<=.15)redraw=true;
@@ -21717,8 +21732,8 @@ function createBenchmarkRoom(){
   stopFeed(){for(const f of ceilingFeeders)f.enabled=false;},
   census:()=>({pieces:scenePartCount(),limit:room.partLimit,stations:stations.length,drones:[...flightStates.values()].filter(f=>f.enabled).length,belts:conveyors.filter(c=>c.running).length}),
   resetClock:()=>resetSimulationClock(),dropped:()=>tickStats.droppedSeconds,touch:()=>!!touchNavigation?.touch,
-  conditions:()=>JSON.stringify(['style','resolution','sampling','textureScale','filter','anisotropy','shadows','lighting','culling','dither','bits','jitter','warp','cel','bloom','bloomStrength'].map(key=>visuals[key])),
-  device:()=>canvas.width+' × '+canvas.height+' · física '+Math.round(1/FIXED_STEP)+' Hz · límite visual '+(visuals.fps?visuals.fps+' FPS':'libre'),
+  conditions:()=>JSON.stringify(['resolution','sampling','textureScale','filter','anisotropy','shadows','lighting','bloom','bloomStrength'].map(key=>visuals[key])),
+  device:()=>canvas.width+' × '+canvas.height+' · física '+Math.round(1/FIXED_STEP)+' Hz · límite visual '+visuals.fps+' FPS',
   leave(){
    resetGameInputs();clearNarrativeScene();stations.length=0;
    Object.assign(settings,previous.settings);Object.assign(moodSettings,previous.moods);
@@ -21730,7 +21745,7 @@ function createBenchmarkRoom(){
  };
 }
 function touchCanAct(){
- return !playBenchmark?.active&&!factoryPlant&&!cullingLab.benchmark&&!cullingLab.observer&&
+ return !playBenchmark?.active&&!factoryPlant&&
   !radialOpen()&&gameInputActive()&&storyActionAllowed();
 }
 function touchCubesState(){
@@ -21823,7 +21838,7 @@ function createPocketModelRenderer(target){
  }
  let appearance=null;
  return (kind,angle,cargoColor,moving=false)=>{
-  if(appearance!==visuals){applyVisualUniforms(context,loc,surface,target);appearance=visuals;}
+  if(appearance!==visuals){applyVisualUniforms(context,loc,surface);appearance=visuals;}
   context.viewport(0,0,target.width,target.height);context.clear(context.COLOR_BUFFER_BIT|context.DEPTH_BUFFER_BIT);
   context.uniform4f(loc.uQuaternion,0,Math.sin(angle/2),0,Math.cos(angle/2));
   if(press.lengthOf(kind)){drawStrip(press.lengthOf(kind),angle,moving);return;}
@@ -22114,7 +22129,7 @@ function pocketMove(kind,area,index){
 }
 function pocketInPlay(){
  return story.mode==='playing'&&farmAvailable()&&!puzzle.active&&!story.dialogue&&!farmCinema&&
-  !document.hidden&&!cullingLab.observer&&!cullingLab.benchmark&&!settingsScreen?.isOpen;
+  !document.hidden&&!settingsScreen?.isOpen;
 }
 function pocketToolBusy(){
  return !!(heldWinch||tubePlanner||creationPreview||pendingUnitCreation||farmDraft||shelfPreview||trajectoryDraft||powerDraft||
@@ -24423,7 +24438,7 @@ function farmMouse(event){
  return false;
 }
 function farmCameraView(){
- const f=farmFocus||mineralFarm;if(!farmCinema||!f||(f.phase!=='charging'&&f.phase!=='waiting'&&farmOutro<=0)||!panel.hidden||!menu.hidden||!commandMenu.hidden||story.dialogue||cullingLab.observer)return null;
+ const f=farmFocus||mineralFarm;if(!farmCinema||!f||(f.phase!=='charging'&&f.phase!=='waiting'&&farmOutro<=0)||!panel.hidden||!menu.hidden||!commandMenu.hidden||story.dialogue)return null;
  const t=f.time,k=t/minerals.duration,angle=.68+.65*k,swing=tabletReducedMotion.matches?0:Math.sin(angle);
  const tracking=f.wall?farmWallPoint(f,.36*swing,.34,1.58-.12*k).toArray():[f.x+1.48*swing,1.05-.32*k,f.z+1.45*Math.cos(tabletReducedMotion.matches?0:angle)];
  // Hold the release for 0.8 s, then blend back to the player over 1.6 s.
@@ -24654,7 +24669,7 @@ function farmQueueCrystal(kind,p,q,side,cut=0,lamp=0,selected=false){
 }
 function farmDrawCrystals(){
  if(!farmCrystalDraws.length)return;
- const view=cullingLab.renderView,eye=view?.eye||camera,forward=view?.basis?.forward||direction();
+ const view=renderView,eye=view?.eye||camera,forward=view?.basis?.forward||direction();
  for(const item of farmCrystalDraws){const p=item.p;item.depth=(p.x-eye[0])*forward.x+(p.y-eye[1])*forward.y+(p.z-eye[2])*forward.z;}
  farmCrystalDraws.sort((a,b)=>b.depth-a.depth);
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
@@ -25842,12 +25857,17 @@ function leaveFactoryPlant(){
 // Cannon assigns each stance contact the same share of the walker's available
 // friction impulse. Jolt multiplies the material coefficient by its normal
 // impulse. Convert the shared budget using the current supporting contact count.
-const joltWalkingFriction=new Map();
+const joltWalkingFriction=new Map(),joltHingeIterations=new Map();
 function prepareJoltWalkingFriction(){
- joltWalkingFriction.clear();
+ joltWalkingFriction.clear();joltHingeIterations.clear();
  for(const march of servoMarches){
   if(!march.walk||march.phase!=='march')continue;
-  const {feet,mass}=march.walk,sine=Math.sin(2*Math.PI*march.elapsed/march.period);
+  const {feet,drives,mass}=march.walk,sine=Math.sin(2*Math.PI*march.elapsed/march.period);
+  // Both joints of a hip/knee leg transmit the same stance load. Give those
+  // hinges a bounded iteration budget to keep the longer lever from skating.
+  if(drives.size>feet.size)for(const rotor of drives.keys()){
+   if(rotor.constraint)joltHingeIterations.set(rotor.constraint,40);
+  }
   let stance=0,swing=0;
   for(const c of world.contacts){
    if(!c.enabled)continue;
@@ -25935,6 +25955,7 @@ function joltFeederFloorImpact(contact,material){
 }
 const joltBeltSkins=new Map();
 window.QBitsPhysics?.attach(world,{
+ hingeIterations:joltHingeIterations,
  afterInactiveStep:()=>{
   if(idleMoodBatch?.plainSingles&&!idleMoodBatch.passiveWorld&&!awakeGroups.size&&world.bodies.length>=128&&
      !rotors.length&&!held&&!feederDrops.size&&!world.contacts.length&&!world.constraints.length&&
@@ -26037,7 +26058,6 @@ const nextPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimat
 window.QBitsGame={
   missions:{enter:enterAutomationMission,snapshot:missionSnapshot,requestMaterial:missionRequestMaterial,prepare:missionPrepare,start:missionStartAttempt,stop:missionStopAttempt,help:missionHelp,restore:missionRestoreCheckpoint,repeatSolo:missionRepeatSolo,demo:missionStartDemo,nextContract:missionNextContract,challenge:missionStartChallenge,leaveChallenge:missionLeaveChallenge,storePlan:missionStorePlan},
   sceneEditor:Object.freeze({open:openAuthoringScene,hubExample:openHubExample,capture:captureAuthoringScene,catalog:()=>SCENE_AUTHORING_CATALOG.map(entry=>({...entry})),beginPlacement:beginSceneAuthoringPlacement,cancelPlacement:cancelSceneAuthoringPlacement,placement:()=>sceneAuthoringPlacement?{...sceneAuthoringPlacement,valid:!!creationPreview?.valid,reason:creationPreview?.reason}:null,beginMarker:beginSceneAuthoringMarker,cancelMarker:cancelSceneAuthoringMarker,setMarkers:setSceneAuthoringMarkers,suspendInput:()=>{if(!sceneAuthoringActive)return false;story.intentionalUnlock=true;if(document.pointerLockElement===canvas)document.exitPointerLock();return true;},resumeInput:()=>{if(!sceneAuthoringActive)return false;captureMouse();return true;},spawn:spawnSceneAuthoringItem,isActive:()=>sceneAuthoringActive,exit:()=>{if(!sceneAuthoringActive)return false;showMain();return true;}}),
-  culling:{toggle:toggleCulling,toggleObserver:toggleCullingObserver,toggleStats:toggleCullingStats,benchmark:startCullingBenchmark,cancel:cancelCullingBenchmark,snapshot:()=>({enabled:visuals.culling!==false,observer:cullingLab.observer,stats:cullingLab.stats,benchmark:!!cullingLab.benchmark,last:cullingLab.last,result:cullingLab.result})},
   factory:Object.freeze({open:openFactoryPlant,play:playFactoryPlant,pause:pauseFactoryPlant,leave:leaveFactoryPlant}),
   openBenchmark:()=>playBenchmark.open(),
   quickWake,

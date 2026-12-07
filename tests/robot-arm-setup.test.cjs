@@ -1,4 +1,5 @@
 const test = require('node:test');
+const hz=60;
 const assert = require('node:assert/strict');
 const createGame = require('./game-harness.cjs');
 
@@ -23,8 +24,8 @@ function aim(t, point) {
 }
 
 function stepUntil(t, done, seconds = 16) {
-  for (let step = 0; step < seconds * 120; step++) {
-    t.stepPhysics(1/120);
+  for (let step = 0; step < seconds * hz; step++) {
+    t.stepPhysics(1/hz);
     if (done()) return;
   }
   assert.fail('Arm did not finish within ' + seconds + ' seconds');
@@ -225,20 +226,24 @@ test('a physical transfer lifts the payload over an obstacle in the middle of th
 test('placing a braked arm against a tabletop uses one hand anchor and preserves all live joints',()=>{
   const {t,sandbox}=lab();
   sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;
-  t.storyWall(t.V(0,.2,0),t.V(.9,.2,.9));assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(),t.V(0,.43,0)));
+  const table=t.storyWall(t.V(0,.2,0),t.V(.9,.2,.9));assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(),t.V(0,.43,0)));
   const arm=t.robotArms[0],base=t.rotorPart(arm.baseId),g=base.g,partIds=arm.joints.map(j=>[j.aId,j.bId]);
   const look=p=>t.setLook({camera:[p.x,p.y,p.z+1],yaw:0,pitch:0});
   look(g.body.position);t.grabQubit({g,part:base.part,point:g.body.position.clone(),distance:1});
   assert.equal(t.getHeld().items.filter(item=>item.joint).length,1);
   look(t.V(.12,.3,.05));
   let gap=0;
-  for(let i=0;i<780;i++){
-    if(i===180)t.releaseQubit();
-    t.stepPhysics(1/120);
+  for(let i=0;i<6.5*hz;i++){
+    if(i===1.5*hz)t.releaseQubit();
+    t.stepPhysics(1/hz);
     for(const [a,b] of partIds)gap=Math.max(gap,t.couplerTip(t.rotorPart(a)).point.distanceTo(t.couplerTip(t.rotorPart(b)).point));
   }
   assert(gap<.008);assert.equal(t.robotArmRotors(arm).length,4);
   assert(Math.abs(t.bounds(g).min.y-.4)<.002);assert(Math.abs(g.body.position.x-.12)<.01);
+  const height=g.body.position.y;
+  t.world.removeBody(table.body);
+  for(let i=0;i<hz/3;i++)t.stepPhysics(1/hz);
+  assert(g.body.position.y<height-.03,'removing the tabletop wakes the supported arm');
 });
 
 test('welding a live arm with a small solver offset keeps the original hinge on the new support',()=>{
@@ -248,7 +253,7 @@ test('welding a live arm with a small solver offset keeps the original hinge on 
   const support=t.addQubit([top.p.x,top.p.y+.09,top.p.z]);
   const joined=t.weld({source:support,target:base,position:support.body.position.clone(),quaternion:t.Q()});
   assert(joined);assert.equal(t.rotorPart(arm.baseId).g,joined);
-  for(let i=0;i<120;i++)t.stepPhysics(1/120);
+  for(let i=0;i<hz;i++)t.stepPhysics(1/hz);
   assert(t.robotArms.includes(arm));assert(t.robotArmRotors(arm).includes(r));
   assert(t.couplerTip(t.rotorPart(r.aId)).point.distanceTo(t.couplerTip(t.rotorPart(r.bId)).point)<.004);
 });
@@ -262,9 +267,9 @@ test('a four-legged table falls and then rests on both the room floor and an ele
     for(let x=-2;x<=2;x++)for(let z=-1;z<=1;z++)cube(.09*x,.225,.09*z);
     for(const x of [-.18,.18])for(const z of [-.09,.09])for(const y of [.045,.135])cube(x,y,z);
     const table=t.makeGroup(parts);table.body.velocity.x=.04;
-    for(let i=0;i<300;i++)t.stepPhysics(1/120);
+    for(let i=0;i<2.5*hz;i++)t.stepPhysics(1/hz);
     assert(Math.abs(t.bounds(table).min.y-height)<.002);const rest=table.body.position.clone();
-    for(let i=0;i<300;i++)t.stepPhysics(1/120);
+    for(let i=0;i<2.5*hz;i++)t.stepPhysics(1/hz);
     assert(table.body.position.distanceTo(rest)<.0005);assert.equal(table.body.sleepState,2);
   }
 });
@@ -276,9 +281,9 @@ test('tilting a held piece keeps the same axis after the player looks sideways a
   t.grabQubit({g,part:g.parts[0],point:t.V(.045,1,0),distance:1});
   t.handleKey({code:'ShiftLeft',preventDefault(){}});
   const held=t.getHeld();assert(held.anchor.norm()<1e-8);assert(held.joint.pivotA.norm()<1e-8);
-  t.keys.add('KeyW');t.updateGrab(1/120);
+  t.keys.add('KeyW');t.updateGrab(1/hz);
   const before=held.rotation.clone();
-  t.setLook({camera:[1,1,0],yaw:Math.PI/2,pitch:0});t.updateGrab(1/120);
+  t.setLook({camera:[1,1,0],yaw:Math.PI/2,pitch:0});t.updateGrab(1/hz);
   const turn=held.rotation.mult(before.inverse());
   assert(Math.abs(turn.x)>.005);assert(Math.abs(turn.y)<1e-8);assert(Math.abs(turn.z)<1e-8);
 });
@@ -301,7 +306,7 @@ test('a stopped robot arm restarts its taught sequence',()=>{
  stepUntil(t,()=>arm.state==='wait',5);
 });
 
-for(const hz of [60,120,240])test('catalog arm lifts and delivers an eight-unit welded load at '+hz+' Hz',()=>{
+test('catalog arm lifts and delivers an eight-unit welded load at '+hz+' Hz',()=>{
  const {t}=lab();t.applyPreferences({physicsHz:hz});
  const recipe=t.robotArmBlueprintTemplate();
  for(const p of recipe.groups[0].parts.filter(p=>p.shape==='cube').slice(0,4))p.battery={pack:p.key,enabled:true};

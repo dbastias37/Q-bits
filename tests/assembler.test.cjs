@@ -17,7 +17,7 @@ function power(t,station){
  const point=base.p.vadd(base.q.vmult(t.V(0,0,-.09))),cell=t.addQubit(point.toArray()),id=cell.parts[0].id;
  cell.body.quaternion.copy(base.q);cell.parts[0].mood.externalBattery={version:1,ownerId:id,packId:id,enabled:true};
  assert(t.weld({source:cell,target:base.g,position:cell.body.position.clone(),quaternion:cell.body.quaternion.clone()}));
- t.stepPhysics(1/120);return t.rotorPart(id).part;
+ t.stepPhysics(t.getPhysicsStep());return t.rotorPart(id).part;
 }
 function feed(t,belt,shape='cube',weight=1){
  const path=t.conveyorPathPoses(belt),q=t.rotorPart(belt.baseId).q;
@@ -27,7 +27,8 @@ function feed(t,belt,shape='cube',weight=1){
  g.parts[0].mood.energy=.61;g.parts[0].mood.name='Pieza '+g.parts[0].id;return g.parts[0].id;
 }
 function tick(t,seconds,until=()=>false){
- for(let n=0;n<Math.ceil(seconds*120);n++){t.stepPhysics(1/120);if(until())return true;}
+ const dt=t.getPhysicsStep();
+ for(let n=0;n<Math.ceil(seconds/dt);n++){t.stepPhysics(dt);if(until())return true;}
  return false;
 }
 function progress(t,belt,id){
@@ -271,7 +272,8 @@ test('a sustained obstruction releases intact pieces beside C; the next valid pa
  const c=feed(t,s.A),d=feed(t,s.B);assert(tick(t,15,()=>t.rotorPart(c).g===t.rotorPart(d).g));
 });
 
-for(const hz of [60,240])test('a mixed continuous run conserves every input at '+hz+' Hz',()=>{
+test('a mixed continuous run conserves every input at 60 Hz',()=>{
+ const hz=60;
  const {t}=lab(),s=build(t,.38);power(t,s);assert(t.assemblerAction(s,'recipe','pyramid'));assert(t.assemblerAction(s,'toggle'));
  const before=t.scenePartCount(),ids=new Map(),delivered=new Set(),pairs=new Set();
  const batches=[['tetra','cube'],[null,'tetra'],['cube','pyramid'],['tetra','tetra'],['tetra',null],[null,'cube']];

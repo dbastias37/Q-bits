@@ -27,7 +27,7 @@ function fixture(instancing){
   else gl.getExtension=name=>name==='ANGLE_instanced_arrays'?{drawArraysInstancedANGLE:draw,vertexAttribDivisorANGLE:divisor}:null;
  }
  const game=createGame({gl,graphics:false}),{t}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle'});
- Object.assign(t.getVisuals(),{markers:false,style:'cel',outlineWidth:3,outlineColor:'#30b5c4'});t.canvas.width=1280;t.canvas.height=720;
+ Object.assign(t.getVisuals(),{markers:false,outlineWidth:3,outlineColor:'#30b5c4'});t.canvas.width=1280;t.canvas.height=720;
  t.setLook({camera:[.4,.5,1],yaw:0,pitch:-.2});uploads.length=0;draws.length=0;
  return {...game,draws,uploads,buffers,live};
 }
@@ -63,13 +63,11 @@ test('box outlines share twelve exterior edges across sizes, motion and scene re
 
 test('box outline styles preserve selection color, alpha, width and geometric padding',()=>{
  const {t,draws,uploads}=fixture(),p=t.V(.2,.4,-.1),q=t.Q(),size=t.V(.27,.18,.09);q.setFromEuler(.2,.4,-.1);
- for(const {chosen,style,width,color} of [
-  {chosen:true,style:'cel',width:6,color:[.12549019607843137,.7019607843137254,.8627450980392157]},
-  {chosen:true,style:'clean',width:6,color:[.12549019607843137,.7019607843137254,.8627450980392157]},
-  {chosen:false,style:'cel',width:6,color:[.06,.09,.1]},
-  {chosen:false,style:'clean',width:1,color:[.48,.51,.54]},
+ for(const {chosen,width,color} of [
+  {chosen:true,width:6,color:[.12549019607843137,.7019607843137254,.8627450980392157]},
+  {chosen:false,width:1,color:[.48,.51,.54]},
  ]){
-  Object.assign(t.getVisuals(),{style,outlineWidth:6,outlineColor:'#20b3dc'});t.drawOutline(p,q,size,.37,chosen);const draw=draws.at(-1);
+  Object.assign(t.getVisuals(),{outlineWidth:6,outlineColor:'#20b3dc'});t.drawOutline(p,q,size,.37,chosen);const draw=draws.at(-1);
   close(draw.uniforms.uCenter,xyz(p));close(draw.uniforms.uQuaternion,[q.x,q.y,q.z,q.w]);close(draw.uniforms.uDimensions,xyz(size).map(value=>value+.0009));
   close(draw.uniforms.uTint,[...color,.37]);assert.equal(draw.uniforms.uOutlineStroke[0],width);assert.equal(draw.uniforms.uOutlineStroke[1],t.canvas.clientHeight);
  }
@@ -80,7 +78,7 @@ test('a rotated regular block has one outer outline while open assemblies retain
  const {t,draws,uploads}=fixture(),g=block(t,3,2,1);g.body.quaternion.setFromEuler(.23,.37,-.19);
  t.drawStructureOutlines();assert.equal(draws.length,1);const rectangular=draws[0];assert.equal(rectangular.count,72);close(rectangular.uniforms.uDimensions,[.2709,.1809,.0909]);
  t.removeGroup(g);const open=t.makeGroup([[0,0],[.09,0],[0,.09]].map(([x,y])=>({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V(x,.3+y,0),q:t.Q()})));
- assert.equal(open.block,null);draws.length=0;t.drawStructureOutlines();assert.equal(draws.length,1);assert.equal(draws[0].count,3*72);assert.notEqual(draws[0].buffer,rectangular.buffer);
+ assert.equal(open.block,null);t.setMultiSelection([open]);draws.length=0;t.drawStructureOutlines();assert.equal(draws.length,1);assert.equal(draws[0].count,3*72);assert.notEqual(draws[0].buffer,rectangular.buffer);
  assert.equal(uploads.length,1,'only the new irregular outline needs its own geometry');
 });
 
@@ -106,7 +104,7 @@ test('shared box outlines retain sphere culling and current CSS stroke height',(
 test('ordered opaque and outline instances submit the original per-piece GPU poses and selection',()=>{
  function render(api){
   const {t,draws}=fixture(api);
-  Object.assign(t.getVisuals(),{shadows:'off',culling:false});
+  t.getVisuals().shadows='off';t.setTestCulling(false);
   for(let i=0;i<64;i++){
    const q=t.Q();q.setFromEuler(i*.015,i*.029,i*.01);
    const g=t.makeGroup([{id:i+1,weight:1,shape:i===43?'coupler':'cube',q,p:t.V(i*.11,.06,-.5)}],q);
@@ -136,7 +134,7 @@ test('ordered opaque and outline instances submit the original per-piece GPU pos
 
 test('stationary mixed geometry rebuilds on a teleport and yields immediately to waking, mood and selection',()=>{
  const {t,draws,buffers,live}=fixture();
- Object.assign(t.getVisuals(),{shadows:'off',culling:false,style:'clean'});
+ t.getVisuals().shadows='off';t.setTestCulling(false);
  for(let i=0;i<160;i++){
   const q=t.Q();q.setFromEuler(0,.31,0);
   const g=t.makeGroup([{id:i+1,weight:1,shape:i%8===1?'coupler':i%8===2?'pyramid':'cube',p:t.V(i*.12,.05,0),q}],q);

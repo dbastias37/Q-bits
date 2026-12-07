@@ -8,7 +8,7 @@ function lab(options={}){
  sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;
  return game;
 }
-function tick(t,seconds,hz=120){for(let i=0;i<Math.round(seconds*hz);i++)t.stepPhysics(1/hz);}
+function tick(t,seconds,hz=1/t.getPhysicsStep()){for(let i=0;i<Math.round(seconds*hz);i++)t.stepPhysics(1/hz);}
 function machine(kind='arm',options={},geometry={}){
  const spanX=geometry.spanX??7,spanZ=geometry.spanZ??7;
  const game=lab(options),{t}=game,record=kind==='arm'?t.robotArmBlueprintTemplate():t.conveyorBlueprintTemplate('straight');

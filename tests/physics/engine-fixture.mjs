@@ -10,7 +10,6 @@ export function openLab() {
   Object.assign(game.t.story, { ready: true, started: true, scene: 'lab', mode: 'playing', phase: 'idle' });
   game.sandbox.document.body.dataset.booting = 'false';
   game.sandbox.document.pointerLockElement = game.t.canvas;
-  game.t.applyPreferences({ physicsHz: 60 });
   assert.equal(game.t.getPhysicsStep(), 1 / 60);
   return game;
 }

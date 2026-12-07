@@ -138,7 +138,7 @@ function stepGames(games,count,label,each=()=>{}){
 test('real impact, grab, release and motor restart preserve full game states with sleeping background bodies',()=>{
  const games=pairedGames();for(const g of games)g.r=g.t.spawnRotor(g.t.V(0,0,0));
  stepGames(games,360,'settle');
- for(const g of games){assert(g.t.rotorGroups(g.r).every(m=>m.body.sleepState===2));g.before=g.t.rotorGroups(g.r)[1].body.position.clone();g.projectile=g.t.addQubit([-.4,.17,0]);g.projectile.body.velocity.x=2;g.projectile.body.wakeUp();g.woke=false;}
+ for(const g of games){assert(g.t.rotorGroups(g.r).every(m=>m.body.sleepState===2));g.before=g.t.rotorGroups(g.r)[1].body.position.clone();g.projectile=g.t.addQubit([-.28,.21,0]);g.projectile.body.velocity.x=2;g.projectile.body.wakeUp();g.woke=false;}
  stepGames(games,60,'impact',g=>{g.woke ||= g.t.rotorGroups(g.r).some(m=>m.body.sleepState!==2);});
  for(const g of games){
   const {t}=g,m=t.rotorGroups(g.r)[1];assert(g.woke);assert(m.body.position.distanceTo(g.before)>.003);

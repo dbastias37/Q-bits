@@ -2,22 +2,22 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const P=require('../assets/js/preferences.js'),createGame=require('./game-harness.cjs');
 function storage(raw={}){const data=new Map(Object.entries(raw));return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};}
 test('settings draft never persists before save; discard and reload retain the saved snapshot',()=>{
- const store=storage(),tx=P.transaction(store);tx.begin();tx.draft.style='neon';tx.draft.profiles.neon.outlineColor='#ff6600';tx.draft.music=false;
- assert(tx.dirty);assert.equal(store.getItem(P.KEY),null);tx.discard();assert(!tx.dirty);assert.equal(tx.draft.style,'clean');
- tx.draft.style='psx';tx.draft.profiles.psx.warp=80;tx.save();assert(!tx.dirty);tx.draft.profiles.psx.warp=20;
- assert.equal(P.load(store).profiles.psx.warp,80);tx.begin();assert.equal(tx.draft.profiles.psx.warp,80);
+ const store=storage(),tx=P.transaction(store);tx.begin();tx.draft.bloom=true;tx.draft.outlineColor='#ff6600';tx.draft.music=false;
+ assert(tx.dirty);assert.equal(store.getItem(P.KEY),null);tx.discard();assert(!tx.dirty);assert.equal(tx.draft.bloom,false);
+ tx.draft.bloom=true;tx.draft.bloomStrength=80;tx.save();assert(!tx.dirty);tx.draft.bloomStrength=20;
+ assert.equal(P.load(store).bloomStrength,80);tx.begin();assert.equal(tx.draft.bloomStrength,80);
 });
 test('a failed save preserves pending edits and the last applied snapshot',()=>{
  const store=storage(),tx=P.transaction(store);tx.draft.volume=63;store.setItem=()=>{throw Error('quota');};assert.throws(()=>tx.save(),/quota/);assert(tx.dirty);assert.equal(tx.saved.volume,30);assert.equal(tx.draft.volume,63);
 });
-test('styles own their colors and effects; performance presets do not erase them',()=>{
- const d=P.defaults();d.profiles.clean.outlineWidth=5;d.style='psx';d.profiles.psx.warp=90;P.setQuality(d,'low');assert.equal(d.profiles.psx.warp,90);assert.equal(d.profiles.clean.outlineWidth,5);assert.equal(d.resolution,65);assert.equal(d.shadows,'off');
- d.style='clean';assert.equal(P.effective(d).outlineWidth,5);assert.equal(P.effective(d).warp,0);
+test('quality presets preserve bloom and selection colors',()=>{
+ const d=P.defaults();d.outlineWidth=5;d.bloom=true;d.bloomStrength=90;
+ P.setQuality(d,'low');assert.equal(d.bloom,true);assert.equal(d.bloomStrength,90);assert.equal(d.outlineWidth,5);assert.equal(d.resolution,65);assert.equal(d.shadows,'off');
 });
 test('corrupt saves, impossible values and legacy music settings recover safely',()=>{
  assert.deepEqual(P.load(storage({[P.KEY]:'{broken'})),P.defaults());
  const clean=P.sanitize({resolution:999,volume:NaN,shadows:'RTX',fps:9000,profiles:{clean:{outlineColor:'javascript:',pathWidth:-10,warp:Infinity}}});
- assert.equal(clean.resolution,150);assert.equal(clean.volume,30);assert.equal(clean.shadows,'soft');assert.equal(clean.profiles.clean.pathWidth,1);assert.equal(clean.profiles.clean.warp,0);assert.match(clean.profiles.clean.outlineColor,/^#[a-f0-9]{6}$/);
+ assert.equal(clean.resolution,150);assert.equal(clean.volume,30);assert.equal(clean.shadows,'soft');assert.equal(clean.pathWidth,1);assert.equal(clean.warp,undefined);assert.match(clean.outlineColor,/^#[a-f0-9]{6}$/);
  const legacy=P.load(storage({'qbits.music.v1':JSON.stringify({volume:.65,muted:true})}));assert.equal(legacy.volume,65);assert.equal(legacy.music,false);
 });
 test('selection markers follow live groups and disappear when the selected group is deleted',()=>{
@@ -36,9 +36,9 @@ test('triangle strokes use requested pixel width, with no native wide-line depen
 function uiSetup(store=storage()){const game=createGame(),{t,sandbox}=game,doc=sandbox.document,screen=doc.querySelector('#settings-screen');sandbox.localStorage=store;const tabs=['look','performance','game','audio','keyboard','mando','subtitles'].map(name=>{const node=doc.createElement('button');node.dataset.settingsTab=name;return node;});screen.querySelectorAll=q=>q==='[data-settings-tab]'?tabs:[];Object.assign(t.story,{ready:true,mode:'pause'});t.initSettingsScreen();return {...game,tabs,doc,store,settings:t.getSettingsScreen(),click:id=>doc.querySelector('#'+id).dispatchEvent({type:'click'})};}
 test('settings UI preserves the game and supports cancel, discard, and save-and-exit',()=>{
  const {t,doc,settings,click}=uiSetup(),initial=t.groups.length;settings.open('pause');assert.equal(t.story.mode,'settings');
- const selector=doc.querySelector('#pref-style');selector.value='neon';selector.dispatchEvent({type:'change'});assert.equal(settings.draft.style,'neon');assert.equal(t.getVisuals().style,'clean');
+ const selector=doc.querySelector('#pref-bloom');selector.checked=true;selector.dispatchEvent({type:'change'});assert.equal(settings.draft.bloom,true);assert.equal(t.getVisuals().bloom,false);
  settings.requestClose();assert.equal(doc.querySelector('#settings-confirm').hidden,false);click('settings-keep');assert(settings.isOpen);assert.equal(doc.querySelector('#settings-confirm').hidden,true);
- settings.requestClose();click('settings-discard');assert(!settings.isOpen);assert.equal(t.story.mode,'pause');assert.equal(t.getVisuals().style,'clean');assert.equal(t.groups.length,initial);
+ settings.requestClose();click('settings-discard');assert(!settings.isOpen);assert.equal(t.story.mode,'pause');assert.equal(t.getVisuals().bloom,false);assert.equal(t.groups.length,initial);
  settings.open('pause');const color=doc.querySelector('#pref-outlineColor');color.value='#ff7700';color.dispatchEvent({type:'input'});settings.requestClose();click('settings-confirm-save');assert(!settings.isOpen);assert.equal(t.getVisuals().outlineColor,'#ff7700');
 });
 test('settings exposes all performance/audio controls and preview cannot advance physics',()=>{
@@ -52,9 +52,9 @@ test('after saving without leaving, subsequent edits remain attached to the new 
  color=doc.querySelector('#pref-outlineColor');color.value='#dd33ee';color.dispatchEvent({type:'input'});assert.equal(settings.draft.outlineColor,'#dd33ee');assert.equal(t.getVisuals().outlineColor,'#ffaa00');settings.requestClose();assert.equal(doc.querySelector('#settings-confirm').hidden,false);click('settings-confirm-save');assert.equal(t.getVisuals().outlineColor,'#dd33ee');
 });
 
-test('legacy settings acquire independent keyboard, controller and subtitle defaults without losing visual profiles',()=>{
- const old=P.defaults();delete old.controls;delete old.subtitles;old.profiles.neon.outlineColor='#ff5500';
- const migrated=P.load(storage({[P.KEY]:JSON.stringify(old)}));assert.equal(migrated.profiles.neon.outlineColor,'#ff5500');assert.equal(migrated.controls.keyboard.bindings.forward,'KeyW');assert.equal(migrated.controls.gamepad.preset,'explore');assert.equal(migrated.subtitles.npc.enabled,true);
+test('legacy settings acquire independent keyboard, controller and subtitle defaults and migrate the active look',()=>{
+ const old=P.defaults();delete old.controls;delete old.subtitles;old.style='neon';old.profiles={clean:{bloom:false},neon:{outlineColor:'#ff5500',dither:25,bits:6,jitter:20,warp:20,cel:4,bloom:true,bloomStrength:48}};
+ const migrated=P.load(storage({[P.KEY]:JSON.stringify(old)}));assert.equal(migrated.outlineColor,'#ff5500');assert.equal(migrated.bloom,true);assert.equal(migrated.bloomStrength,48);for(const key of ['style','profiles','dither','bits','jitter','warp','cel'])assert(!(key in migrated));assert.equal(migrated.controls.keyboard.bindings.forward,'KeyW');assert.equal(migrated.controls.gamepad.preset,'explore');assert.equal(migrated.subtitles.npc.enabled,true);
  migrated.subtitles.npc.size=30;assert.equal(P.defaults().subtitles.npc.size,16);assert.equal(migrated.subtitles.qbits.size,15);
  const clean=P.sanitize({controls:{keyboard:{sensitivity:99}},subtitles:{npc:{color:'url(x)',size:100,opacity:-10},qbits:{enabled:false}}});assert.equal(clean.controls.keyboard.sensitivity,3);assert.equal(clean.subtitles.npc.size,32);assert.equal(clean.subtitles.npc.opacity,0);assert.equal(clean.subtitles.npc.color,'#34423a');assert.equal(clean.subtitles.qbits.enabled,false);
 });
@@ -126,13 +126,13 @@ test('joining audio has independent persisted settings and audio reset',()=>{
  click('settings-reset');assert.equal(settings.draft.joinVolume,60);assert.equal(settings.draft.joinSounds,true);assert.equal(P.load(store).joinSounds,false);
 });
 
- test('cable color is an independent per-style saved preference with preview, discard and legacy fallback',()=>{
+ test('cable color is an saved preference with preview, discard and legacy fallback',()=>{
  const {settings,doc,click,t,store}=uiSetup();settings.open('pause');const before=t.getVisuals().pathColor;
  const picker=doc.querySelector('#pref-cableColor');assert.equal(picker.type,'color');picker.value='#2468ff';picker.dispatchEvent({type:'input'});
  assert.equal(settings.draft.cableColor,'#2468ff');assert.equal(t.getVisuals().cableColor,'#b56e24');assert.doesNotThrow(()=>t.renderSettingsPreview(2000));
  settings.requestClose();click('settings-discard');assert.equal(t.getVisuals().cableColor,'#b56e24');settings.open('pause');const again=doc.querySelector('#pref-cableColor');again.value='#2468ff';again.dispatchEvent({type:'input'});click('settings-save');
- assert.equal(t.getVisuals().cableColor,'#2468ff');assert.equal(t.getVisuals().pathColor,before);assert.equal(P.load(store).profiles.clean.cableColor,'#2468ff');assert.equal(P.load(store).profiles.neon.cableColor,'#b56e24');
- assert.equal(P.sanitize({profiles:{clean:{cableColor:'invalid'}}}).profiles.clean.cableColor,'#b56e24');assert.equal(P.sanitize({profiles:{clean:{pathColor:'#ff00ff'}}}).profiles.clean.pathColor,'#ff00ff');
+ assert.equal(t.getVisuals().cableColor,'#2468ff');assert.equal(t.getVisuals().pathColor,before);assert.equal(P.load(store).cableColor,'#2468ff');
+ assert.equal(P.sanitize({profiles:{clean:{cableColor:'invalid'}}}).cableColor,'#b56e24');assert.equal(P.sanitize({profiles:{clean:{pathColor:'#ff00ff'}}}).pathColor,'#ff00ff');
  });
 
 test('object distance and piece rotation inversion save independently, discard, reset and migrate',()=>{

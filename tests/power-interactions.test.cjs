@@ -104,8 +104,8 @@ test('orthogonal distance can reject a diagonal shortcut without consuming the c
 });
 test('changing shared width rebuilds the existing buffer; changing color does not rebuild geometry or alter energy',()=>{
  const game=lab(),{t}=game,{c,r}=deploy(game);t.updatePowerNetwork(1);const gl=t.canvas.getContext('webgl'),uploads=[];gl.bufferData=(target,data)=>uploads.push(data);t.drawPowerCables();const mesh=t.powerRibbonCaches.get(c),first=uploads.at(-1),buffer=mesh.buffer,before=JSON.stringify(t.serializePowerNetwork());
- const settings=Preferences.defaults();settings.profiles.clean.cableColor='#2266ff';t.applyPreferences(settings);t.drawPowerCables();assert.equal(uploads.length,1,'color is a uniform, not a new mesh');
- settings.profiles.clean.pathWidth=5;t.applyPreferences(settings);t.drawPowerCables();assert.equal(uploads.length,2);assert.equal(mesh.buffer,buffer);const width=data=>Math.hypot(...[0,1,2].map(i=>data[i]-data[6+i]));assert(Math.abs(width(uploads[1])/width(first)-2)<1e-5);assert.equal(JSON.stringify(t.serializePowerNetwork()),before);assert.equal(r.cell.mood.energy,.61);
+ const settings=Preferences.defaults();settings.cableColor='#2266ff';t.applyPreferences(settings);t.drawPowerCables();assert.equal(uploads.length,1,'color is a uniform, not a new mesh');
+ settings.pathWidth=5;t.applyPreferences(settings);t.drawPowerCables();assert.equal(uploads.length,2);assert.equal(mesh.buffer,buffer);const width=data=>Math.hypot(...[0,1,2].map(i=>data[i]-data[6+i]));assert(Math.abs(width(uploads[1])/width(first)-2)<1e-5);assert.equal(JSON.stringify(t.serializePowerNetwork()),before);assert.equal(r.cell.mood.energy,.61);
 });
 
 test('twelve alternating wall/floor supports can save all generated elbows and restore them exactly',()=>{

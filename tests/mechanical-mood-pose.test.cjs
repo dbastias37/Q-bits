@@ -68,11 +68,11 @@ test('neutral mode preserves charge during rest and real route travel, and respe
 
 test('the charged sleeping batch observes a partial charge, a wake and a later battery debit',()=>{
  function run(batched){
-  const {t}=lab();t.applyPreferences({cubeEmotions:false,physicsHz:240});
+  const {t}=lab();t.applyPreferences({cubeEmotions:false});
   const full=t.addQubit([1,.045,0]),partial=t.addQubit([-1,.045,0]);
   full.parts[0].mood.energy=1;partial.parts[0].mood.energy=.32;full.body.sleep();partial.body.sleep();
-  const frame=()=>{if(batched)t.advanceSimulation(1/60);else for(let i=0;i<4;i++)t.stepSimulation(1/240);};
-  for(let i=0;i<12;i++)frame();
+  const frame=()=>{if(batched)t.advanceSimulation(1/30);else for(let i=0;i<2;i++)t.stepSimulation(1/60);};
+  for(let i=0;i<6;i++)frame();
   const recovery=partial.parts[0].mood.energy;assert(recovery>.32);assert.equal(full.parts[0].mood.energy,1);
   full.parts[0].mood.energy=.4;frame();assert(full.parts[0].mood.energy>.4);
   full.body.wakeUp();frame();

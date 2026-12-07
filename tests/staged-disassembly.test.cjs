@@ -37,7 +37,7 @@ test('the gesture uses staged mode in the lab and campaign retains the original 
  for(const scene of ['lab','campaign']){
   const {t,sandbox}=lab(),g=compound(t,8);t.story.scene=scene;t.setPreferences({disassemblyMode:'staged'});t.grabQubit({g,part:g.parts[0],point:t.worldParts(g)[0].p,distance:1});t.getHeld().age=.4;sandbox.document.dispatchEvent({type:'keydown',code:'ShiftLeft',repeat:false});
   for(let i=0;i<5;i++)sandbox.document.dispatchEvent({type:'mousemove',movementX:i%2?-50:50,movementY:0,timeStamp:1000+i*70});
-  if(scene==='lab'){assert.equal(t.pendingDisassemblyCount(),8);assert.equal(t.getHeld(),null);assert.equal(t.startCullingBenchmark(),false);}else{assert.equal(t.pendingDisassemblyCount(),0);assert.equal(t.groups.length,8);assert(t.getHeld());}
+  if(scene==='lab'){assert.equal(t.pendingDisassemblyCount(),8);assert.equal(t.getHeld(),null);}else{assert.equal(t.pendingDisassemblyCount(),0);assert.equal(t.groups.length,8);assert(t.getHeld());}
  }
 });
 test('staged preference UI only applies on save and resets to immediate',()=>{

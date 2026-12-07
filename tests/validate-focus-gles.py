@@ -154,12 +154,12 @@ assert backgroundMinimum>=254,(backgroundMinimum,'foreground must not bleed into
 assert foregroundMaximum<=1,foregroundMaximum
 print(json.dumps({'pixel_fixture':'PASS','size':[W,H],'disabled_max_pixel_error':allError,'held_foreground_max_pixel_error':foregroundError,'background_checker_contrast_original':255,'background_checker_contrast_focused':contrast,'white_background_min_after_dark_foreground_exclusion':backgroundMinimum,'black_foreground_max':foregroundMaximum}))
 
-# Verify actual post shaders: disabled identity, quantization, ordered dithering,
+# Verify actual post shaders: unmodified gradients,
 # color-only bloom, and an unchanged neutral white room.
 post=createProgram();attach(post,compiled['vertex']);attach(post,compiled['fragment']);link(post);use(post)
 attr=getAttrib(post,b'aScreen');enableAttrib(attr);vertexAttribPointer(attr,2,0x1406,0,0,None)
 blur=createProgram();attach(blur,compiled['vertex']);attach(blur,compiled['blurFragment']);link(blur)
-def post_render(scene,levels=255,dither=0,bloom=0,aa=0):
+def post_render(scene,bloom=0,aa=0):
  activeTexture(0x84C0);st=tex(scene)
  halo=st
  if bloom:
@@ -176,18 +176,14 @@ def post_render(scene,levels=255,dither=0,bloom=0,aa=0):
  activeTexture(0x84C0);bindTexture(0x0DE1,st);uniform1i(getUniform(post,b'uImage'),0)
  activeTexture(0x84C1);bindTexture(0x0DE1,halo);uniform1i(getUniform(post,b'uHalo'),1)
  uniform2f(getUniform(post,b'uPixel'),1/W,1/H)
- for key,value in [(b'uLevels',levels),(b'uDither',dither),(b'uBloom',bloom),(b'uAA',aa)]:uniform1f(getUniform(post,key),value)
+ for key,value in [(b'uBloom',bloom),(b'uAA',aa)]:uniform1f(getUniform(post,key),value)
  draw(0x0005,0,4);data=(C.c_ubyte*(W*H*4))();read(0,0,W,H,0x1908,0x1401,data);assert error()==0
  return list(data)
 neutral=[240,240,240,255]*(W*H)
 assert max(abs(a-b) for a,b in zip(post_render(neutral,bloom=1),neutral))<=1,'bloom must not bleach the white room'
 gradient=[value for y in range(H) for x in range(W) for value in [x*4,x*4,x*4,255]]
 assert max(abs(a-b) for a,b in zip(post_render(gradient),gradient))<=1,'disabled effects preserve the image'
-quantized=post_render(gradient,levels=7)
-assert len(set(quantized[::4]))<=8,'3-bit quantization'
-flat=[120,120,120,255]*(W*H)
-dithered=post_render(flat,levels=7,dither=1)
-assert len(set(dithered[::4]))==2,'ordered dithering distributes adjacent levels'
+assert len(set(post_render(gradient)[::4]))==W,'each gradient step is preserved'
 colored=[value for y in range(H) for x in range(W) for value in ([0,230,160,255] if 28<x<34 and 28<y<34 else [12,12,12,255])]
 without=post_render(colored);with_bloom=post_render(colored,bloom=1)
 assert sum(with_bloom[1::4])>sum(without[1::4])+100,'bloom spreads colored light'
@@ -197,7 +193,7 @@ tail=[with_bloom[(31*W+x)*4+1] for x in range(34,48)]
 assert all(a>=b for a,b in zip(tail,tail[1:])),('disconnected bloom tail',tail)
 assert len(set(tail))>=6,('halo must fade gradually',tail)
 slanted=[value for y in range(H) for x in range(W) for value in ([0,230,160,255] if abs(x-(y*.45+13))<1.5 else [12,12,12,255])]
-sharp=post_render(slanted);smooth=post_render(slanted,aa=1);neon=post_render(slanted,aa=1,bloom=.6,levels=63,dither=.35)
+sharp=post_render(slanted);smooth=post_render(slanted,aa=1);bloomed=post_render(slanted,aa=1,bloom=.6)
 assert len(set(smooth[1::4]))>len(set(sharp[1::4]))+4,'edge AA must create subpixel coverage'
 assert smooth[(0*W+63)*4:(0*W+63)*4+3]==sharp[(0*W+63)*4:(0*W+63)*4+3],'flat areas remain sharp'
 # Optional visual evidence uses only standard-library PNG encoding, not mocked pixels.
@@ -211,10 +207,10 @@ if capture:
   (folder/name).write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',width,height,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
  sheet=[]
  for y in range(H):
-  for pixels in [sharp,smooth,neon]:sheet.extend(pixels[y*W*4:(y+1)*W*4])
+  for pixels in [sharp,smooth,bloomed]:sheet.extend(pixels[y*W*4:(y+1)*W*4])
  save_png('neon-edge-comparison.png',sheet,W*3,H)
  save_png('neon-connected-halo.png',with_bloom,W,H)
-print(json.dumps({'graphics_pixel_fixture' :'PASS','quantized_levels':len(set(quantized[::4])),'dither_levels':len(set(dithered[::4])),'color_bloom':True,'neutral_room_preserved':True,'connected_halo_tail':tail,'antialias_levels':len(set(smooth[1::4]))}))
+print(json.dumps({'graphics_pixel_fixture' :'PASS','gradient_levels':len(set(gradient[::4])),'color_bloom':True,'neutral_room_preserved':True,'connected_halo_tail':tail,'antialias_levels':len(set(smooth[1::4]))}))
 
 # Follow one material point through the actual scene vertex shader. Override
 # only its screen projection so the same pixel always records its world XYZ.

@@ -9,14 +9,14 @@ function near(actual, expected, epsilon = 1e-8) {
   assert(Math.abs(actual - expected) <= epsilon, `${actual} != ${expected}`);
 }
 
-function lab(physicsHz = 60) {
+function lab(physicsHz = 60, fps = 60) {
   const game = createGame({graphics:false});
   const {t, sandbox} = game;
   const doc = sandbox.document;
   t.clearNarrativeScene();
   Object.assign(t.story, {ready:true, mode:'playing', scene:'lab', phase:'idle'});
   doc.body.dataset.booting = 'false';
-  t.applyPreferences({...preferences.defaults(), physicsHz, shadows:'off'});
+  t.applyPreferences({...preferences.defaults(), physicsHz, fps, shadows:'off'});
   t.canvas.requestPointerLock = () => {
     doc.pointerLockElement = t.canvas;
     doc.dispatchEvent({type:'pointerlockchange'});
@@ -47,47 +47,24 @@ function advance(t, frames, dt = 1 / 60) {
   for (let i = 0; i < frames; i++) t.advanceSimulation(dt);
 }
 
-for (const physicsHz of [60, 120, 240]) {
+for (const fps of [30, 60]) {
   for (const refreshHz of [30, 60, 144]) {
-    test(`${refreshHz} Hz RAF advances one simulated second at ${physicsHz} Hz physics and 15 Hz logic`, () => {
-      const {t} = lab(physicsHz);
+    test(`${refreshHz} Hz RAF with a ${fps} FPS cap advances 60 physics and 15 logic steps per second`, () => {
+      const {t} = lab(240, fps);
       const cube = t.addQubit([0, 1, 0]);
       const before = clocks(t), worldSteps = t.world.stepnumber;
-      for (let frame = 1; frame <= refreshHz; frame++) {
-        t.frame(frame * 1000 / refreshHz);
-      }
+      for (let frame = 1; frame <= refreshHz; frame++) t.frame(frame * 1000 / refreshHz);
       const after = clocks(t);
-      assert.equal(after.physics - before.physics, physicsHz);
+      assert.equal(after.physics - before.physics, 60);
       assert.equal(after.logic - before.logic, 15);
       near(after.simTime - before.simTime, 1);
-      assert.equal(t.world.stepnumber - worldSteps, physicsHz);
+      assert.equal(t.world.stepnumber - worldSteps, 60);
       near(after.physicsAccumulator, 0);
       near(after.logicAccumulator, 0);
       near(after.droppedSeconds, before.droppedSeconds);
       assert(cube.body.position.y < .1, 'Cannon advances the falling piece, not only the counters');
     });
   }
-}
-
-for (const physicsHz of [60, 120, 240]) {
-  test(`a one-second stall accepts only 50 ms at ${physicsHz} Hz and leaves no catch-up debt`, () => {
-    const {t} = lab(physicsHz);
-    const before = clocks(t), worldSteps = t.world.stepnumber;
-    near(t.advanceSimulation(1), .05);
-    const stalled = clocks(t);
-    assert.equal(stalled.physics - before.physics, physicsHz / 20);
-    assert.equal(stalled.logic - before.logic, 0);
-    near(stalled.droppedSeconds - before.droppedSeconds, .95);
-    near(stalled.physicsAccumulator, 0);
-    near(stalled.simTime - before.simTime, .05);
-    assert.equal(t.world.stepnumber - worldSteps, physicsHz / 20);
-    near(t.advanceSimulation(1 / physicsHz), 1 / physicsHz);
-    const resumed = clocks(t);
-    assert.equal(resumed.physics - stalled.physics, 1);
-    near(resumed.simTime - stalled.simTime, 1 / physicsHz);
-    near(resumed.droppedSeconds, stalled.droppedSeconds);
-    near(resumed.physicsAccumulator, 0);
-  });
 }
 
 test('the production RAF path accounts for discarded wall time and leaves no catch-up debt', () => {
@@ -232,26 +209,6 @@ test('settings preview suspends both rates and closing it establishes a fresh RA
   assert.equal(clocks(t).logic - paused.clocks.logic, 1);
 });
 
-test('the culling comparison freezes simulation and cancellation cannot introduce deferred ticks', () => {
-  const {t} = lab();
-  t.addQubit([0, 1, 0]);
-  t.advanceSimulation(.05);
-  assert(t.startCullingBenchmark());
-  assert(t.simulationSuspended());
-  const paused = worldState(t);
-  assert.equal(t.advanceSimulation(60), 0);
-  t.frame(1000);
-  t.frame(60000);
-  assert.deepEqual(worldState(t), paused);
-  t.cancelCullingBenchmark();
-  assert(!t.simulationSuspended());
-  t.frame(120000);
-  assert.deepEqual(worldState(t), paused);
-  t.frame(120000 + 1000 / 60);
-  assert.equal(clocks(t).physics - paused.clocks.physics, 1);
-  assert.equal(clocks(t).logic - paused.clocks.logic, 1);
-});
-
 test('teaching a robot pose freezes the physical world until the pose editor closes', () => {
   const {t, doc} = lab();
   assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(), t.V()));
@@ -290,20 +247,20 @@ test('a new campaign scene discards both pending fractions without resetting com
   near(clocks(t).simTime - next.simTime, 1 / 60);
 });
 
-test('rate changes preserve matter and slow-time credit while discarding incompatible physical debt', () => {
+test('changing FPS and loading obsolete physics settings preserve matter and both clocks', () => {
   const {t} = lab(60);
   const cube = t.addQubit([0, 1, 0]);
   t.advanceSimulation(.05);
   t.advanceSimulation(.005);
   const before = clocks(t);
   const body = JSON.stringify({p:cube.body.position, q:cube.body.quaternion, parts:t.worldParts(cube)});
-  t.applyPreferences({...preferences.defaults(), physicsHz:120, shadows:'off'});
-  near(clocks(t).physicsAccumulator, 0);
+  t.applyPreferences({...preferences.defaults(), physicsHz:120, fps:30, shadows:'off'});
+  near(clocks(t).physicsAccumulator, before.physicsAccumulator);
   near(clocks(t).logicAccumulator, before.logicAccumulator);
   near(clocks(t).simTime, before.simTime);
   assert.equal(JSON.stringify({p:cube.body.position, q:cube.body.quaternion, parts:t.worldParts(cube)}), body);
   advance(t, 2, 1 / 120);
-  assert.equal(clocks(t).physics - before.physics, 2);
+  assert.equal(clocks(t).physics - before.physics, 1);
   assert.equal(clocks(t).logic - before.logic, 1);
   near(clocks(t).simTime - before.simTime, 1 / 60);
 });

@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-const api=require('../assets/js/culling.js');
+const api=require('../assets/js/culling.js'),metrics=require('./culling-metrics.cjs');
 
 function shaderClip(point,camera,yaw,pitch,aspect,focal){
   const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
@@ -59,21 +59,16 @@ test('frustum has reusable planes, accepts vector cameras and fails open on unkn
   assert(f.intersectsSphere(NaN,0,1,0));assert(f.intersectsSphere(0,0,1,Infinity));
   f.set([0,0,0],0,0,0,1,0);assert.equal(f.valid,false);assert(f.intersectsSphere(0,0,100,0));
 });
-test('guard band contains PSX rounded vertices near screen edges without expanding depth planes',()=>{
-  const f=api.createFrustum(),camera=[0,0,0],width=320,height=180,jitter=1;
-  const margin=api.psxGuardBand(width,height,jitter);
-  assert.equal(api.psxGuardBand(width,height,0),0);assert(margin>0);
-  f.set(camera,0,0,width/height,1,margin);
-  for(let axis=0;axis<2;axis++)for(let sign of [-1,1])for(let n=0;n<=100;n++){
-    const ndc=sign*(1+n*.0005),grid=(axis?height:width)/(1+jitter*7),snapped=Math.floor(ndc*grid+.5)/grid;
-    if(Math.abs(snapped)<=1){const point=axis?[0,ndc,-1]:[ndc*width/height,0,-1];assert(f.intersectsSphere(...point,0));}
-  }
+test('the default margin protects silhouette edges without expanding depth planes',()=>{
+  const f=api.createFrustum().set([0,0,0],0,0,1,1);
+  assert(f.intersectsSphere(1.01,0,-1,0));
+  assert(!f.intersectsSphere(1.03,0,-1,0));
   assert(!f.intersectsSphere(0,0,-61,0));assert(!f.intersectsSphere(0,0,1,0));
 });
 test('statistics use median and nearest-rank p95 without mutating or fabricating samples',()=>{
-  const samples=[4,1,3,2,NaN,Infinity,-1];assert.deepEqual(api.summarize(samples),{count:4,mean:2.5,median:2.5,p95:4,min:1,max:4});
-  assert.deepEqual(samples,[4,1,3,2,NaN,Infinity,-1]);assert.equal(api.summarize(Array.from({length:100},(_,i)=>i+1)).p95,95);
-  assert.equal(api.summarize([0]).median,0);assert.equal(api.summarize([]).median,null);assert.equal(api.summarize([]).count,0);
+  const samples=[4,1,3,2,NaN,Infinity,-1];assert.deepEqual(metrics.summarize(samples),{count:4,mean:2.5,median:2.5,p95:4,min:1,max:4});
+  assert.deepEqual(samples,[4,1,3,2,NaN,Infinity,-1]);assert.equal(metrics.summarize(Array.from({length:100},(_,i)=>i+1)).p95,95);
+  assert.equal(metrics.summarize([0]).median,0);assert.equal(metrics.summarize([]).median,null);assert.equal(metrics.summarize([]).count,0);
 });
 
 function fakeGpu(version=1){
@@ -103,7 +98,7 @@ function fakeGpu(version=1){
 }
 for(const version of [1,2]){
 test(`WebGL${version} GPU timer bounds pending queries, polls asynchronously, converts ns and reuses queries`,()=>{
-  const gpu=fakeGpu(version),timer=api.createGpuTimer(gpu.gl,2);assert(timer.supported);
+  const gpu=fakeGpu(version),timer=metrics.createGpuTimer(gpu.gl,2);assert(timer.supported);
   assert(timer.begin());assert(!timer.begin());assert(timer.end());assert.equal(timer.poll(),null);assert.equal(timer.latestMs,null);
   assert(!gpu.calls.includes('result'),'polling must not read an unavailable result');
   assert(timer.begin());assert(timer.end());assert(!timer.begin());assert.equal(gpu.created,2);assert.equal(timer.pendingCount,2);
@@ -113,7 +108,7 @@ test(`WebGL${version} GPU timer bounds pending queries, polls asynchronously, co
   timer.dispose();assert.equal(gpu.live.size,0);assert(!timer.supported);assert(!timer.begin());
 });
 test(`WebGL${version} GPU disjoint drops all outstanding readings, then clean sampling resumes`,()=>{
-  const gpu=fakeGpu(version),timer=api.createGpuTimer(gpu.gl,3);
+  const gpu=fakeGpu(version),timer=metrics.createGpuTimer(gpu.gl,3);
   timer.begin();timer.end();gpu.ready();assert.equal(timer.poll(),2.5);
   timer.begin();timer.end();timer.begin();timer.end();gpu.ready();gpu.disjoint(true);
   assert.equal(timer.poll(),null);assert.equal(timer.latestMs,null);assert.equal(timer.pendingCount,0);assert.equal(gpu.live.size,0);
@@ -123,18 +118,18 @@ test(`WebGL${version} GPU disjoint drops all outstanding readings, then clean sa
   timer.dispose();assert.equal(gpu.live.size,0);
 });
 test(`WebGL${version} GPU timer preserves outside queries and disables on context loss`,()=>{
-  const gpu=fakeGpu(version),timer=api.createGpuTimer(gpu.gl),outside=gpu.beginOutside();
+  const gpu=fakeGpu(version),timer=metrics.createGpuTimer(gpu.gl),outside=gpu.beginOutside();
   assert(!timer.begin());assert(gpu.live.has(outside));assert.equal(gpu.created,1);gpu.endOutside(outside);
   assert(timer.begin());gpu.lost(true);assert.equal(timer.poll(),null);assert(!timer.supported);assert.equal(gpu.live.size,0);
   gpu.lost(false);assert(!timer.begin(),'lost-context queries must not be reused');
 });
 test(`WebGL${version} GPU timer rejects a query ended after context loss`,()=>{
-  const gpu=fakeGpu(version),timer=api.createGpuTimer(gpu.gl);assert(timer.begin());gpu.lost(true);
+  const gpu=fakeGpu(version),timer=metrics.createGpuTimer(gpu.gl);assert(timer.begin());gpu.lost(true);
   assert(!timer.end());assert.equal(timer.pendingCount,0);assert.equal(timer.latestMs,null);assert.equal(timer.sampleCount,0);
   assert(!timer.supported);assert.equal(gpu.live.size,0);assert(!gpu.calls.includes('result'));
 });
 test(`WebGL${version} GPU query errors release all measurements without breaking rendering`,()=>{
-  const gpu=fakeGpu(version),timer=api.createGpuTimer(gpu.gl,2);
+  const gpu=fakeGpu(version),timer=metrics.createGpuTimer(gpu.gl,2);
   assert(timer.supported);assert(timer.begin());assert(timer.end());assert(timer.begin());assert(timer.end());gpu.ready();
   if(version===2)gpu.gl.getQueryParameter=()=>{throw Error('query unavailable');};
   else gpu.ext.getQueryObjectEXT=()=>{throw Error('query unavailable');};
@@ -146,7 +141,7 @@ test('GPU timing stays optional without its extension or the complete query API'
   const gpu=fakeGpu(2);gpu.gl.getExtension=()=>null;
   const partial=fakeGpu(2);delete partial.gl.getQueryParameter;
   for(const gl of [{getExtension:()=>null},{getExtension:()=>{throw Error('unsupported');}},gpu.gl,partial.gl]){
-    const unsupported=api.createGpuTimer(gl);assert(!unsupported.supported);assert(!unsupported.begin());assert(!unsupported.end());assert.equal(unsupported.poll(),null);unsupported.dispose();
+    const unsupported=metrics.createGpuTimer(gl);assert(!unsupported.supported);assert(!unsupported.begin());assert(!unsupported.end());assert.equal(unsupported.poll(),null);unsupported.dispose();
   }
   assert.equal(gpu.created,0);assert.equal(partial.created,0);
 });

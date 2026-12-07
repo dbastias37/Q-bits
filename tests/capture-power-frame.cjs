@@ -45,14 +45,14 @@ t.updatePowerNetwork(1);
 const init=commands;commands=[];const snapshots=[];
 function uniform(name,value){gl.uniform1f(locations.get(name),value);}
 function fixture(level,inspect=false,color='#b56e24',lineWidth=2.5,suffix=''){
- const settings=Preferences.defaults();settings.profiles.clean.cableColor=color;settings.profiles.clean.pathWidth=lineWidth;t.applyPreferences(settings);
+ const settings=Preferences.defaults();settings.cableColor=color;settings.pathWidth=lineWidth;t.applyPreferences(settings);
  reservoir.cell.mood.energy=level;
  if(inspect)t.keys.add('AltLeft');else t.keys.delete('AltLeft');
  commands=[];gl.viewport(0,0,width,height);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.clearColor(.93,.95,.94,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const eye=[2.5,1.9,3.7],target=[0,.84,.1],delta=target.map((v,i)=>v-eye[i]),distance=Math.hypot(...delta),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/distance);
  t.setLook({camera:eye,yaw,pitch});
- gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);uniform('uAspect',width/height);uniform('uFocal',1.9);uniform('uFocusMask',0);uniform('uTextureMix',0);uniform('uTextureScale',1);uniform('uWarp',0);uniform('uCel',0);uniform('uJitter',0);uniform('uLighting',.5);uniform('uGlow',0);uniform('uTime',1);
- gl.uniform2f(locations.get('uResolution'),width,height);gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
+ gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);uniform('uAspect',width/height);uniform('uFocal',1.9);uniform('uFocusMask',0);uniform('uTextureMix',0);uniform('uTextureScale',1);uniform('uLighting',.5);uniform('uGlow',0);uniform('uTime',1);
+ gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
  t.drawBox(t.V(0,-.02,.3),t.Q(),t.V(3.5,.02,2.6),[.88,.91,.89,1]);
  for(const g of t.rotorGroups(rotor))t.drawGroupSolid(g);
  t.drawPowerReservoirs();t.drawPowerCables();

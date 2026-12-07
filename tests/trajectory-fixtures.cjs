@@ -8,7 +8,7 @@ function setup(){
   const game=createGame({graphics:false}),{t,sandbox}=game;t.clearNarrativeScene();
   Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});
   sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;
-  t.applyPreferences({physicsHz:120});return game;
+  return game;
 }
 function wheeledCar(t){
   const C=.09,height=.16,chassis=[],wheels=[],pairs=[];

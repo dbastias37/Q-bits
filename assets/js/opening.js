@@ -205,6 +205,10 @@
     const gl = canvas.getContext('webgl', { alpha: false, antialias: true, powerPreference: 'high-performance' });
     if (!gl) throw new Error('No se pudo iniciar WebGL para la presentación.');
     const win = canvas.ownerDocument.defaultView, doc = canvas.ownerDocument;
+    const frameClock=win.QBitsFrameClock;
+    const fixedStep=1/frameClock.simulationHz,frameDue=frameClock.createFrameLimiter();
+    let fps=60;
+    try{fps=frameClock.frameLimit(JSON.parse(win.localStorage.getItem(frameClock.preferencesKey))?.fps);}catch{/* Storage can be unavailable on file URLs. */}
     const reduced = !!win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const shaders = [], programs = [], buffers = [];
     function program(vertex, fragment) {
@@ -259,13 +263,13 @@
       const w=Math.max(1,Math.round(bounds.width*dpr*limit)),h=Math.max(1,Math.round(bounds.height*dpr*limit));
       if(width!==w||height!==h){width=canvas.width=w;height=canvas.height=h;aspect=w/h;gl.viewport(0,0,w,h);}
     }
-    let state='loading',progress=0,ready=false,clock=0,last=0,raf=0,disposed=false,pieces=[],pathBuffer=null,pathCount=0,resolvePlay,rejectPlay,promise,onMenuFrame=null,flightProgress=0,menuOpacity=0,menuRevealAt=null;
+    let state='loading',progress=0,ready=false,clock=0,last=null,pending=0,raf=0,disposed=false,pieces=[],pathBuffer=null,pathCount=0,resolvePlay,rejectPlay,promise,onMenuFrame=null,flightProgress=0,menuOpacity=0,menuRevealAt=null;
     let formationStart=TIMING.black,settledAt=null,diveTarget=[0,SIZE/2,0];
     const diveDuration=reduced?TIMING.reducedFlight:TIMING.flight;
     function finish(){if(state==='complete')return;state='complete';resolvePlay?.();}
     function paths(){const data=[];for(const p of pieces){let prev=p.p;for(const next of p.path){data.push(prev[0],.012,prev[2],next[0],.012,next[2]);prev=next;}}
       if(!pathBuffer)pathBuffer=buffer(data);else {gl.bindBuffer(gl.ARRAY_BUFFER,pathBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);}pathCount=data.length/3;}
-    function render(dt){
+    function render(){
       resize();gl.depthMask(true);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.disable(gl.CULL_FACE);
       if(state==='loading'||state==='fade'){
         const fade=state==='fade'?1-smooth(clock/TIMING.black):1;
@@ -275,12 +279,11 @@
         if(progress>0){const h=Math.max(.005,progress*2.08);drawCube([0,-1.04+h/2,0],[2.08,h,2.08],[.97,.985,1,fade],0,false,ready?.22:0);}
         gl.depthMask(false);drawCube([0,0,0],[2.3,2.3,2.3],[.75,.87,.95,.28*fade],0,true);drawLines(edges,24,[.72,.84,.91,.44*fade],model([0,0,0],[2.3,2.3,2.3]));
         if(ready){gl.disable(gl.DEPTH_TEST);glowAt([0,.1,0],2.3,.09*fade);}
-        if(state==='fade'&&clock>=TIMING.black)state='assembling';
         return;
       }
       if(state==='complete'){gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT);return;}
       const assemblyTime=clock-formationStart;
-      if(settledAt===null){updatePieces(pieces,assemblyTime,dt);paths();if(assemblyTime>=TIMING.assemble&&pieces.every(p=>p.settled&&!p.home)){settledAt=clock;state='hold';}}
+      if(settledAt===null)paths();
       const since=settledAt===null?-1:clock-settledAt;
       let emission=0;
       const top=flightCamera(0,aspect,diveTarget,reduced);
@@ -308,7 +311,28 @@
         onMenuFrame({matrix:menuSurface(view,aspect,bounds.width,bounds.height,diveTarget),blur:6*(1-menuOpacity),opacity:menuOpacity,progress:flightProgress,nearArrival:nearArrival(view,aspect,diveTarget)});
       }
     }
-    function frame(now){if(disposed)return;const dt=last?Math.min(.04,(now-last)/1000):0;last=now;if(!doc.hidden){if(state!=='loading'&&state!=='complete')clock+=dt;render(dt);}raf=win.requestAnimationFrame(frame);}
+    function frame(now){
+      if(disposed)return;
+      const elapsed=last===null?0:Math.max(0,Math.min(.05,(now-last)/1000));
+      last=doc.hidden?null:now;
+      if(doc.hidden)pending=0;
+      else{
+        if(state!=='loading'&&state!=='complete'){
+          pending+=elapsed;
+          while(pending+1e-9>=fixedStep){
+            pending=Math.max(0,pending-fixedStep);clock+=fixedStep;
+            if(state==='fade'&&clock>=TIMING.black)state='assembling';
+            if(state==='assembling'){
+              const assemblyTime=clock-formationStart;
+              updatePieces(pieces,assemblyTime,fixedStep);
+              if(assemblyTime>=TIMING.assemble&&pieces.every(p=>p.settled&&!p.home)){settledAt=clock;state='hold';}
+            }
+          }
+        }
+        if(frameDue(now,fps))render();
+      }
+      raf=win.requestAnimationFrame(frame);
+    }
     function contextLost(event){event.preventDefault();const error=new Error('Se perdió el contexto WebGL de la presentación. Reintenta la carga.');if(rejectPlay)rejectPlay(error);else win.dispatchEvent(new win.ErrorEvent('error',{error,message:error.message}));dispose();}
     function dispose(){if(disposed)return;disposed=true;win.cancelAnimationFrame(raf);canvas.removeEventListener('webglcontextlost',contextLost);for(const b of buffers)gl.deleteBuffer(b);for(const p of programs)gl.deleteProgram(p);for(const s of shaders)gl.deleteShader(s);}
     canvas.addEventListener('webglcontextlost',contextLost);raf=win.requestAnimationFrame(frame);

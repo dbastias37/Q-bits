@@ -1,6 +1,7 @@
 // Real Cannon and the production scheduler, with DOM/GPU stubs. This is a
-// behavioral regression at the selected physics rates, not an FPS benchmark.
+// behavioral regression at the fixed simulation rate, not an FPS benchmark.
 const test = require('node:test');
+const hz=60;
 const assert = require('node:assert/strict');
 const createGame = require('./game-harness.cjs');
 const model = require('../assets/js/campaign-production.js');
@@ -98,8 +99,8 @@ function advanceUntil(game, condition, seconds, each = () => {}) {
   return elapsed;
 }
 
-for (const hz of [60, 120, 240]) for (const level of [19, 20]) {
-  test(`production ${level} delivers its original 30 rpm batch at the selected ${hz} Hz, including off-camera work`, () => {
+for (const level of [19, 20]) {
+  test(`production ${level} delivers its original 30 rpm batch at ${hz} Hz, including off-camera work`, () => {
     const game = campaign(level, hz), {t, s} = game;
     assert(t.startProduction());
     audit(game);

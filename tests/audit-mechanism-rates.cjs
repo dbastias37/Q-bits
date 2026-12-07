@@ -1,14 +1,13 @@
-// The preferences path recalibrates SPOOK before creating the first hinge.
+// Measure mechanisms using the fixed physics step from the game.
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const createGame = require('./game-harness.cjs');
-function measure(hz, kind) {
+function measure(kind) {
   const {t,sandbox}=createGame({graphics:false});
   t.clearNarrativeScene();
   Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle'});
   sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;
-  t.applyPreferences({physicsHz:hz});
-  const dt=t.getPhysicsStep();assert.equal(dt,1/hz);
+  const dt=t.getPhysicsStep(),hz=1/dt;assert.equal(hz,60);
   if(kind==='arm'){
     assert(t.spawnSavedMechanism(t.robotArmBlueprintTemplate(),t.V(0,0,0)));
     for(const g of t.groups)for(const p of g.parts)p.mood.energy=1;
@@ -46,7 +45,7 @@ function measure(hz, kind) {
   return {kind,hz,gap,angle:t.servoAngle(r)};
 }
 if(require.main===module){
-  const rows=[60,120,240].flatMap(hz=>['arm','pivot','hinge','grab'].map(kind=>measure(hz,kind)));
+  const rows=['arm','pivot','hinge','grab'].map(measure);
   const output=process.argv.find(s=>s.startsWith('--output='))?.slice(9);
   if(output)fs.writeFileSync(output,JSON.stringify({rows},null,2)+'\n');else console.table(rows);
 }
