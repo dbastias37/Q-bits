@@ -8,7 +8,24 @@
  const stroke=3.60,issue=1.25,face=.09,width=.09,thickness=.008,deck=-.078,axisX=-.06,axisZ=-.30;
  const inletX=i=>(i-1.5)*.207,buttonX=i=>-.342+i*.104;
  const outlet={x:.276,y:-.349,z:.024};
- const lengthOf=key=>keys.indexOf(key)+1;
+ const maxParts=2000,joinReach=.15;
+ function lengthOf(key){
+  if(typeof key!=='string')return 0;
+  const match=/^(?:aro-)?wincha-(?:unida-)?([1-9]\d{0,3})$/.exec(key),n=match?Number(match[1]):0;
+  return n<=maxParts?n:0;
+ }
+ const keyFor=(length,closed=false,joined=false)=>(closed?'aro-':'')+'wincha-'+(joined?'unida-':'')+length;
+ const stripParts=strip=>Array.isArray(strip)?strip:strip.parts;
+ const stripSections=strip=>strip.sections||[stripParts(strip).length];
+ const stripKey=strip=>keyFor(stripParts(strip).length,!!strip.closed,stripSections(strip).length>1);
+ function packStrip(strip){
+  if(!strip.closed&&strip.sections.length===1&&sizes.includes(strip.parts.length))return strip.parts;
+  return {parts:strip.parts,sections:[...strip.sections],closed:strip.closed};
+ }
+ function validSections(sections,count){
+  return Array.isArray(sections)&&sections.length>0&&sections.length<=count&&
+   sections.every(n=>Number.isInteger(n)&&n>0&&n<=count)&&sections.reduce((sum,n)=>sum+n,0)===count;
+ }
  const limit=t=>Math.max(0,Math.min(1,t));
  const smooth=t=>{t=limit(t);return t*t*(3-2*t);};
  const span=(t,a,b)=>smooth((t-a)/(b-a));
@@ -53,11 +70,20 @@
  function material(presses,strips,loose){
   const parts=[];
   for(const p of presses||[])parts.push(...p.slots.filter(Boolean),...(p.job?.parts||[]),...(p.output||[]),...p.queue.flat());
-  for(const strip of strips||[])parts.push(...strip);
+  for(const strip of strips||[])parts.push(...stripParts(strip));
   for(const item of loose||[])parts.push(...item.parts);
   return parts;
  }
- function validStrip(a){return Array.isArray(a)&&sizes.includes(a.length)&&a.every(q=>Number.isSafeInteger(q?.id)&&q.id>0&&(crawler||root.QBitsCrawler).material(q)&&q.mood.energy>=0&&q.mood.energy<=1);}
+ function validStock(parts){
+  return Array.isArray(parts)&&parts.length>0&&parts.length<=maxParts&&
+   parts.every(q=>Number.isSafeInteger(q?.id)&&q.id>0&&(crawler||root.QBitsCrawler).material(q)&&q.mood.energy>=0&&q.mood.energy<=1)&&
+   new Set(parts.map(q=>q.id)).size===parts.length;
+ }
+ function validStrip(a){return Array.isArray(a)&&sizes.includes(a.length)&&validStock(a);}
+ function validStoredStrip(strip){
+  if(Array.isArray(strip))return validStrip(strip);
+  return !!strip&&typeof strip.closed==='boolean'&&validStock(strip.parts)&&validSections(strip.sections,strip.parts.length);
+ }
  function valid(p){
   if(!p||!sizes.includes(p.size)||typeof p.automatic!=='boolean'||!Array.isArray(p.slots)||p.slots.length!==4||
     !p.slots.every(q=>q===null||(crawler||root.QBitsCrawler).material(q))||p.diamond?.kind!=='diamond'||
@@ -105,29 +131,165 @@
  // The piston, outlet and inventory supply a planar path. Use the same shell
  // as the loose strip so its seams and end faces survive the pickup unchanged.
  const planarPaths=[],widthAxis=[1,0,0];
- const ribbonVertexCount=faces=>faces>0?faces*24+12:0;
- function ribbon(template,data,nodes,widthScale=1,scale=1){
+ const ribbonVertexCount=(faces,closed=false)=>faces>0?faces*24+(closed?0:12):0;
+ function ribbon(template,data,nodes,widthScale=1,scale=1,closed=false){
   const count=nodes.length;
   const path=planarPaths[count]||={points:Array.from({length:count},()=>[0,0,0]),frames:new Float32Array(count*6)};
   for(let i=0;i<count;i++){
    path.points[i][1]=nodes[i][0]*scale;
    path.points[i][2]=nodes[i][1]*scale;
   }
-  return looseMesh(template,data,path.points,widthAxis,path.frames,null,width*widthScale*scale/2,thickness*scale/2);
+  return looseMesh(template,data,path.points,widthAxis,path.frames,null,closed,width*widthScale*scale/2,thickness*scale/2);
  }
  const pitch=.09;
- function looseState(parts,nodes,axis){
-  return {parts,nodes,previous:nodes.map(p=>p.slice()),axis,grip:null,rest:0,asleep:false,revision:0,
+ function looseState(parts,nodes,axis,sections=[parts.length],closed=false){
+  if(closed&&nodes[0]===nodes[nodes.length-1])nodes=nodes.slice(0,-1).concat([nodes[0].slice()]);
+  return {parts,nodes,previous:nodes.map(p=>p.slice()),axis,sections,closed,grip:null,rest:0,asleep:false,revision:0,
    frames:new Float32Array(nodes.length*6),grounded:new Uint8Array(nodes.length),contact:new Float32Array(nodes.length)};
+ }
+ function ringNodes(partsCount,center,axis){
+  const count=partsCount*4,r=pitch/(2*Math.sin(Math.PI/count));
+  const [x,y,z]=axis,flat=Math.hypot(x,z);
+  const u=flat>.001?[z/flat,0,-x/flat]:[1,0,0];
+  const v=[y*u[2]-z*u[1],z*u[0]-x*u[2],x*u[1]-y*u[0]],nodes=[];
+  for(let i=0;i<count;i++){
+   const a=2*Math.PI*i/count;
+   nodes.push(center.map((c,k)=>c+r*(v[k]*Math.cos(a)+u[k]*Math.sin(a))));
+  }
+  nodes.push(nodes[0].slice());return nodes;
+ }
+ const copyGrip=(to,from,index)=>{
+  if(from.grip===null)return;
+  for(const key of ['distance','pressed','since','dragged','yaw','pitch'])if(from[key]!==undefined)to[key]=from[key];
+  to.grip=index;
+ };
+ // Slice in whole Q-bits. The two new tips share a position, never material.
+ function copySpan(s,begin,end,sections,reverse=false){
+  const a=4*begin,b=4*end,parts=s.parts.slice(begin,end),points=s.nodes.slice(a,b+1).map(p=>p.slice());
+  const previous=s.previous.slice(a,b+1).map(p=>p.slice()),contact=s.contact.slice(a,b+1),grounded=s.grounded.slice(a,b+1);
+  if(reverse){parts.reverse();points.reverse();previous.reverse();contact.reverse();grounded.reverse();}
+  const h=(reverse?b:a)*6,axis=Array.from(s.frames.subarray(h,h+3));
+  const piece=looseState(parts,points,axis,sections);
+  piece.previous=previous;piece.contact=contact;piece.grounded=grounded;
+  if(s.grip!==null&&s.grip>=a&&s.grip<=b&&(begin===0||s.grip>a))copyGrip(piece,s,reverse?b-s.grip:s.grip-a);
+  return piece;
+ }
+ function targetTip(s,atEnd,target){
+  const last=s.nodes.length-1,index=atEnd?last:0;
+  const delta=target.map((v,k)=>v-s.nodes[index][k]);
+  // Spread the snap over the last few hinges on each side, preserving both
+  // the laid shape and its current velocity across a manual join.
+  const span=Math.min(last,4);
+  for(let i=0;i<span;i++){
+   const j=atEnd?last-i:i,weight=1-i/span;
+   for(let k=0;k<3;k++){const d=delta[k]*weight;s.nodes[j][k]+=d;s.previous[j][k]+=d;}
+  }
+ }
+ function joinPoint(a,b){
+  if(Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])>joinReach)return null;
+  return a.map((v,k)=>(v+b[k])/2);
+ }
+ function joinLoose(a,aEnd,b,bEnd){
+  if(!a||!b||a===b||a.closed||b.closed||a.parts.length+b.parts.length>maxParts||
+   aEnd!==0&&aEnd!==a.nodes.length-1||bEnd!==0&&bEnd!==b.nodes.length-1||a.grip!==null&&b.grip!==null)return null;
+  const meet=joinPoint(a.nodes[aEnd],b.nodes[bEnd]);if(!meet)return null;
+  const ids=new Set(a.parts.map(q=>q.id));if(b.parts.some(q=>ids.has(q.id)))return null;
+  looseFrames(a.nodes,a.axis,a.frames,a.contact);looseFrames(b.nodes,b.axis,b.frames,b.contact);
+  const left=copySpan(a,0,a.parts.length,aEnd===0?a.sections.slice().reverse():a.sections.slice(),aEnd===0);
+  const right=copySpan(b,0,b.parts.length,bEnd===0?b.sections.slice():b.sections.slice().reverse(),bEnd!==0);
+  targetTip(left,true,meet);targetTip(right,false,meet);
+  const last=left.nodes.length-1;
+  const s=looseState(left.parts.concat(right.parts),left.nodes.concat(right.nodes.slice(1)),left.axis,left.sections.concat(right.sections));
+  s.previous=left.previous.concat(right.previous.slice(1));s.contact.set(left.contact);s.contact.set(right.contact,last);
+  s.grounded.set(left.grounded);s.grounded.set(right.grounded,last);
+  if(left.grip!==null)copyGrip(s,left,left.grip);else if(right.grip!==null)copyGrip(s,right,last+right.grip);
+  limitStretch(s);
+  return s;
+ }
+ function closeLoose(s){
+  if(!s||s.closed)return null;
+  const last=s.nodes.length-1,meet=joinPoint(s.nodes[0],s.nodes[last]);if(!meet)return null;
+  looseFrames(s.nodes,s.axis,s.frames,s.contact);
+  const loop=copySpan(s,0,s.parts.length,s.sections.slice());
+  targetTip(loop,false,meet);targetTip(loop,true,meet);
+  loop.closed=true;if(loop.grip===last)loop.grip=0;
+  limitStretch(loop);
+  // When the player brings a straight tip back along its own length the
+  // two runs can coincide. The joining motion gives them opposite recoil.
+  for(let i=1;i<last;i++){
+   const strength=.012*Math.sin(2*Math.PI*i/last);
+   for(let k=0;k<3;k++)loop.previous[i][k]-=strength*loop.axis[k];
+  }
+  return loop;
+ }
+ // Release the stored bend energy into the exposed tips. This leaves an
+ // observable gap even when an opened loop lies flat and motionless.
+ function releaseTip(s,end){
+  const i=end?s.nodes.length-1:0,j=end?i-1:1,p=s.nodes[i],next=s.nodes[j];
+  const d=Math.hypot(...next.map((v,k)=>v-p[k]));if(d<.000001)return;
+  for(let k=0;k<3;k++){
+   const direction=(next[k]-p[k])/d;
+   p[k]+=direction*.004;s.previous[i][k]-=direction*.010;
+  }
+ }
+ function openLoose(s){
+  if(!s?.closed)return null;
+  looseFrames(s.nodes,s.axis,s.frames,s.contact,true);
+  const open=copySpan(s,0,s.parts.length,s.sections.slice());
+  releaseTip(open,false);releaseTip(open,true);return open;
+ }
+ function splitLoose(s){
+  if(!s||s.closed||s.sections.length<2)return null;
+  looseFrames(s.nodes,s.axis,s.frames,s.contact);
+  const pieces=[];let begin=0;
+  for(const count of s.sections){
+   const end=begin+count,piece=copySpan(s,begin,end,[count]);
+   if(begin>0)releaseTip(piece,false);
+   if(end<s.parts.length)releaseTip(piece,true);
+   pieces.push(piece);begin=end;
+  }
+  return pieces;
+ }
+ function shakeLoose(s){return s?.closed?[openLoose(s)]:splitLoose(s);}
+ // The wrist can briefly pull a long chain faster than local hinge relaxation
+ // propagates. Bound that strain while preserving the grip and cyclic closure.
+ function limitStretch(s){
+  const n=s.nodes,faces=n.length-1,max=pitch*1.35,max2=max*max;
+  let stretched=false;
+  for(let i=0;i<faces;i++){
+   const a=n[i],b=n[i+1],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2];
+   if(x*x+y*y+z*z>max2){stretched=true;break;}
+  }
+  if(!stretched)return;
+  const edges=s.frames,mean=[0,0,0],target=pitch*1.25;
+  for(let i=0;i<faces;i++){
+   const a=n[i],b=n[i+1],scale=Math.min(1,target/(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])||1));
+   for(let k=0;k<3;k++){const v=(b[k]-a[k])*scale;edges[i*3+k]=v;mean[k]+=v;}
+  }
+  for(let k=0;k<3;k++)mean[k]=s.closed?mean[k]/faces:0;
+  const factor=Math.min(1,max/(target+Math.hypot(...mean))),grip=s.grip??0;
+  if(s.closed){
+   for(let step=0;step<faces-1;step++){
+    const i=(grip+step)%faces,j=(i+1)%faces;
+    for(let k=0;k<3;k++)n[j][k]=n[i][k]+(edges[i*3+k]-mean[k])*factor;
+   }
+   for(let k=0;k<3;k++)n[faces][k]=n[0][k];
+  }else{
+   for(let i=grip;i<faces;i++)for(let k=0;k<3;k++)n[i+1][k]=n[i][k]+edges[i*3+k];
+   for(let i=grip-1;i>=0;i--)for(let k=0;k<3;k++)n[i][k]=n[i+1][k]-edges[i*3+k];
+  }
  }
  // Position-based hinges keep a finite pitch. The second-neighbour limit
  // prevents a folded sheet from doubling through itself at a single hinge.
  function chainStep(s,pin,bounds,dt){
   if(s.asleep&&!pin)return;
   if(s.restoring)fitLooseBounds(s,bounds,true);
-  const n=s.nodes,last=n.length-1,gripped=pin?s.grip:-1,old=s.previous;
+  const n=s.nodes,last=n.length-1,unique=s.closed?last:n.length,gripped=pin?s.grip%unique:-1,old=s.previous;
+  // A closed band resists sharp folds around the return runs. Four-face
+  // loops still have enough hinge travel for their square perimeter.
+  const minDiagonal=s.closed?pitch*Math.min(1.90,1.96*Math.cos(Math.PI/last)):pitch*1.24;
   let motion=0;
-  for(let i=0;i<=last;i++){
+  for(let i=0;i<unique;i++){
    const p=n[i],prev=old[i],damping=s.grounded[i] ? .69 : .962;
    const roll=s.contact[i],target=s.grounded[i];
    s.contact[i]=Math.abs(target-roll)<.005?target:roll+.28*(target-roll);
@@ -151,11 +313,13 @@
   for(let pass=0;pass<12;pass++){
    for(let j=0;j<last;j++){
     const i=gripped===last?last-j-1:j;
-    if(i+2<=last)constrain(i,i+2,pitch*1.24,true);
-    constrain(i,i+1,pitch,false);
+    if(i+2<unique)constrain(i,i+2,minDiagonal,true);
+    else if(s.closed)constrain(i,i+2-unique,minDiagonal,true);
+    constrain(i,(i+1)%unique,pitch,false);
    }
-   looseFrames(n,s.axis,s.frames,s.contact);
-   for(let i=0;i<=last;i++){
+   if(s.closed)for(let k=0;k<3;k++)n[last][k]=n[0][k];
+   looseFrames(n,s.axis,s.frames,s.contact,s.closed);
+   for(let i=0;i<unique;i++){
     const h=i*6,p=n[i],f=s.frames;
     const x=sectionExtent(f,h);
     const y=sectionExtent(f,h+1);
@@ -166,6 +330,11 @@
     p[1]=Math.min(bounds.ceiling-y,Math.max(bottom,p[1]));
    }
   }
+  if(s.closed){
+   for(let k=0;k<3;k++){n[last][k]=n[0][k];old[last][k]=old[0][k];}
+   s.grounded[last]=s.grounded[0];s.contact[last]=s.contact[0];
+  }
+  limitStretch(s);
   fitLooseBounds(s,bounds);
   for(let i=0;i<=last;i++)motion=Math.max(motion,Math.hypot(n[i][0]-old[i][0],n[i][1]-old[i][1],n[i][2]-old[i][2]));
   s.rest=pin||motion>.0005?0:s.rest+dt;s.asleep=s.rest>.35;s.revision++;
@@ -176,7 +345,7 @@
  function fitLooseBounds(s,bounds,restoring=false){
   const n=s.nodes,last=n.length-1,old=s.previous;
   if(restoring){
-   looseFrames(n,s.axis,s.frames);
+   looseFrames(n,s.axis,s.frames,null,s.closed);
    for(let i=0;i<=last;i++){
     const p=n[i],surface=bounds.support?bounds.support(p,p,s.frames,i*6):bounds.floor;
     s.grounded[i]=s.contact[i]=p[1]<=surface+width*.55?1:0;
@@ -185,7 +354,7 @@
   // Rotating a bent hinge during the last projection can expose a corner.
   // Translate the complete strip by the residual; its frames and pitch then
   // stay exact, even if a wrist turns a nearly vertical link along the wall.
-  looseFrames(n,s.axis,s.frames,s.contact);
+  looseFrames(n,s.axis,s.frames,s.contact,s.closed);
   let dxMin=0,dxMax=0,dzMin=0,dzMax=0,dyMin=0,dyMax=0;
   for(let i=0;i<=last;i++){
    const h=i*6,p=n[i],f=s.frames;
@@ -207,12 +376,13 @@
    s.restoring=false;
   }
  }
- function looseFrames(nodes,axis,frames,contact=null){
+ function looseFrames(nodes,axis,frames,contact=null,closed=false){
   let [wx,wy,wz]=axis;
   // Both faces meeting a hinge use the very same two edge vertices. Transport
   // the width along the centreline so the sheet cannot tear when the wrist turns.
-  for(let i=0;i<nodes.length;i++){
-   const a=nodes[Math.max(0,i-1)],b=nodes[Math.min(i+1,nodes.length-1)];
+  const last=nodes.length-1,unique=closed?last:nodes.length;
+  for(let i=0;i<unique;i++){
+   const a=nodes[i?i-1:closed?last-1:0],b=nodes[i===last?last:i+1];
    let x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2];const len=Math.hypot(x,y,z)||1;
    x/=len;y/=len;z/=len;const dot=x*wx+y*wy+z*wz;
    wx-=x*dot;wy-=y*dot;wz-=z*dot;
@@ -230,6 +400,7 @@
    const h=i*6;frames[h]=wx;frames[h+1]=wy;frames[h+2]=wz;
    frames[h+3]=y*wz-z*wy;frames[h+4]=z*wx-x*wz;frames[h+5]=x*wy-y*wx;
   }
+  if(closed)for(let k=0;k<6;k++)frames[last*6+k]=frames[k];
  }
  // Winding follows each exposed end, reusing its four rim vertices and the
  // crawler edge material. Interior hinges have no overlapping cap triangles.
@@ -244,9 +415,9 @@
    data[at+10]=2;at+=12;
   }
  }
- function looseMesh(template,data,nodes,axis,frames,contact=null,halfWidth=width/2,halfDepth=thickness/2){
+ function looseMesh(template,data,nodes,axis,frames,contact=null,closed=false,halfWidth=width/2,halfDepth=thickness/2){
   const faces=nodes.length-1;if(faces<1)return 0;
-  looseFrames(nodes,axis,frames,contact);
+  looseFrames(nodes,axis,frames,contact,closed);
   for(let f=0;f<faces;f++)for(let j=0;j<24;j++){
    const k=(f*24+j)*6,o=k*2,i=f+template[k+1],h=i*6,side=template[k+2],depth=template[k+3],face=template[k+4];
    for(let c=0;c<3;c++){
@@ -257,18 +428,21 @@
    for(let c=0;c<6;c++)data[o+6+c]=template[k+c];
   }
   const end=faces*24;
+  if(closed)return end;
   cap(data,end*12,0,startCap,frames,0,-1);
   cap(data,(end+6)*12,end-24,endCap,frames,faces*6,1);
   return ribbonVertexCount(faces);
  }
  function validLoose(s,room){
-  if(!s||!validStrip(s.parts)||!Array.isArray(s.nodes)||s.nodes.length!==s.parts.length*4+1||
+  if(!s||!validStock(s.parts)||(s.sections===undefined?!sizes.includes(s.parts.length):!validSections(s.sections,s.parts.length))||
+   s.closed!==undefined&&typeof s.closed!=='boolean'||!Array.isArray(s.nodes)||s.nodes.length!==s.parts.length*4+1||
    !Array.isArray(s.axis)||s.axis.length!==3||!s.axis.every(Number.isFinite)||Math.abs(Math.hypot(...s.axis)-1)>.01||
    !(s.grip===null||Number.isInteger(s.grip)&&s.grip>=0&&s.grip<s.nodes.length)||
    s.distance!==undefined&&(s.grip===null||!Number.isFinite(s.distance)||s.distance<.3||s.distance>2.5))return false;
-  return s.nodes.every((p,i)=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)&&
+  if(!s.nodes.every((p,i)=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)&&
    (!room||Math.abs(p[0])<=room.width/2+.01&&Math.abs(p[2])<=room.length/2+.01&&p[1]>=-.01&&p[1]<=room.height+.01)&&
-   (!i||Math.hypot(...p.map((v,k)=>v-s.nodes[i-1][k]))<pitch*1.55));
+   (!i||Math.hypot(...p.map((v,k)=>v-s.nodes[i-1][k]))<pitch*1.55)))return false;
+  return !s.closed||s.nodes[0].every((v,k)=>Math.abs(v-s.nodes.at(-1)[k])<.00001);
  }
  function geometry(){
   const m=(furniture||root.QBitsFurniture).panelMesh(),{loop,surround,plate,screw,bezel,quad}=m;
@@ -330,7 +504,8 @@
   for(const x of [-.444,.444])for(const y of [-.725,.714])screw(x,y,.022,.008);
   return m.finish();
  }
- root.QBitsTreadPress={sizes,keys,lengthOf,stroke,issue,duration,outputCount,issuing,blank,start,tick,reserved,material,valid,pose,
+ root.QBitsTreadPress={sizes,keys,lengthOf,keyFor,stripParts,stripSections,stripKey,packStrip,validStoredStrip,validSections,
+  joinReach,maxParts,joinLoose,closeLoose,openLoose,splitLoose,shakeLoose,ringNodes,stroke,issue,duration,outputCount,issuing,blank,start,tick,reserved,material,valid,pose,
   hanging,inside,ribbon,ribbonVertexCount,looseState,chainStep,fitLooseBounds,looseFrames,looseMesh,validLoose,validStrip,geometry,inletX,buttonX,outlet,deck,axisX,axisZ,width,thickness};
  if(typeof module==='object'&&module.exports)module.exports=root.QBitsTreadPress;
 })(typeof window==='object'?window:globalThis);

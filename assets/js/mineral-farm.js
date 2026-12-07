@@ -191,9 +191,14 @@
   }
   const hotbarSize=5, reserveSize=10;
   const pocketKinds=['qbit',...kinds,'cargo','tube',...press.keys];
+  const isPocketStrip=kind=>press.lengthOf(kind)>0;
   function pocketName(kind,count=1){
     if(kind==='qbit')return count===1?'Q-bit':'Q-bits';
-    if(press.lengthOf(kind))return (count===1?'Huincha':'Huinchas')+' · '+press.lengthOf(kind)*4+' caras';
+    if(isPocketStrip(kind)){
+      const closed=kind.startsWith('aro-'),joined=kind.includes('unida-');
+      return (count===1?'Huincha':'Huinchas')+(closed?(count===1?' cerrada':' cerradas'):'')+
+        (joined?' · unión manual':'')+' · '+press.lengthOf(kind)*4+' caras';
+    }
     if(kind==='tube')return count===1?'Módulo neumático':'Módulos neumáticos';
     if(kind==='cargo')return count===1?'Carga de 1 u':'Cargas de 1 u';
     return ores[kind].name;
@@ -209,7 +214,7 @@
   function newPocket(){return {ores:[],qbits:[],cargos:[],selected:null,slots:Array(hotbarSize).fill(null),reserve:Array(reserveSize).fill(null)};}
   function pocketCounts(pocket){
     const counts={qbit:pocket.qbits.length,cargo:pocket.cargos?.length||0,...empty()};
-    for(const strip of pocket.strips||[]){const k=press.keys[strip.length-1];counts[k]=(counts[k]||0)+1;}
+    for(const strip of pocket.strips||[]){const k=press.stripKey(strip);counts[k]=(counts[k]||0)+1;}
     if(pocket.tubes)counts.tube=pocket.tubes;
     for(const ore of pocket.ores)counts[ore.kind]++;
     for(const id of pocket.familyIds||[])counts[familyKey(id)]=1;
@@ -221,13 +226,14 @@
     // Older inventories stored only a selected type. Keep it accessible even
     // when there are more kinds in the old save than quick-access slots.
     const counts=pocketCounts(pocket);
+    const kindsInPocket=pocketKinds.concat(Object.keys(counts).filter(k=>isPocketStrip(k)&&!pocketKinds.includes(k)));
     if(!pocket.slots){
-      pocket.slots=pocketKinds.filter(kind=>counts[kind]).slice(0,hotbarSize);
+      pocket.slots=kindsInPocket.filter(kind=>counts[kind]).slice(0,hotbarSize);
       if(counts[pocket.selected]&&!pocket.slots.includes(pocket.selected))pocket.slots[hotbarSize-1]=pocket.selected;
       while(pocket.slots.length<hotbarSize)pocket.slots.push(null);
     }
     if(!pocket.reserve){
-      pocket.reserve=pocketKinds.filter(kind=>counts[kind]&&!pocket.slots.includes(kind));
+      pocket.reserve=kindsInPocket.filter(kind=>counts[kind]&&!pocket.slots.includes(kind));
       while(pocket.reserve.length<reserveSize)pocket.reserve.push(null);
     }
     if(!counts[pocket.selected])pocket.selected=null;
@@ -268,13 +274,13 @@
         ids.add(c.id);
       }
     }
-    if(pocket.strips!==undefined&&(!Array.isArray(pocket.strips)||pocket.strips.length>2000||pocket.strips.some(s=>!press.validStrip(s))||pocket.strips.reduce((n,s)=>n+s.length,0)>2000))return false;
+    if(pocket.strips!==undefined&&(!Array.isArray(pocket.strips)||pocket.strips.length>2000||pocket.strips.some(s=>!press.validStoredStrip(s))||pocket.strips.reduce((n,s)=>n+press.stripParts(s).length,0)>2000))return false;
     const issued=pocket.storeIssued;
     if(issued!==undefined&&(!issued||typeof issued!=='object'||Array.isArray(issued)||Object.keys(issued).length>200||
        Object.entries(issued).some(([key,count])=>!/^[a-z][a-z0-9-]{0,63}$/.test(key)||!Number.isSafeInteger(count)||count<0||count>64)))return false;
     const ids=pocket.familyIds===undefined?[]:pocket.familyIds;
     if(!Array.isArray(ids)||ids.length>hotbarSize+reserveSize||ids.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(ids).size!==ids.length)return false;
-    const validKinds=pocketKinds.concat(ids.map(familyKey));
+    const validKinds=[...new Set([...pocketKinds,...ids.map(familyKey),...(pocket.strips||[]).map(press.stripKey)])];
     if(pocket.selected!=null&&!validKinds.includes(pocket.selected))return false;
     if(pocket.slots===undefined)return pocket.reserve===undefined&&!ids.length;
     const slots=pocket.slots,counts=pocketCounts(pocket);
@@ -540,6 +546,6 @@
     result.grain=new Float32Array(grain);
     return result;
   }
-  return Object.freeze({familyKey,pocketSpace,newPocket,restorePocket,pocketCounts,pocketKinds,pocketName,hotbarSize,reserveSize,movePocketStack,clearPocketStack,validPocket,cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
+  return Object.freeze({familyKey,pocketSpace,newPocket,restorePocket,pocketCounts,pocketKinds,pocketName,isPocketStrip,hotbarSize,reserveSize,movePocketStack,clearPocketStack,validPocket,cabinet,cabinetGeometry,version,ores,kinds,radius,duration,batch,torus,directions,empty,harvest,phases,roll,valid,restore,geometry,
     wallFits,zoneWidth,stationPitch,maxStations,transform,zoneBounds,capacity,validZone,defaultZone,socket,deck,trayTiming,newTray,evaluateTray,affectedSlots,dock,leadingOre,refillLegacy,payoutSpacing,payoutEnd});
 });

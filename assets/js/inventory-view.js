@@ -73,7 +73,7 @@
       }
       hint.textContent=chosen?name(chosen)+' · Elige una casilla de destino.':'Arrastra la pila a otra casilla o toca el origen y el destino.';
       free.disabled=!equipped;
-      if(storage)deposit.disabled=!storage.canDeposit||!chosen||(chosen==='tube'||chosen?.startsWith('wincha-'));
+      if(storage)deposit.disabled=!storage.canDeposit||!chosen||(chosen==='tube'||rules.isPocketStrip(chosen));
     }
     function showMembers(){
       const detail=rowFor(selectedRow)?.detail;
@@ -136,7 +136,7 @@
       if(!next.rows.length)byId('pocket-container-count').textContent+=' · Vacío';
       familyAction.hidden=!next.familyAction;familyAction.textContent=next.familyAction;
       byId('pocket-shelf-family').hidden=!next.inspect;
-      deposit.disabled=!next.canDeposit||!chosen||(chosen==='tube'||chosen?.startsWith('wincha-'));
+      deposit.disabled=!next.canDeposit||!chosen||(chosen==='tube'||rules.isPocketStrip(chosen));
     }
     members.addEventListener('toggle',showMembers);
     familyAction.addEventListener('click',()=>actions.familyAction());
@@ -272,7 +272,7 @@
       place.title=placing==='draft'?'Coloca todas las unidades trazadas':labels.touch||placing?'Coloca una unidad de la pila':labels.plan+' · Abrir el plano de construcción';
       stow.textContent=placing?'Cancelar':label(labels.stow,'Guardar');
       stow.title=placing?'Descartar el plano y guardar la pila':labels.touch?'Guardar la pieza o dejar las manos libres':'Guardar una unidad · '+labels.stow+' | Recoger varias · mantén '+labels.sweep+' y pasa la mira';
-      if(equipped?.startsWith('wincha-')){place.textContent=label(labels.place,'Tomar');place.title='Sacar la huincha y moverla con la mira';}
+      if(rules.isPocketStrip(equipped)){place.textContent=label(labels.place,'Tomar');place.title='Sacar la huincha y moverla con la mira';}
       if(!placing&&equipped?.startsWith('family-')){
         const packed=actions.describe(equipped)?.packedItem;
         place.textContent=label(labels.place,packed?'Colocar':'Abrir');place.title=packed?'Colocar con la guía':'Abrir la familia';

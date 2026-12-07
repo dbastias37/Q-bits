@@ -139,6 +139,11 @@
       ![1,-1].includes(t.side)||typeof t.closed!=='boolean'||!Number.isFinite(t.phase)||
       !Number.isInteger(t.back)||!Array.isArray(t.stock)||!t.stock.length||t.stock.length>2000||
       t.back<0||t.back>t.stock.length||t.manual!==undefined&&(!t.closed||![1,-1].includes(t.manual))||t.driveSign!==undefined&&![1,-1].includes(t.driveSign)||!t.stock.every(p=>material(p)&&stock(p)))return false;
+   // Entries are original, indivisible press sections in feed order. A
+   // negative length was fed backwards from the other end of the track.
+   if(t.sections!==undefined&&(!Array.isArray(t.sections)||t.sections.length>t.stock.length||
+      !t.sections.every(n=>Number.isSafeInteger(n)&&n!==0)||
+      t.sections.reduce((total,n)=>total+Math.abs(n),0)!==t.stock.length))return false;
    for(const id of axles)used.add(id);
   }
   return true;

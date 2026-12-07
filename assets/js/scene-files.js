@@ -99,7 +99,7 @@
           batch:press.size,loaded:press.slots.filter(Boolean).length,processing:press.job?.parts.length||0,ready:finished.length});
         for(const p of [...press.slots,...(press.job?.parts||[]),...finished.flat()])addStored(p,'winches');
       }
-      for(const strip of strips)for(const p of strip)addStored(p,'winches');
+      for(const strip of strips)for(const p of strip.parts||strip)addStored(p,'winches');
       for(const strip of snap.looseWinches||[])for(const p of strip.parts)addStored(p,'winches');
       for(const track of snap.crawlerTracks||[])for(const p of track.stock)addStored(p,'winches');
     }

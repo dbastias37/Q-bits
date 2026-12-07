@@ -59,6 +59,7 @@ const productionIntersectsSphere=visibilityFrustum.intersectsSphere;
     getFactoryPlant:()=>factoryPlant,batteryFlights,startBatteryService,openFactoryPlant,playFactoryPlant,pauseFactoryPlant,leaveFactoryPlant,
     presses,pressPreview,pressInstall,pressLoad,pressControl,takePressWinch,stowWinch,dropWinch,looseWinches,gripWinch,takePocketWinch,aimLooseWinch,tickLooseWinches,getHeldWinch:()=>heldWinch,pressUse,pressDraw,farmWallHit,
     crawlerTracks,crawlerOwners,crawlerCommand,crawlerExpand,crawlerLayout,crawlerAdd,crawlerClose,crawlerRelease,crawlerChoices,crawlerChassisRecipe,crawlerFrame,crawlerMenuItem,openCrawlerEditor,closeCrawlerEditor,crawlerStep,drawCrawlerTracks,getCrawlerEditor:()=>crawlerEditor, getPocket:()=>playerPocket,farmPocketReceiveQbit,
+    aimMountedWinch,beginCrawlerPull,releaseCrawlerPull,tickCrawlerPull,getCrawlerPull:()=>crawlerPull,
     railGuides,railCars,railCarFor,railGuideFor,railFrame,railSet,railCommand,railLoad,railDock,railUndock,railStand,railExtend,railSplit,railMountCandidates,railMountSnap,railUnmount,railWorkshopMake,railMenu,railSettingsMenu,railTick,restoreLabCargo,deleteCargo,
     chargingRacks,rackGroups,createChargingRack,rackInsert,rackStartEject,rackEject,rackUpgrade,rackInteraction,aimChargingRack,drawChargingRacks,rackPowerStatus,
     tubeInstall,tubeBuyLot,tubeTick,tubeAim,tubeDraw,tubeOpenPlanner,tubeLines,tubeSnapshot,tubeRestore,tubeClear,tubeCandidate,tubeRidePose,
