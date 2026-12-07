@@ -1,5 +1,14 @@
 # Mediciones de la migración física
 
+## Dos mil cubos tras corregir el HUB y los contactos
+
+Para el código de la [revisión c9a2882](https://github.com/dbastias37/Q-bits/commit/c9a28822cd199af8c1af2c2de2916db189323f1d) se midió la CPU del proceso Node por paso. La simulación corrió a 60 Hz, con 150 pasos de calentamiento y tres series de 60 pasos por escenario y motor. El host compartido también ejecutaba las regresiones. La tabla muestra la media de las tres series. [Registro de las doce mediciones y huellas de las fuentes](measurements/paired-cpu-c9a2882.json.gz).
+
+| Escenario | Cannon, ms CPU/paso | Jolt, ms CPU/paso |
+|---|---:|---:|
+| Caída de 2.000 cubos | 34,40 | 54,76 |
+| Reposo de 2.000 cubos | 0,89 | 1,34 |
+
 ## Suite completa del primer candidato (524bf80)
 
 El mismo árbol de código y pruebas se ejecutó completo con ambos motores en Node. La batería abarca el juego con sus máquinas, pruebas de lógica independientes y casos que construyen Cannon directamente. El adaptador de Jolt utilizó el WASM distribuido con el juego. [Revisión 524bf80](https://github.com/dbastias37/Q-bits/commit/524bf809a8d53f498c40433c925b1e6152f76412)

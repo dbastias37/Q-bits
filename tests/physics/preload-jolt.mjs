@@ -13,13 +13,25 @@ const runtime = await loadJolt();
 const live = new Set();
 
 function createJoltGame(options = {}) {
-  let hooks, adapter;
+  let hooks, adapter, preferences;
   const data = new Map();
-  const storage = options.storage || {
+  const backing = options.storage || {
     getItem: key => data.get(key) ?? null,
     setItem: (key,value) => data.set(key,String(value)),
     removeItem: key => data.delete(key)
   };
+  // Engine selection is a condition of this mechanical fixture. Reflect it
+  // when settings load their draft, without writing to the game's save slots
+  // or consuming a write on a test store that simulates quota failure.
+  const storage = {
+    getItem(key) {
+      if (adapter && key === preferences.KEY)
+        return JSON.stringify({...preferences.load(backing), physicsEngine:'jolt'});
+      return backing.getItem(key);
+    },
+    setItem: (key,value) => backing.setItem(key,value)
+  };
+  if (backing.removeItem) storage.removeItem = key => backing.removeItem(key);
   const game = createGame({ ...options, storage, physics: {
     ...options.physics,
     get active() { return adapter ? 'jolt' : (options.physics?.active || 'cannon'); },
@@ -29,6 +41,7 @@ function createJoltGame(options = {}) {
     }
   } });
   assert(hooks, 'game registered its material and motor callbacks');
+  preferences = game.sandbox.QBitsPreferences;
   const world = game.t.world;
   function dispose() {
     adapter?.dispose();
@@ -40,11 +53,6 @@ function createJoltGame(options = {}) {
     adapter = createJoltAdapterWithRuntime(runtime, world, game.sandbox.CANNON, hooks);
     live.add(dispose);
     adapter.prepare();
-    // Settings read the saved selection when opening, just as they do after
-    // a successful browser switch. Only commit after the native world exists.
-    const preferences = game.sandbox.QBitsPreferences.transaction(game.sandbox.localStorage);
-    preferences.draft.physicsEngine = 'jolt';
-    preferences.save();
   }
   // UI fixtures start in the original engine. Boot completes the test's
   // engine selection before benchmark sessions take their initial snapshot.

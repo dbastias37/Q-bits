@@ -10,6 +10,10 @@ En Chromium, el error de la muñeca con Jolt fue de 0,01614 rad al pedir un giro
 
 En la línea de empaquetado, en 1,2 s el paquete avanzó 0,304679 m con Jolt y 0,304093 m con Cannon. El valor máximo de fuerza fue de 2,222222 N con ambos. La prueba utiliza los coeficientes reales entregados al solucionador de Jolt y las ecuaciones de fricción que recibe el de Cannon. [Pruebas de empaquetado](../../tests/production-friction.test.cjs).
 
+### Planta autónoma desde el menú
+
+Se eligió la frecuencia en preferencias antes de abrir la planta y se la dejó funcionar durante un máximo de 145 s simulados. Jolt completó los tres recibos a los 104,47 s con 60 Hz, a los 104,20 s con 120 Hz y a los 106,60 s con 240 Hz. En todos los casos se procesaron los seis identificadores 357–362. Cannon a 240 Hz completó la misma secuencia a los 105,00 s. Con Cannon a 60 y 120 Hz el primer cubo quedó esperando en la pinza tras 145 s, tanto en esta revisión como en la referencia previa `1783af0`. La prueba automatizada histórica de la planta mantiene las preferencias predeterminadas y llama a la simulación con 1/60 s.
+
 ## Selección y conservación del escenario
 
 En Configuración → Rendimiento → Motor de físicas, elegir una opción edita la configuración pendiente. Guardar inicia la transición y mantiene la interfaz bloqueada hasta validar el escenario. El juego conserva los objetos de inventario, mecanismos y misiones en memoria. El gestor comprueba identidades, orden, masa, tipo de cuerpo, reposo, posición, orientación, velocidades lineales y angulares, restricciones y reloj antes de confirmar la selección. Las consultas geométricas existentes mantienen las mismas formas y reciben los nuevos resultados físicos después de cada paso. La sesión conserva la frecuencia seleccionada de 60, 120 o 240 Hz. El valor predeterminado del juego es 240 Hz.
