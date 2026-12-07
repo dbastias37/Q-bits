@@ -8006,6 +8006,10 @@ function stabilizeRotors(){
    const fixedA=pair[0].body.type!==CANNON.Body.DYNAMIC||pair[0].body.invMassSolve===0,fixedB=pair[1].body.type!==CANNON.Body.DYNAMIC||pair[1].body.invMassSolve===0;
    if(!fixedA)pair[0].body.position.vadd(mul(gap,fixedB?1:pair[1].body.mass/total),pair[0].body.position);
    if(!fixedB)pair[1].body.position.vsub(mul(gap,fixedA?1:pair[0].body.mass/total),pair[1].body.position);
+   if(world.qbitsHingeProjection){
+    if(!fixedA)world.qbitsHingeProjection(pair[0].body,gap,fixedB?1:pair[1].body.mass/total);
+    if(!fixedB)world.qbitsHingeProjection(pair[1].body,gap,fixedA?-1:-pair[0].body.mass/total);
+   }
    const solidsOverlap=rigidGroupsOverlap(pair[0],pair[1]);
    if(solidsOverlap&&rotor.beforeStep){for(let i=0;i<2;i++){pair[i].body.position.copy(rotor.beforeStep[i].p);pair[i].body.quaternion.copy(rotor.beforeStep[i].q);pair[i].body.angularVelocity.set(0,0,0);pair[i].body.velocity.set(0,0,0);}rotor.actualRpm=0;}
    rotor.stalled=rotor.enabled&&(solidsOverlap||rotor.stalled);
@@ -25835,9 +25839,88 @@ function prepareJoltWalkingFriction(){
   }
  }
 }
-let joltBeltPairs;
+const joltWheelFriction=new Map();
+function prepareJoltWheelFriction(){
+ joltWheelFriction.clear();
+ if(!joltDrivenBodies.size)return;
+ const supports=new Map();
+ for(const contact of world.contacts){
+  const body=contact.bi===floor?contact.bj:contact.bj===floor?contact.bi:null;
+  if(contact.enabled&&joltDrivenBodies.has(body)&&Math.abs(contact.ni.y)>.995)
+   supports.set(body,(supports.get(body)||0)+1);
+ }
+ if(!supports.size)return;
+ const visited=new Set();
+ for(const rotor of rotors){
+  if(!rotor.enabled||rotor.mount!=='wheel'||rotor.servo)continue;
+  const [base]=rotorGroups(rotor);
+  if(!base||visited.has(base))continue;
+  const members=rotorConnectedGroups([base]);
+  for(const group of members)visited.add(group);
+  if(members.some(group=>group.body.crawlerWheel))continue;
+  // Cannon caps every contact by that wheel's mass times |g| * dt.
+  // Jolt supplies one Coulomb budget for the load supported by the wheel.
+  const mass=members.reduce((n,g)=>n+g.body.mass,0);
+  const grounded=members.filter(g=>supports.has(g.body));
+  for(const {body} of grounded)
+   joltWheelFriction.set(body,body.mass*grounded.length*supports.get(body)/mass);
+ }
+}
+let joltBeltPairs,joltDrivenBodies;
+function legacyJoltFriction(a,b){
+ const looseA=looseMaterialShape(a.qubitGroup),looseB=looseMaterialShape(b.qubitGroup);
+ if(looseA&&looseB)return true;
+ let load,loose;
+ if(a.type===CANNON.Body.STATIC){load=b;loose=looseB;}
+ else if(b.type===CANNON.Body.STATIC){load=a;loose=looseA;}
+ else return false;
+ if(joltDrivenBodies.has(load)||joltWalkingFriction.has(load))return false;
+ return !!(loose||load.cargoRef?.robotPhysical);
+}
+// Cannon's feeder sweep builds an inelastic constraint at each descending
+// vertex. A Jolt linear cast can return only one corner of a flat landing.
+// When the mass center projects inside that face, the distributed support
+// has no net torque. Edge landings and rotating drops keep their inertia.
+function joltFeederFloorImpact(contact,material){
+ const drop=contact.bi===floor?contact.bj:contact.bj===floor?contact.bi:null;
+ const group=drop?.qubitGroup;
+ if(group?.parts.length!==1||!feederDrops.has(group)||group.robotHeld||cubeIsHeld(group))return;
+ const down=drop===contact.bi?contact.ni:mul(contact.ni,-1);
+ const speed=drop.velocity.dot(down);
+ if(speed<=.35)return;
+ material.mCombinedRestitution=0;
+ const normalForce=drop.force.dot(down);
+ if(drop.angularVelocity.norm2()>1e-12||drop.velocity.norm2()-speed*speed>1e-12||
+    drop.torque.norm2()>1e-12||drop.force.norm2()-normalForce*normalForce>1e-12)return;
+ const part=group.parts[0],profile=unitProfile(part.shape),pose=partPose(group,part);
+ const localDown=pose.q.conjugate().vmult(down);
+ const faceIndex=profile.faceNormals.findIndex(n=>n.dot(localDown)>1-1e-10);
+ if(faceIndex<0)return;
+ const face=profile.faces[faceIndex],normal=profile.faceNormals[faceIndex];
+ // Unit profiles put the local origin at the solid's volume centroid.
+ const supported=face.every((index,i)=>{
+  const v=profile.vertices[index],next=profile.vertices[face[(i+1)%face.length]];
+  return sub(next,v).cross(mul(v,-1)).dot(normal)>=-1e-12;
+ });
+ if(supported){
+  if(drop===contact.bi)material.mInvInertiaScale1=0;
+  else material.mInvInertiaScale2=0;
+ }
+}
 const joltBeltSkins=new Map();
 window.QBitsPhysics?.attach(world,{
+ coldStartBodies:()=>{
+  if(!flightStates.size)return null;
+  let bodies;
+  for(const arm of robotArms){
+   if(!arm.running&&!arm.jogging)continue;
+   const flight=activeFlightForGroup(rotorPart(arm.baseId)?.g);
+   if(!flight)continue;
+   bodies??=new Set();
+   for(const group of flight.component)bodies.add(group.body);
+  }
+  return bodies;
+ },
  solverBudget:(dt,count)=>{
   const refinement=articulationSolverBudget(dt,world,count);
   if(refinement||world.contacts.length>64||count>256)return refinement;
@@ -25847,8 +25930,9 @@ window.QBitsPhysics?.attach(world,{
   return 0;
  },
  beforeStep:dt=>{
-  prepareContactBehavior(dt,world,false);
+  joltDrivenBodies=prepareContactBehavior(dt,world,false);
   prepareJoltWalkingFriction();
+  prepareJoltWheelFriction();
   joltBeltPairs=conveyors.length?conveyorFrictionPairs(world):null;
   joltBeltSkins.clear();
   // A joined extension shares its chassis with the original belt. Test the
@@ -25886,7 +25970,17 @@ window.QBitsPhysics?.attach(world,{
   // Stock Cannon clamps a tangential impulse to mu * reducedMass * |g|
   // for loose material. Jolt clamps it to mu * normalImpulse. Convert
   // using the support or impact speed, evaluated once for the manifold.
-  if(firstPoint&&looseMaterialShape(contact.bi.qubitGroup)&&looseMaterialShape(contact.bj.qubitGroup)){
+  if(firstPoint&&joltWheelFriction.size&&Math.abs(contact.ni.y)>.995){
+   const wheel=contact.bi===floor?contact.bj:contact.bj===floor?contact.bi:null;
+   if(joltWheelFriction.has(wheel)){
+    const supportSpeed=world.gravity.norm()*dt,approach=Math.max(0,contact.getImpactVelocityAlongNormal());
+    material.mCombinedFriction*=supportSpeed?joltWheelFriction.get(wheel)*supportSpeed/Math.max(approach,supportSpeed):0;
+    const rotor=rotorForGroup(wheel.qubitGroup);
+    if(rotor&&!rotor.enabled&&!rotor.servo&&rotor.mount==='wheel'&&Math.abs(wheel.velocity.y)<.65)material.mCombinedRestitution=0;
+   }
+  }
+  if(firstPoint&&feederDrops.size)joltFeederFloorImpact(contact,material);
+  if(firstPoint&&legacyJoltFriction(contact.bi,contact.bj)){
    const gravity=world.gravity.norm(),approach=Math.max(0,contact.getImpactVelocityAlongNormal());
    material.mCombinedFriction*=gravity?gravity/Math.max(approach,gravity*dt):0;
   }

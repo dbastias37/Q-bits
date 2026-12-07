@@ -87,7 +87,7 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
   }
   const shapes = createShapeStore(J, C, s);
   const ctx = {J, C, world, physics, bodyInterface, scale:1, native:b => records.get(b)?.body,
-    lookupNative:pointer => pointers.get(pointer), readVector, solverBudget:hooks.solverBudget, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
+    lookupNative:pointer => pointers.get(pointer), readVector, solverBudget:hooks.solverBudget, coldStartBodies:hooks.coldStartBodies, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
   let constraints, contacts, disposed = false, published = false;
   const stats = {version, threads:1 + workers, stepMs:0, syncMs:0, bodyCreationMs:0, initMs:0};
   const inactive = J.EActivation_DontActivate;
@@ -270,7 +270,10 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
   }
   function receive(b, r) {
     if (!r.moved) return;
-    if (b.sleepState === C.Body.SLEEPING) b.wakeUp();
+    if (b.sleepState === C.Body.SLEEPING) {
+      b.wakeUp();
+      if (world.constraints.length) b.updateSolveMassProperties();
+    }
     const a = r.state;
     b.position.set(a[0],a[1],a[2]); b.quaternion.set(a[3],a[4],a[5],a[6]);
     b.velocity.set(a[7],a[8],a[9]); b.angularVelocity.set(a[10],a[11],a[12]);
@@ -298,12 +301,75 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     }
     finishPreparation();
   }
+  // The game projects hinge anchors into exact coincidence for its logical
+  // geometry. Jolt has already projected the same anchors in its native
+  // solve. Reapplying a sub-contact-distance correction as an external
+  // teleport every tick discards stable contacts on articulated assemblies.
+  function hingeProjection(b,gap,fraction) {
+    const r=records.get(b);
+    // The rolling constraints of a continuous track use the corrected wheel
+    // centers to transfer steering torque between every axle. Publish their
+    // projected transforms even when the corrections are submillimetre.
+    if(!r || b.crawlerWheel || Math.abs(fraction)*gap.length()>contactDistance)return;
+    const p=b.position;
+    if(Math.abs(p.x-fraction*gap.x-r.p.x)>1e-10 ||
+       Math.abs(p.y-fraction*gap.y-r.p.y)>1e-10 ||
+       Math.abs(p.z-fraction*gap.z-r.p.z)>1e-10)return;
+    r.p.copy(p);
+  }
+  const notifiedSubsystems = [], notifiedBodies = [];
+  let notifiedWorld = false;
+  function resumeWithCannon(dt, advance) {
+    // A native failure can happen after a subsystem, world or body callback.
+    // Those callbacks may have already added forces or changed gameplay. Run
+    // the stock step with only the still-pending notifications, then restore
+    // the original listeners for every subsequent Cannon step.
+    const dispatch = world.dispatchEvent;
+    const ownDispatch = Object.hasOwn(world,'dispatchEvent');
+    const skipPreStep = function(event) {
+      if (event.type !== 'preStep') return dispatch.call(this,event);
+    };
+    const skipped = [], noop = {update(){}};
+    const restoreBodies = [];
+    try {
+      if (notifiedWorld) world.dispatchEvent = skipPreStep;
+      for (const system of notifiedSubsystems) {
+        const index = world.subsystems.indexOf(system);
+        if (index < 0) continue;
+        world.subsystems[index] = noop;
+        skipped.push(system);
+      }
+      for (const [body,handler] of notifiedBodies) if (body.preStep === handler) {
+        body.preStep = null; restoreBodies.push([body,handler]);
+      }
+      advance(dt);
+    } finally {
+      if (world.dispatchEvent === skipPreStep) {
+        if (ownDispatch) world.dispatchEvent = dispatch;
+        else delete world.dispatchEvent;
+      }
+      for (const system of skipped) {
+        const index = world.subsystems.indexOf(noop);
+        if (index >= 0) world.subsystems[index] = system;
+      }
+      for (const [body,handler] of restoreBodies) if (body.preStep === null) body.preStep = handler;
+    }
+  }
   function step(dt) {
+    notifiedSubsystems.length = notifiedBodies.length = 0;
+    notifiedWorld = false;
+    world.qbitsHingeProjection=hingeProjection;
     published = false;
     let start = performance.now();
     topology(); updateGravity();
-    for (const subsystem of world.subsystems) subsystem.update();
-    if (world._listeners?.preStep?.length) world.dispatchEvent({type:'preStep'});
+    for (const subsystem of world.subsystems) {
+      notifiedSubsystems.push(subsystem);
+      subsystem.update();
+    }
+    if (world._listeners?.preStep?.length) {
+      notifiedWorld = true;
+      world.dispatchEvent({type:'preStep'});
+    }
     const walking = hooks.beforeStep?.(dt);
     // The gait loads only feet that reach the floor. The vertical distance
     // available under gravity within a fixed step scales with dt squared.
@@ -315,7 +381,10 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     }
     const collisionSteps = constraints.sync(dt);
     for (const [b, r] of records) {
-      if (b.preStep) b.preStep();
+      if (b.preStep) {
+        notifiedBodies.push([b,b.preStep]);
+        b.preStep();
+      }
       send(b,r,dt);
     }
     contacts.sync(dt);
@@ -331,23 +400,29 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
       for (const [b, r] of records) readNative(b,r,heap);
     }
     published = true;
-    if (active) for (const [b, r] of records) receive(b,r);
-    contacts.afterStep(dt);
-    constraints.afterStep(dt);
-    world.clearForces();
-    world.broadphase.dirty = true;
-    world.time += dt;
-    world.stepnumber++;
-    world.dispatchEvent({type:'postStep'});
-    for (const b of world.bodies) {
-      if (b.postStep) b.postStep();
-      if (world.allowSleep) b.sleepTick(world.time);
+    try {
+      if (active) for (const [b, r] of records) receive(b,r);
+      contacts.afterStep(dt);
+      constraints.afterStep(dt);
+    } finally {
+      // A collision callback may throw after every transform has advanced.
+      // The next engine must see the consumed force and the completed tick.
+      world.clearForces();
+      world.broadphase.dirty = true;
+      world.time += dt;
+      world.stepnumber++;
+      world.dispatchEvent({type:'postStep'});
+      for (const b of world.bodies) {
+        if (b.postStep) b.postStep();
+        if (world.allowSleep) b.sleepTick(world.time);
+      }
     }
     stats.syncMs = (start - syncStart) + performance.now() - ended;
   }
   function dispose() {
     if (disposed) return;
     disposed = true;
+    if(world.qbitsHingeProjection===hingeProjection)delete world.qbitsHingeProjection;
     constraints?.dispose();
     constraints = null;
     contacts?.dispose();
@@ -359,6 +434,6 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
   try {
     contacts = createContacts(ctx);
     constraints = createConstraints(ctx);
-    return {prepare,prepareAsync,step,dispose,get published(){return published;},metrics:() => ({...stats,wasmBytes:J.HEAP8.buffer.byteLength})};
+    return {prepare,prepareAsync,step,dispose,resumeWithCannon,get published(){return published;},metrics:() => ({...stats,wasmBytes:J.HEAP8.buffer.byteLength})};
   } catch (error) { dispose(); throw error; }
 }

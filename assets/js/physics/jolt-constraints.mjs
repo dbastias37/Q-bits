@@ -1,6 +1,6 @@
 // Q-bits' patched Cannon solver clamps accumulated impulse. Jolt motors take
 // force or torque per second. The conversion therefore uses the actual substep.
-export function createConstraints({J, C, world, physics, native, motorImpulse, solverBudget, scale = 1}) {
+export function createConstraints({J, C, world, physics, native, motorImpulse, solverBudget, coldStartBodies, scale = 1}) {
   const records = new Map();
   let releasedArticulation = false, stepListener;
   const activeMotors = [];
@@ -219,6 +219,15 @@ export function createConstraints({J, C, world, physics, native, motorImpulse, s
         joint.equations.forEach((eq,i) => record.items[i].handle.SetEnabled(eq.enabled));
       } else if (!auxiliary.has(pair(joint.bodyA,joint.bodyB))) {
         throw Error('La restricción personalizada no tiene traducción a Jolt.');
+      }
+    }
+    // Cannon starts its projected-impulse rows at zero each tick. On a
+    // flying arm, a cached joint impulse draws spurious torque/current at
+    // reversals, starving the carrier of thrust. Reset only that mechanism.
+    const airborne = coldStartBodies?.();
+    if (airborne) for (const record of records.values()) {
+      for (const item of record.items) {
+        if (airborne.has(item.bodyA) || airborne.has(item.bodyB)) item.handle.ResetWarmStart();
       }
     }
     for (const key of auxiliary.keys()) if (!hinges.has(key))

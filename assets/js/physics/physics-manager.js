@@ -37,9 +37,9 @@
   function joltStep(dt) {
     try { adapter.step(dt); }
     catch (error) {
-      const published = adapter.published;
+      const failed = adapter;
       activateCannon();
-      if (!published) cannonStep(dt);
+      if (!failed.published) failed.resumeWithCannon(dt,cannonStep);
       window.dispatchEvent(new CustomEvent('qbits-physics-recovery',{detail:{
         message:'Se recuperó el escenario con Cannon.js. ' + error.message
       }}));

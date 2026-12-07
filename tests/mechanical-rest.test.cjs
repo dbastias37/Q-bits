@@ -3,7 +3,22 @@ const createGame=require('./game-harness.cjs');
 let source=fs.readFileSync(process.env.REST_SOURCE||path.join(__dirname,'../assets/js/game.js'),'utf8');
 source=source.replace('try{return solveRotorContacts.call(this,dt,physicsWorld);}','try{window.__restIterations.push(this.iterations);return solveRotorContacts.call(this,dt,physicsWorld);}');
 const at=source.lastIndexOf('})();');source=source.slice(0,at)+'window.__restIterations=[];window.__restTest={floor,records:mechanicalRestRecords,supports:mechanicalFloorSupports,getStep:()=>mechanicalRestStep};'+source.slice(at);
-function lab(hz=120){const game=createGame({graphics:false,gameSource:source}),{t,sandbox}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});return {...game,hz};}
+function lab(hz=120){
+ let nativeIterations;
+ // Observe the velocity iteration budget selected for the native hinges.
+ // A zero override inherits the world's normal solver iteration count.
+ const physics={attach(world,hooks){
+  const chooseBudget=hooks.solverBudget;
+  hooks.solverBudget=(dt,count)=>{
+   const override=chooseBudget(dt,count);
+   nativeIterations?.push(override||world.solver.iterations);
+   return override;
+  };
+ }};
+ const game=createGame({graphics:false,gameSource:source,physics}),{t,sandbox}=game;
+ nativeIterations=sandbox.__restIterations;
+ t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});return {...game,hz};
+}
 function steps(game,seconds){for(let i=0;i<Math.round(seconds*game.hz);i++)game.t.stepPhysics(1/game.hz);}
 function spawn(game,kind='rotor',height=0){const {t}=game;if(kind==='rotor')return t.spawnRotor(t.V(0,height,0));assert(t.spawnSavedMechanism(kind==='arm'?t.robotArmBlueprintTemplate():t.servoBlueprintTemplate(kind),t.V(0,height,0)));return t.rotors[0];}
 function physical(t){return t.groups.filter(g=>!g.virtualConveyor);}

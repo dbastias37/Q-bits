@@ -14,7 +14,10 @@ const live = new Set();
 
 function createJoltGame(options = {}) {
   let hooks;
-  const game = createGame({ ...options, physics: { attach(_world, callbacks) { hooks = callbacks; } } });
+  const game = createGame({ ...options, physics: { attach(world, callbacks) {
+    options.physics?.attach?.(world,callbacks);
+    hooks = callbacks;
+  } } });
   assert(hooks, 'game registered its material and motor callbacks');
   const world = game.t.world;
   let adapter;

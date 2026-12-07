@@ -80,3 +80,57 @@ test('an unsupported live constraint recovers Cannon before advancing the same s
   assert.equal(world.constraints[0],constraint); assert.equal(world.stepnumber,before+1);
   assert.equal(world.bodies.length,2); assert(Number.isFinite(body.position.y));
 });
+
+test('preStep, subsystem and body callbacks run once when a native step recovers',async()=>{
+  const {physics,world,body,win} = manager();
+  let pre=0, post=0, system=0, firstBody=0, secondBody=0, notices=0;
+  world.addEventListener('preStep',()=>{ pre++; });
+  world.addEventListener('postStep',()=>{ post++; });
+  win.addEventListener('qbits-physics-recovery',()=>{ notices++; });
+  const controller=Object.freeze({update(){ system++; }});
+  world.subsystems.push(controller);
+  body.preStep=()=>{ firstBody++; body.force.x+=1; };
+  const second=new C.Body({mass:1,shape:new C.Sphere(.05)});
+  second.position.set(2,2,0);
+  world.addBody(second);
+  let fail=true;
+  second.preStep=()=>{
+    secondBody++;
+    if(fail){fail=false;throw Error('controller interrupted before publication');}
+  };
+  const dispatch=world.dispatchEvent, before=world.stepnumber;
+  for (const [i,engine] of ['jolt','cannon','jolt','cannon'].entries()){
+    await physics.switchTo(engine);
+    world.step(1/60);
+    assert.equal(physics.active,i===0?'cannon':engine);
+    const calls=i+1;
+    assert.deepEqual([pre,post,system,firstBody,secondBody],[calls,calls,calls,calls,calls]);
+    assert.equal(world.stepnumber,before+calls);
+    assert.equal(world.subsystems[0],controller);
+    assert.equal(world.dispatchEvent,dispatch);
+    assert.equal(notices,1);
+  }
+});
+
+test('a throwing collision listener keeps the published step, consumes force and resumes on Cannon',async()=>{
+  const {physics,world,body} = manager();
+  body.position.set(0,.044,0); body.velocity.set(0,-.1,0);
+  await physics.switchTo('jolt');
+  let impacts=0, post=0;
+  function throwOnce(){ impacts++; throw Error('collision observer interrupted'); }
+  body.addEventListener('collide',throwOnce);
+  world.addEventListener('postStep',()=>{ post++; });
+  const before=world.stepnumber;
+  body.force.set(1,.2,0);
+  world.step(1/60);
+  assert.equal(physics.active,'cannon');
+  assert.equal(impacts,1);
+  assert.equal(post,1);
+  assert.equal(world.stepnumber,before+1);
+  assert.equal(body.force.norm2(),0);
+  body.removeEventListener('collide',throwOnce);
+  world.step(1/60);
+  assert.equal(post,2);
+  assert.equal(world.stepnumber,before+2);
+  assert(Number.isFinite(body.position.y));
+});

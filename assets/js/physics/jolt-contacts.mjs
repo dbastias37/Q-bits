@@ -77,7 +77,9 @@ export function createContacts({J, C, world, physics, lookupNative, readVector, 
     const subA = manifold.mSubShapeID1, subB = manifold.mSubShapeID2;
     const si = shapeAt(a, rawA, subA), sj = shapeAt(b, rawB, subB);
     const matA = si?.material || a.material, matB = sj?.material || b.material;
-    const pair = (matA && matB && world.getContactMaterial(matA, matB)) || world.defaultContactMaterial;
+    const shapePair = si?.material && sj?.material && world.getContactMaterial(si.material, sj.material);
+    const bodyPair = !shapePair && a.material && b.material && world.getContactMaterial(a.material, b.material);
+    const pair = shapePair || bodyPair || world.defaultContactMaterial;
     settings.mCombinedFriction = matA?.friction >= 0 && matB?.friction >= 0 ?
       matA.friction * matB.friction : pair.friction;
     settings.mCombinedRestitution = matA?.restitution >= 0 && matB?.restitution >= 0 ?
@@ -114,9 +116,18 @@ export function createContacts({J, C, world, physics, lookupNative, readVector, 
       // endpoint poses. Publish a speculative point only when its closing
       // speed actually sweeps across the measured gap within this substep.
       // A stationary near miss (especially a sensor) remains separated.
-      if (separation > 1e-6 && (!response || contact.getImpactVelocityAlongNormal()*stepSeconds < separation)) {
-        if (contacts[written] !== contact) pool.push(contact);
-        continue;
+      if (separation > 1e-6) {
+        let travel=contact.getImpactVelocityAlongNormal()*stepSeconds;
+        // The facade still has the pre-step velocity. A resting articulated
+        // support can carry load when gravity alone closes its small floor gap.
+        if (si?.type===C.Shape.types.PLANE && b.invMass && constrained.has(b))
+          travel-=.5*world.gravity.dot(contact.ni)*stepSeconds*stepSeconds;
+        else if (sj?.type===C.Shape.types.PLANE && a.invMass && constrained.has(a))
+          travel+=.5*world.gravity.dot(contact.ni)*stepSeconds*stepSeconds;
+        if (!response || travel < separation) {
+          if (contacts[written] !== contact) pool.push(contact);
+          continue;
+        }
       }
       contact.enabled = response;
       // A linear cast can reduce a perfectly centered plane/box impact to
@@ -126,21 +137,24 @@ export function createContacts({J, C, world, physics, lookupNative, readVector, 
         if (sj?.type===C.Shape.types.PLANE && centeredFloorImpact(a,si,contact.ni)) settings.mInvInertiaScale1=0;
       }
       contactPolicy?.(contact, stepSeconds, settings, written === 0);
-      contact.restitution = settings.mCombinedRestitution;
       if (a.sleepState === C.Body.SLEEPING) contactWake(a,b,contact);
       if (b.sleepState === C.Body.SLEEPING) contactWake(b,a,contact);
       contacts[written++] = contact;
     }
     // Cannon computes zero solve mass/inertia for a body that remains asleep.
-    if (a.sleepState === C.Body.SLEEPING && !waking.has(a))
+    if (a.sleepState === C.Body.SLEEPING && !waking.has(a) && !constrained.has(a))
       settings.mInvMassScale1 = settings.mInvInertiaScale1 = 0;
-    if (b.sleepState === C.Body.SLEEPING && !waking.has(b))
+    if (b.sleepState === C.Body.SLEEPING && !waking.has(b) && !constrained.has(b))
       settings.mInvMassScale2 = settings.mInvInertiaScale2 = 0;
     if (hidden) {
       settings.mIsSensor = true;
       written = 0;
     }
     while (contacts.length > written) pool.push(contacts.pop());
+    // Native settings cover the manifold, including material overrides that
+    // were selected from its points. Publish the value the solver received.
+    const restitution = settings.mCombinedRestitution;
+    for (const c of contacts) c.restitution = restitution;
     if (written) current.set(manifoldId, contacts);
     else current.delete(manifoldId);
   }
@@ -156,7 +170,7 @@ export function createContacts({J, C, world, physics, lookupNative, readVector, 
   physics.SetContactListener(listener);
 
   return {
-    shouldWake(body) { return waking.has(body); },
+    shouldWake(body) { return waking.has(body) || constrained.has(body); },
     sync(dt) {
       waking.clear();
       stepSeconds = dt;
