@@ -23,6 +23,21 @@ async function run(name, fixture, observe) {
   } finally { engine.dispose(); }
 }
 
+test('a fast cube passing beside a parked Jolt hinge leaves the whole joint asleep', async () => {
+  const game = openLab(), {t} = game;
+  const engine = await useEngine(game,'jolt');
+  try {
+    const rotor=t.spawnRotor(t.V(0,0,0)), members=t.rotorGroups(rotor);
+    steps(t,180);
+    assert(members.every(g=>g.body.sleepState===2));
+    // The ten-millimetre side gap is smaller than one tick of travel.
+    const cube=t.addQubit([-.28,.22,.1]);
+    cube.body.velocity.set(2,0,0);
+    cube.body.wakeUp();
+    steps(t,24,()=>{assert(members.every(g=>g.body.sleepState===2));});
+  } finally { engine.dispose(); }
+});
+
 function fall({ t }) {
   const cube = t.addQubit([0, 2, 0]);
   cube.body.velocity.x = .2;
@@ -89,10 +104,7 @@ function wrist({ t }, observe) {
   return { arm: arm.gripperId, cargo: cargo.parts[0].id, cycles: arm.cycles };
 }
 
-const plantHz = Number(process.env.QBITS_PLANT_HZ || 240);
 function plant({ t, api }, observe) {
-  assert([60,120,240].includes(plantHz));
-  t.applyPreferences({ physicsHz: plantHz });
   Object.assign(t.story, { started: false, mode: 'menu' });
   assert(api.factory.open());
   const plant = t.getFactoryPlant();
@@ -114,7 +126,7 @@ function plant({ t, api }, observe) {
 }
 
 for (const [name, fixture] of Object.entries({ fall, conveyor, wrist, plant })) {
-  test(`${name === 'plant' ? plantHz : 60} Hz ${name} (${engines.join(' and ')})`, async context => {
+  test(`60 Hz ${name} (${engines.join(' and ')})`, async context => {
     const outcomes = [];
     for (const engine of engines) outcomes.push(await run(engine, fixture, values => context.diagnostic(JSON.stringify({ engine, ...values }))));
     if (outcomes.length < 2) return;

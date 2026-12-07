@@ -4,10 +4,6 @@
 
 La campaña nueva conserva el despertar y el cuidado, incorpora una primera petición y devolución con reserva finita, y conecta las misiones 1 y 2 mediante una galería acompañada con ventanas a una fábrica decorativa y dos descensos. La instalación se muestra sin explicar su propósito. [Guiones, alcance y pendientes](docs/INICIO_Y_PASEO_20261124.md) · [Verificación de esta entrega](docs/mediciones/inicio-paseo-20261124/README.md). Integración en `main` autorizada el 24 de noviembre de 2026; la comprobación de manejo y fluidez en el dispositivo del jugador sigue pendiente.
 
-### Prueba de culling · 17 de noviembre de 2026
-
-Configuración → Rendimiento permite activar/desactivar el descarte fuera de cámara. En el banco, **Num7** abre una vista externa con avatar y campo de visión, **Num8** muestra mediciones y **Num9** compara la misma escena OFF/ON. **M3 → Ayuda → Manual → Prueba de rendimiento** ofrece botones equivalentes. La física y las máquinas continúan fuera de pantalla. [Uso, mediciones y límites](docs/CULLING_QBITS.md).
-
 Juego de puzles en primera persona, ambientado en salas blancas minimalistas. Mueve y une Q-bits, organiza al equipo, activa circuitos y transforma materia para abrir nuevas rutas.
 
 Base de campaña: prólogo, 20 niveles y laboratorio de pruebas; primer incremento del inicio y paseo del 24 de noviembre de 2026.
@@ -300,13 +296,13 @@ Ruedas, cuadrúpedos y drones siguen usando sus motores, torque, apoyos y bater�
 
 ## Configuración de juego, imagen y audio
 
-Abre **Configuración** desde el menú principal o la pausa. Apariencia permite elegir Original, PSX, Dithering + neón o Cel shading, con colores y grosores independientes para delineado y trayectoria. La punta de flecha sobre una estructura seleccionada usa el color del delineado; puedes apagarla o quitarle la flotación.
-
-El cubo giratorio del cuarto blanco muestra el borrador en tiempo real. **Guardar configuración** aplica y conserva los cambios; **Volver** pregunta si deseas descartar los ajustes pendientes. Cada estilo recuerda sus propios efectos. Audio reúne música y volumen.
+Abre **Configuración** desde el menú principal o la pausa. En **Apariencia** puedes ajustar el bloom y su intensidad. También puedes personalizar el color y el grosor de los delineados, las trayectorias y los cables, además de la flecha de selección. El cubo giratorio muestra los cambios antes de guardarlos.
 
 En **Juego → Velocidad al mover piezas**, elige **Lento · Actual (×1)**, **Normal (×2)** o **Rápido (×3,5)**. Ajusta la rapidez con que las piezas y conjuntos sujetos siguen tu mano, tanto con teclado/ratón como con mando; caminar y girar conservan sus ajustes propios. Lento mantiene el comportamiento anterior y es el valor inicial. Guarda la configuración para aplicarlo. Con velocidades altas, los choques pueden lanzar las piezas cercanas: mueve con cuidado.
 
-Rendimiento ofrece presets y ajustes de resolución, muestreo, escala y filtrado de texturas procedurales, anisotropía según GPU, sombras, iluminación y FPS. Las sombras altas proyectan siluetas definidas al suelo. La iluminación mejorada es aproximada, sin RTX. VSync lo administra el navegador. La resolución efectiva se limita a 4,5 MP y a la capacidad de la GPU; el escalado solicitado puede reducirse para respetar esos límites.
+En **Rendimiento** puedes elegir un límite de **30 o 60 FPS**. Tanto Cannon como Jolt avanzan en pasos de **1/60 s** con cualquiera de los dos límites. El juego descarta automáticamente la geometría que queda fuera de cámara y sigue simulando sus piezas y máquinas. [Mediciones del descarte](docs/CULLING_QBITS.md).
+
+Las sombras **suaves** se desvanecen hacia el borde. En calidad **alta**, la sombra proyectada sobre el suelo tiene un borde más definido junto a la pieza y más difuso al elevarla. Rendimiento también permite ajustar resolución, muestreo, texturas e iluminación. La resolución efectiva se limita a 4,5 MP y a la capacidad de la GPU.
 
 ## Conjuntos de rotores
 

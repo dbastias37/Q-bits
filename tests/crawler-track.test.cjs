@@ -5,9 +5,11 @@ const createGame=require('./game-harness.cjs');
 const C=require('../assets/js/crawler-track.js');
 const minerals=require('../assets/js/mineral-farm.js');
 const plain=value=>JSON.parse(JSON.stringify(value));
+const hz=60;
 const near=(a,b,tolerance=1e-8)=>assert.ok(Math.abs(a-b)<=tolerance,`${a} vs ${b} (±${tolerance})`);
 function rig(points=null,table=false){
  const {t,sandbox}=createGame({graphics:false});t.clearNarrativeScene();
+ assert.equal(t.getPhysicsStep(),1/hz);
  Object.assign(t.story,{ready:true,started:true,scene:'lab',mode:'playing',phase:'idle',progress:{level1:true}});
  sandbox.document.body.dataset.booting='false';
  const where=table?t.setupWorkshop().p:t.V();
@@ -44,7 +46,7 @@ function mount(t,p,closed=true){
 function reload(t){
  const saved=t.hydrateLabSnapshot(plain(t.saveLab()));t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=saved;t.enterLab(false);
 }
-function drive(t,track,seconds,hz){
+function drive(t,track,seconds){
  let travelled=0;
  for(let i=0;i<seconds*hz;i++){
   const before=track?.phase;t.stepPhysics(1/hz);
@@ -93,28 +95,28 @@ test('anchoring, feeding from either end and explicit closure conserve stock; di
  for(const [i,w] of p.wheels.entries()){assert.equal(w.g.body.shapes,originals[i].shapes);assert.equal(w.g.body.mass,originals[i].mass);}
  assert.deepEqual(plain(t.getPocket().qbits).map(p=>p.id),stock);assert.deepEqual(plain(t.getPocket().qbits),before);
 });
-for(const hz of [60,120,240])test(`both tracks roll on the floor at ${hz} Hz, coast through reversal and stop`,()=>{
- const {t,base,plans}=rig();const tracks=plans.map(p=>mount(t,p));drive(t,null,1,hz);
+test(`both tracks roll on the floor at ${hz} Hz, coast through reversal and stop`,()=>{
+ const {t,base,plans}=rig();const tracks=plans.map(p=>mount(t,p));drive(t,null,1);
  for(const p of plans)assert(t.configureRotor(p.first,{enabled:true}));
- const start=base.body.position.clone(),travel=drive(t,tracks[0],3,hz),dx=base.body.position.x-start.x;
+ const start=base.body.position.clone(),travel=drive(t,tracks[0],3),dx=base.body.position.x-start.x;
  assert(dx>.60);near(Math.abs(travel),dx,.025);assert(Math.abs(base.body.position.z-start.z)<.025);
  for(const p of plans){near(Math.abs(p.first.actualRpm),30,1.5);near(Math.abs(p.second.actualRpm),30,1.5);assert(t.configureRotor(p.first,{direction:-p.first.direction}));}
- const forward=tracks[0].driveSign,turn=base.body.position.x,back=drive(t,tracks[0],3,hz);
+ const forward=tracks[0].driveSign,turn=base.body.position.x,back=drive(t,tracks[0],3);
  assert(turn-base.body.position.x>.50);assert.equal(tracks[0].driveSign,-forward);assert.equal(Math.sign(back),-Math.sign(travel));
- for(const p of plans)assert(t.configureRotor(p.first,{enabled:false}));drive(t,tracks[0],1,hz);
- const rest=base.body.position.clone(),coast=drive(t,tracks[0],1,hz);assert(rest.distanceTo(base.body.position)<.009);assert(Math.abs(coast)<.009);
+ for(const p of plans)assert(t.configureRotor(p.first,{enabled:false}));drive(t,tracks[0],1);
+ const rest=base.body.position.clone(),coast=drive(t,tracks[0],1);assert(rest.distanceTo(base.body.position)<.009);assert(Math.abs(coast)<.009);
 });
 test('the same chassis with two uncoupled square wheels advances less; spinning a suspended track creates no horizontal thrust',()=>{
- const {t,base,plans}=rig(),hz=120;drive(t,null,1,hz);for(const p of plans)assert(t.configureRotor(p.first,{enabled:true}));
- const x=base.body.position.x;drive(t,null,3,hz);assert(Math.abs(base.body.position.x-x)<.20);
+ const {t,base,plans}=rig();drive(t,null,1);for(const p of plans)assert(t.configureRotor(p.first,{enabled:true}));
+ const x=base.body.position.x;drive(t,null,3);assert(Math.abs(base.body.position.x-x)<.20);
  const air=rig();for(const g of air.t.groups){g.body.position.y+=2;g.body.aabbNeedsUpdate=true;}
  air.t.world.gravity.set(0,0,0);const tracks=air.plans.map(p=>mount(air.t,p));for(const p of air.plans)assert(air.t.configureRotor(p.first,{enabled:true}));
  const center=()=>{let x=0,m=0;for(const g of air.t.groups){x+=g.body.mass*g.body.position.x;m+=g.body.mass;}return x/m;};
- const start=center(),travel=drive(air.t,tracks[0],2,hz);near(center(),start,.001);assert(Math.abs(travel)>.25);
+ const start=center(),travel=drive(air.t,tracks[0],2);near(center(),start,.001);assert(Math.abs(travel)>.25);
 });
 test('lab restore accepts a running circuit and a partial one; invalid ownership, geometry or material count cannot replace the room',()=>{
  const {t,plans}=rig(),a=mount(t,plans[0]);feed(t,2);let b=t.crawlerAdd(plans[1],true);b=t.crawlerAdd(plans[1]);
- t.configureRotor(a.plan.first,{enabled:true});drive(t,a,1,120);
+ t.configureRotor(a.plan.first,{enabled:true});drive(t,a,1);
  const snapshot=plain(t.saveLab()),inventory=plain([a.stock,b.stock]);assert.equal(snapshot.crawlerTracks.length,2);
  for(const corrupt of [d=>d.crawlerTracks[0].stock.pop(),d=>d.crawlerTracks[1].stock.push(d.crawlerTracks[0].stock[0]),d=>{d.crawlerTracks[1].closed=true;},d=>{d.rotors.find(r=>r.aId===d.crawlerTracks[0].first).mount='fixed';}]){
   const d=plain(snapshot);corrupt(d);assert.throws(()=>t.hydrateLabSnapshot(d));assert.equal(t.crawlerTracks.length,2);
@@ -213,19 +215,19 @@ test('the mechanism controls reverse both nine-axle tracks once, from any wheel,
  plans[1].first.rpm=24;const prefs=plain(t.rotors.map(r=>[r.direction,r.rpm]));
  const idlers=tracks.map(c=>c.plan.wheels[4].rotor),set={rotorIds:idlers.map(r=>r.id)};
  assert(t.configureRotorSet(set,{enabled:true}));const x=base.body.position.x;
- drive(t,null,2,120);assert(base.body.position.x-x>.35);assert(Math.abs(base.body.position.z)<.012);
+ drive(t,null,2);assert(base.body.position.x-x>.35);assert(Math.abs(base.body.position.z)<.012);
  assert.equal(tracks.filter(c=>c.plan.first.enabled).length,2);assert.equal(t.rotors.filter(r=>r.enabled).length,2);assert(t.mechanismPowerScope(idlers[1]).active);
  near(Math.abs(plans[0].first.actualRpm),24,1);near(Math.abs(plans[1].first.actualRpm),24,1);
  assert(t.configureRotorSet(set,{invert:true}));const turn=base.body.position.x;
- drive(t,null,2,120);assert(turn-base.body.position.x>.25);const oldManual=tracks.map(c=>c.manual);
+ drive(t,null,2);assert(turn-base.body.position.x>.25);const oldManual=tracks.map(c=>c.manual);
  reload(t);assert.deepEqual(t.crawlerTracks.map(c=>c.manual),oldManual);
  const active=t.crawlerTracks;assert(active.every(c=>c.plan.first.enabled&&c.plan.first.crawlerDrive));assert.deepEqual(plain(t.rotors.map(r=>[r.direction,r.rpm])),prefs);
- const live=active[0].plan.base,mid=live.body.position.x;drive(t,null,1,120);assert(mid-live.body.position.x>.1);
+ const live=active[0].plan.base,mid=live.body.position.x;drive(t,null,1);assert(mid-live.body.position.x>.1);
  t.crawlerRelease(active[0]);assert.equal(t.rotors.filter(r=>r.enabled).length,0);
 });
 for(const table of [false,true])test('the visible lower skin rests level and clears the '+(table?'workbench':'floor')+' while running and reversing',()=>{
  const {t,base,plans}=rig(three,table),surface=table?.6:0;
- drive(t,null,2,120);const bare=base.body.position.y;drive(t,null,1,120);near(base.body.position.y,bare,.0005);
+ drive(t,null,2);const bare=base.body.position.y;drive(t,null,1);near(base.body.position.y,bare,.0005);
  const tracks=plans.map(p=>mount(t,p));let low=Infinity,high=-Infinity;
  function read(){
   for(const t of tracks){
@@ -235,14 +237,14 @@ for(const table of [false,true])test('the visible lower skin rests level and cle
    low=Math.min(low,clearance);high=Math.max(high,clearance);
   }
  }
- drive(t,null,1,120);
- for(let i=0;i<120;i++){t.stepPhysics(1/120);read();}
+ drive(t,null,1);
+ for(let i=0;i<hz;i++){t.stepPhysics(1/hz);read();}
  assert(low>=-1e-7&&high<.0015,[low,high]);assert(high-low<.0007,[low,high]);
- for(const action of ['start','reverse']){assert(t.crawlerCommand(tracks[1],action));for(let i=0;i<60;i++){t.stepPhysics(1/120);read();}}
+ for(const action of ['start','reverse']){assert(t.crawlerCommand(tracks[1],action));for(let i=0;i<hz/2;i++){t.stepPhysics(1/hz);read();}}
  assert(low>=-1e-7&&high<.0025,[low,high]);
 });
-for(const [positions,hz] of [[[[-2.5,0],[2.5,0]],120],[three,60],[[[-3,0],[0,2],[3,0]],120],[nine,60],[nine,120],[nine,240]])test('tracked QR path takes both bends, stops and backs up with '+positions.length+' axles per side'+(positions.some(p=>p[1])?' including an elevated axle':'')+' at '+hz+' Hz',()=>{
- const {t,base,plans}=rig(positions);plans.forEach(p=>mount(t,p));drive(t,null,.5,hz);
+for(const positions of [[[-2.5,0],[2.5,0]],three,[[-3,0],[0,2],[3,0]],nine])test('tracked QR path takes both bends, stops and backs up with '+positions.length+' axles per side'+(positions.some(p=>p[1])?' including an elevated axle':'')+' at '+hz+' Hz',()=>{
+ const {t,base,plans}=rig(positions);plans.forEach(p=>mount(t,p));drive(t,null,.5);
  const prefs=plain(t.rotors.map(r=>[r.direction,r.rpm])),origin=base.body.position.clone();
  // Charge three existing chassis cubes as a connected battery for this long course.
  const cells=base.parts.filter(p=>p.shape==='cube').slice(0,3);
@@ -276,7 +278,7 @@ test('the receiver tablet fits a nine-axle course around two solid floor beacons
  }
  const id=adapt(base,base.parts.find(p=>p.shape==='cube'),'receiver'),a=beacon(-.60,0,0),b=beacon(.9,-1.29,-Math.PI/2);
  const system=t.getTrajectorySystem(),create=t.trajectoryPanelAction(a,'start-route');assert(create.ok);assert(system.pair(create.routeId,b).ok);
- drive(t,null,2,120);const route=system.routes.get(create.routeId);
+ drive(t,null,2);const route=system.routes.get(create.routeId);
  const via=[[.48,0,'pass'],[.48,-.60,'pass'],[1.32,-.60,'wait']].map(([x,z,action])=>({x,z,y:.012,action,wait:action==='wait'?.2:0}));
  assert(system.edit(a,[route.points[0],...via,route.points.at(-1)]).ok);assert(system.assign(id,route.id).ok);
  const authored=plain(system.snapshot()),preview=t.trajectoryPanelSnapshot(id);
@@ -285,9 +287,9 @@ test('the receiver tablet fits a nine-axle course around two solid floor beacons
  const start=t.trajectoryPanelAction(id,'run');assert(start.ok,start.message);
  assert.deepEqual(plain(route.trackApproach.polyline.points),plain(preview.displayPoints));
  let left=false,right=false,back=false,waited=false;
- for(let i=0;i<120*36&&system.followers.has(id);i++){
+ for(let i=0;i<hz*36&&system.followers.has(id);i++){
   const run=system.followers.get(id).drive;back||=run.travelSign===-1;waited||=run.phase==='wait';
-  t.stepPhysics(1/120);left||=base.body.angularVelocity.y>.35;right||=base.body.angularVelocity.y<-.35;
+  t.stepPhysics(1/hz);left||=base.body.angularVelocity.y>.35;right||=base.body.angularVelocity.y<-.35;
  }
  assert.equal(system.nodes.get(id).status,'Recorrido terminado.');assert(left&&right&&back&&waited);
  assert.equal(route.trackApproach,undefined);assert.deepEqual(plain(system.snapshot()),authored);

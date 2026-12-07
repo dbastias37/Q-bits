@@ -50,8 +50,8 @@ function fixture(name,mode,eye,target){
  else {const bench=t.setupWorkshop();shelfAt(bench.p.vadd(t.V(0,.4,-.6)));}
  commands=[];gl.viewport(0,0,width,height);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.clearColor(.93,.95,.94,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const delta=target.map((v,i)=>v-eye[i]),distance=Math.hypot(...delta),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/distance),focal=1.9;
- gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);uniform('uAspect',width/height);uniform('uFocal',focal);uniform('uFocusMask',0);uniform('uTextureMix',0);uniform('uTextureScale',1);uniform('uWarp',0);uniform('uCel',0);uniform('uJitter',0);uniform('uLighting',.5);uniform('uGlow',0);uniform('uTime',1);
- gl.uniform2f(locations.get('uResolution'),width,height);gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
+ gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);uniform('uAspect',width/height);uniform('uFocal',focal);uniform('uFocusMask',0);uniform('uTextureMix',0);uniform('uTextureScale',1);uniform('uLighting',.5);uniform('uGlow',0);uniform('uTime',1);
+ gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
  t.drawStoryWorld();t.drawWorkshop();
  const project=p=>{const rel=p.map((v,i)=>v-eye[i]),right=[Math.cos(yaw),0,-Math.sin(yaw)],up=[Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch)],forward=[-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)],dot=(a,b)=>a.reduce((n,v,i)=>n+v*b[i],0),depth=dot(rel,forward);return [(1+dot(rel,right)*focal/(width/height)/depth)*width/2,(1+dot(rel,up)*focal/depth)*height/2];};
  snapshots.push({name,mode,commands,holes:name==='shelf-front'?model.cells.map(c=>project(c.p)):[],beams:name==='shelf-front'?model.parts.map(p=>project([p.p[0],p.p[1],.24])):[]});

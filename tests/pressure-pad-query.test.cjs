@@ -1,4 +1,5 @@
 const test=require('node:test');
+const hz=60;
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -9,7 +10,7 @@ const fixtures=require('./cpu-audit-fixtures.cjs');
 // Install only this original function in the reference game; every other game
 // system, geometry routine and preference uses the current production source.
 const reference='function pressurePadReference(g){const bb=bounds(g);return activePressureButtons().some(b=>bb.min.y<(b.surface||0)+.025&&bb.min.x>=b.p.x-b.half-.006&&bb.max.x<=b.p.x+b.half+.006&&bb.min.z>=b.p.z-b.half-.006&&bb.max.z<=b.p.z+b.half+.006);}';
-function lab(original=false,hz=120){
+function lab(original=false,hz=60){
  const source=fs.readFileSync(path.join(__dirname,'../assets/js/game.js'),'utf8'),at=source.lastIndexOf('})();');
  assert(at>=0&&source.includes('function onCampaignPad(g)'));
  const hook=reference+(original?'onCampaignPad=pressurePadReference;':'')+
@@ -23,7 +24,7 @@ function lab(original=false,hz=120){
  t.setLook({camera:[0,1.7,0],yaw:0,pitch:0});
  return {...game,query:sandbox.__pressurePadQuery,f:fixtures(t)};
 }
-function pair(hz=120){return [lab(true,hz),lab(false,hz)];}
+function pair(hz=60){return [lab(true,hz),lab(false,hz)];}
 function pad(t,x=0,z=0,half=.2,surface=0){return {p:t.V(x,0,z),half,surface};}
 function plain(value){return JSON.parse(JSON.stringify(value));}
 function completeState(game){
@@ -107,7 +108,7 @@ test('pad footprint margins, strict height, surface, half-size and current pose 
  sameState(games,'geometric probes do not mutate the body or material');
 });
 
-for(const hz of [60,120,240])test('moods, duty and energy match across pad transitions at '+hz+' Hz',()=>{
+test('moods, duty and energy match across pad transitions at '+hz+' Hz',()=>{
  const games=pair(hz);
  for(const {t}of games)for(const x of [0,1]){
   const g=t.addQubit([x,.045,0]);Object.assign(g.parts[0].mood,{energy:.5,idle:12,calm:0,fullTime:0,state:'excited',blend:[0,1,0]});

@@ -102,7 +102,7 @@ def png(path,pixels):
  path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!2I5B',W,H,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw,6))+chunk(b'IEND',b''))
 
 for command in data['init']:replay(command)
-results=[];references={};pairs=[];observer_pixels={}
+results=[];references={};pairs=[]
 for shot in data['snapshots']:
  for command in shot['commands']:replay(command)
  pixels=(C.c_ubyte*(W*H*4))();readPixels(0,0,W,H,0x1908,0x1401,pixels);assert getError()==0
@@ -111,11 +111,7 @@ for shot in data['snapshots']:
  dark=sum(max(r,g,b)<120 for r,g,b in zip(raw[0::4],raw[1::4],raw[2::4]))
  assert dark>30,(shot['name'],'missing pieces',dark)
  name=shot['name'];key=name.rsplit('-',1)[0]
- if shot['observer']:
-  observer_pixels[name]=raw
-  teal=sum(g>r+30 and b>r+30 and abs(g-b)<45 for r,g,b in zip(raw[0::4],raw[1::4],raw[2::4]))
-  assert teal>300,(name,'missing observer avatar/frustum',teal)
- elif not shot['culling']:references[key]=(raw,shot['metrics'])
+ if not shot['culling']:references[key]=(raw,shot['metrics'])
  else:
   reference,off=references[key];changed=sum(raw[i:i+4]!=reference[i:i+4] for i in range(0,len(raw),4))
   assert changed==0,(name,'culling changes visible pixels',changed)
@@ -123,7 +119,6 @@ for shot in data['snapshots']:
   pairs.append({'name':key,'comparedPixels':W*H,'changedPixels':changed,'callsOff':off['calls'],'callsOn':shot['metrics']['calls'],'trianglesOff':off['triangles'],'trianglesOn':shot['metrics']['triangles']})
  results.append({'name':name,'darkPixels':dark,'path':str(OUT/(name+'.png'))})
 assert not data['validation'],'invalid attributes or depth clear'
-assert observer_pixels['observer-off']!=observer_pixels['observer-on'],'observer does not reveal culling difference'
 summary={'compiledShaders':compiled,'linkedPrograms':linked,'gpuErrors':0,'renderer':getString(0x1f01).decode(),'pairs':pairs,'snapshots':results,'scope':'Real GLES shader/buffer/pixel validation with simulated DOM; not a browser play session or GPU timing benchmark.'}
 (OUT/'results.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps(summary))
 egl('eglMakeCurrent',U,P,P,P,P)(d,None,None,None)

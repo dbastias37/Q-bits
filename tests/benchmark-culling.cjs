@@ -7,7 +7,7 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {performance}=require('node:perf_hooks');
-const createGame=require('./game-harness.cjs'),Culling=require('../assets/js/culling.js');
+const createGame=require('./game-harness.cjs'),Culling=require('../assets/js/culling.js'),{summarize}=require('./culling-metrics.cjs');
 const root=path.resolve(__dirname,'..'),output=path.join(root,'docs/benchmarks/culling-20261117.json');
 const source=fs.readFileSync(path.join(root,'assets/js/game.js'),'utf8');
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
@@ -46,11 +46,10 @@ function fixture(){
   t.clearNarrativeScene();Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle',transition:false});
   t.canvas.width=1280;t.canvas.height=720;
   t.setLook({camera:[0,1.7,0],yaw:0,pitch:-.12});
-  Object.assign(t.getVisuals(),{shadows:'soft',bloom:false,dither:0,bits:8,jitter:0});
-  t.cullingLab.stats=true;t.cullingLab.observer=false;
+  Object.assign(t.getVisuals(),{shadows:'soft',bloom:false});
+  (t.cullingProbe||t.cullingLab).stats=true;
   // This script measures renderScene only. No frame scheduler or world step is
   // called, and HUD refresh is excluded from the measured render submission.
-  t.cullingLab.nextHud=Infinity;
   return {...game,gpu};
 }
 
@@ -73,7 +72,7 @@ function immutableState(t){
     parts:g.parts.map(p=>({id:p.id,shape:p.shape,weight:p.weight,offset:p.offset,q:p.q,energy:p.mood.energy}))}))));
 }
 function summarizeRows(rows){
-  const measure=key=>Culling.summarize(rows.map(r=>r[key]));
+  const measure=key=>summarize(rows.map(r=>r[key]));
   return {samples:rows.length,cpuJsRenderMs:measure('cpuMs'),drawCalls:measure('calls'),trianglesSubmitted:measure('triangles'),
     groupsOmitted:measure('culled'),piecesOmitted:measure('hiddenPieces'),bufferUploads:measure('uploads'),uploadedBytes:measure('uploadedBytes'),
     rawCpuJsRenderMs:rows.map(r=>r.cpuMs)};
@@ -82,10 +81,10 @@ function compare(name,setup,description){
   const {t,gpu}=fixture();setup(t);const before=immutableState(t),off=[],on=[];
   let time=0;
   for(const enabled of order){
-    t.getVisuals().culling=enabled;
+    if(t.setTestCulling)t.setTestCulling(enabled);else t.getVisuals().culling=enabled;
     for(let sample=-warmup;sample<samplesPerPhase;sample++){
       gpu.reset();t.renderScene(time+=16.6666667);
-      const measured=t.cullingLab.last;
+      const measured=(t.cullingProbe||t.cullingLab).last;
       assert(measured,'render stats must exist');
       assert.equal(measured.calls,gpu.frame.calls,'in-game draw count differs from independent GL mock');
       assert.equal(measured.triangles,gpu.frame.triangles,'in-game triangle count differs from independent GL mock');
@@ -114,7 +113,7 @@ function sphereMathBenchmark(){
   }
   assert.equal(visible,2000);
   return {scope:'Only 2000 all-front intersectsSphere calls per sample; excludes game loops, bounds calculation, draw submission and GPU.',
-    spheresPerSample:2000,samples:samples.length,warmup:20,visible,jsMs:Culling.summarize(samples)};
+    spheresPerSample:2000,samples:samples.length,warmup:20,visible,jsMs:summarize(samples)};
 }
 
 const results=[];

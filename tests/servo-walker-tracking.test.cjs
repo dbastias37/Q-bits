@@ -1,8 +1,9 @@
 const test=require('node:test');
+const hz=60;
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const createGame=require('./game-harness.cjs');
-function setup(hz=120){
+function setup(hz=60){
  const options={graphics:false};if(process.env.QBITS_GAME_SOURCE)options.gameSource=fs.readFileSync(process.env.QBITS_GAME_SOURCE,'utf8');
  const game=createGame(options),{t,sandbox}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});
  sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;t.applyPreferences({physicsHz:hz});assert.equal(t.getPhysicsStep(),1/hz);return game;
@@ -46,7 +47,7 @@ function walker(t,withKnees=false,weightScale=1,auxiliary=false,geometry={}){
 
 function state(t){return JSON.parse(JSON.stringify(Array.from(t.groups,g=>({ids:Array.from(g.parts,p=>p.id),mass:g.body.mass,p:g.body.position.toArray(),q:g.body.quaternion.toArray(),v:g.body.velocity.toArray(),w:g.body.angularVelocity.toArray()}))));}
 function measure(t,sandbox,mechanism,hz,scenario='eight planar joints'){
- assert.equal(t.getPhysicsStep(),1/hz,'use the player-selected rate, including constraint calibration');
+ assert.equal(t.getPhysicsStep(),1/hz,'use the fixed rate, including constraint calibration');
  const {trunk,joints}=mechanism;for(let i=0;i<Math.round(.2*hz);i++)t.stepPhysics(1/hz);
  const start=trunk.body.position.clone(),before=state(t),config=joints.map(r=>JSON.stringify({servo:r.servo,rpm:r.rpm,torque:r.maxTorque,capacity:r.capacity}));
  assert(t.startServoMarch(joints[0]));assert.deepEqual(state(t),before,'planning a gait must not move or propel any body');
@@ -74,14 +75,14 @@ function measure(t,sandbox,mechanism,hz,scenario='eight planar joints'){
  assert(t.stopServoMarch(march));assert(joints.every(r=>!r.enabled&&r.constraint.stopBrake.equation.enabled));
  if(process.env.QBITS_GAIT_METRICS)console.log('QBITS_GAIT '+JSON.stringify({scenario,physicsHz:hz,seconds:10,pieces:before.reduce((n,g)=>n+g.ids.length,0),motors:joints.length,...result}));return result;
 }
-for(const hz of [60,120,240])test(`eight planar joints coordinate support and track their goals at ${hz} Hz`,()=>{
+test(`eight planar joints coordinate support and track their goals at ${hz} Hz`,()=>{
  const {t,sandbox}=setup(hz);measure(t,sandbox,walker(t,true),hz);
 });
 for(const [label,geometry]of [['a longer shin',{shinExtra:1}],['a moderate fifteen-degree stride',{hipRange:15,kneeRange:15}]])test('geometric phase adapts to '+label,()=>{
- const {t,sandbox}=setup();measure(t,sandbox,walker(t,true,1,false,geometry),120,label);
+ const {t,sandbox}=setup();measure(t,sandbox,walker(t,true,1,false,geometry),hz,label);
 });
 test('eight walking joints and a moving auxiliary servo retain one powered start and stop',()=>{
- const {t,sandbox}=setup(),m=walker(t,true,1,true),result=measure(t,sandbox,m,120,'eight joints and an upper auxiliary');assert(result.auxRange>25);
+ const {t,sandbox}=setup(),m=walker(t,true,1,true),result=measure(t,sandbox,m,hz,'eight joints and an upper auxiliary');assert(result.auxRange>25);
 });
 test('gait geometry is invariant under room yaw and does not change an ordinary four-hinge gait',()=>{
  const phases=[];

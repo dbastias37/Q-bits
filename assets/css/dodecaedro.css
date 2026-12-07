@@ -32,8 +32,7 @@ body[data-dodeca-mode='infinite'] #dodeca-balance {font-size:20px;font-weight:50
 #dodeca-wallet[hidden],#dodeca-reward[hidden],#tablet-dodeca[hidden],
 body:not([data-game-mode='playing']) :is(#dodeca-wallet,#dodeca-reward),
 body[data-booting='true'] :is(#dodeca-wallet,#dodeca-reward),
-body[data-transitioning='true'] :is(#dodeca-wallet,#dodeca-reward),
-body:has(#culling-hud:not([hidden])) #dodeca-reward {display:none!important}
+body[data-transitioning='true'] :is(#dodeca-wallet,#dodeca-reward) {display:none!important}
 @media (max-width:680px) {
  #dodeca-wallet {gap:4px;max-width:112px;min-height:36px;padding:2px 7px 2px 4px;font-size:12px}
  #dodeca-wallet small {display:none}

@@ -46,8 +46,8 @@ function lab(){t.clearNarrativeScene();Object.assign(t.story,{ready:true,mode:'p
 function capture(name,eye,target,draw,details={}){
  commands=[];gl.viewport(0,0,width,height);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.clearColor(.93,.95,.94,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  const delta=target.map((v,i)=>v-eye[i]),distance=Math.hypot(...delta),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/distance);
- gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);uniform('uAspect',width/height);uniform('uFocal',1.9);uniform('uFocusMask',0);uniform('uTextureMix',0);uniform('uTextureScale',1);uniform('uWarp',0);uniform('uCel',0);uniform('uJitter',0);uniform('uLighting',.5);uniform('uGlow',0);uniform('uTime',1);
- gl.uniform2f(locations.get('uResolution'),width,height);gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
+ gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);uniform('uAspect',width/height);uniform('uFocal',1.9);uniform('uFocusMask',0);uniform('uTextureMix',0);uniform('uTextureScale',1);uniform('uLighting',.5);uniform('uGlow',0);uniform('uTime',1);
+ gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
  draw();snapshots.push({name,parts:t.groups.reduce((n,g)=>n+g.parts.length,0),bodies:t.groups.length,joints:t.rotors.length,...details,commands});
 }
 const template=t.robotArmBlueprintTemplate();if(!template||!t.savedMechanismValid(template))throw Error('Invalid arm template');
@@ -104,11 +104,11 @@ if(t.robotArmSignal(configuredArm)!=='waiting')throw Error(configuredArm.status)
 capture('arm-light-waiting',lightEye,lightLook,drawLight);
 t.stopRobotArm(configuredArm);
 t.configureRotor(t.robotArmRotors(configuredArm)[0],{capacity:2},true);
+if(!t.startRobotArm(configuredArm))throw Error(configuredArm.status);
 const pickup=t.robotKinematics(configuredArm).point;
 // The waiting wrist has settled under gravity. Put a low load beneath the
 // actual face instead of spawning a full cube intersecting the wrist.
 t.addQubit([pickup.x,t.unitGroundHeight('pyramid'),pickup.z],3,'pyramid');
-if(!t.startRobotArm(configuredArm))throw Error(configuredArm.status);
 for(let i=0;i<180&&configuredArm.running;i++)t.stepPhysics(1/120);
 if(t.robotArmSignal(configuredArm)!=='blocked')throw Error('Expected the excess payload to block the arm');
 capture('arm-light-blocked',lightEye,lightLook,drawLight);
@@ -136,15 +136,15 @@ for(const variant of [{kind:'straight',supports:false},{kind:'left',supports:fal
  const name='conveyor-'+variant.kind+(variant.supports?'-supports':''),details={parts:list.reduce((n,g)=>n+g.parts.length,0),bodies:list.length,joints:t.rotors.length};
  const render=()=>{for(const group of t.groups)t.drawGroupSolid(group);t.drawConveyors();t.drawCargos();t.drawBatteriesTransparent();};
  capture(name,eye,center,render,details);
- if(!variant.supports)for(const jitter of [0,.45]){
-  capture('preview-compact-'+variant.kind+'-'+jitter+'-reference',eye,center,()=>{uniform('uJitter',jitter);for(const g of t.groups)for(const p of t.poses(g))t.drawUnitMesh(p);t.drawConveyors();},details);
-  capture('preview-compact-'+variant.kind+'-'+jitter+'-merged',eye,center,()=>{uniform('uJitter',jitter);render();},details);
+ if(!variant.supports){
+  capture('preview-compact-'+variant.kind+'-reference',eye,center,()=>{for(const g of t.groups)for(const p of t.poses(g))t.drawUnitMesh(p);t.drawConveyors();},details);
+  capture('preview-compact-'+variant.kind+'-merged',eye,center,()=>{render();},details);
  }
  if(!variant.supports){
   const roller=t.rotorPart(t.rotors[0].bId).g,pose=t.poses(roller).find(p=>p.part.shape==='cube');
   const surface=t.conveyorSurfacePoses(t.conveyors[0])[0];if(!surface)throw Error('Missing physical conveyor skin');const point=surface.p.vadd(surface.q.vmult(t.V(-surface.size.x*.2,surface.size.y/2+.045,0)));
-  const payload=t.newCargo(point,1,1,'#1a99d6');payload.body.position.copy(point);
-  const fixtureGrip=t.addQubit([payload.body.position.x,payload.body.position.y+.09,payload.body.position.z]),gripId=fixtureGrip.parts[0].id;
+  const payload=t.newCargo(point,1,1,'#1a99d6');payload.body.position.copy(point);payload.body.computeAABB();t.world.broadphase.dirty=true;
+  const fixtureGrip=t.addQubit([payload.body.position.x,payload.body.position.y+.10,payload.body.position.z]),gripId=fixtureGrip.parts[0].id;
   if(!t.configureGripper(gripId,{mode:'piece',targetId:-payload.id,capacity:8})||!t.gripperGrab(gripId))throw Error('Conveyor render fixture cargo could not be handled');
   t.releaseGripper(gripId);t.removeGroup(fixtureGrip);capture(name+'-cargo',eye,center,render,{...details,cargoY:payload.body.position.y,fixture:'released gripper load; transport tested separately'});
   lab();if(!t.placeMechanismBlueprint(recipe,t.V(0,0,0)))throw Error('Could not place conveyor ghost '+variant.kind);capture(name+'-blueprint',eye,center,()=>t.drawAlpha(),{...details,directionalArrows:true});
@@ -167,11 +167,10 @@ const altitude=t.bounds(drone).min.y;flight.phase=Math.PI/3;
 capture('propeller-flight',[.30,.35+altitude,.45],[0,.16+altitude,0],droneDraw,{...droneInfo,altitude,watts:flight.power.inputWatts});
 flight.phase=Math.PI*2/3;
 capture('propeller-flight-turn',[.30,.35+altitude,.45],[0,.16+altitude,0],droneDraw,droneInfo);
-// Creation ghosts preserve exact geometry, merge internal faces and ignore world jitter.
+// Creation ghosts preserve exact geometry, merge internal faces.
 lab();t.initUnitRadial();t.setLook({camera:[0,2,2],yaw:0,pitch:-Math.PI/4});
 t.beginCreationPlacement('quick-conveyor-left');
 capture('placement-blue',[1.2,1.1,1.5],[0,.2,0],()=>t.drawCreationPlacement());
-capture('placement-jitter-independent',[1.2,1.1,1.5],[0,.2,0],()=>{uniform('uJitter',1);t.drawCreationPlacement();});
 const blocked=t.getCreationPreview().poses[0].p;t.addQubit([blocked.x,blocked.y,blocked.z]);t.updateCreationPlacement();
 capture('placement-blocked',[1.2,1.1,1.5],[0,.2,0],()=>{t.drawQubits();t.drawCreationPlacement();});
 lab();t.initUnitRadial();t.setLook({camera:[0,2,2],yaw:0,pitch:-Math.PI/4});t.beginCreationPlacement('quick-conveyor-straight');t.confirmCreationPlacement();
@@ -195,12 +194,12 @@ for(const servoKind of ['pivot','hinge']){
 }
 // Compare the actual merged preview against the previous piece-by-piece draw,
 // including rotated mixed shapes, battery tint and PSX local coordinates.
-for(const jitter of [0,.45]){
+{
  lab();const rotation=t.Q();rotation.setFromAxisAngle(t.V(0,1,0),.4);
  const parts=Array.from({length:32},(_,i)=>({shape:['cube','pyramid','tetra','coupler'][i%4],p:[(i%4-1.5)*.12,(Math.floor(i/4)%4-1.5)*.12,Math.floor(i/16)*.12],q:[rotation.x,rotation.y,rotation.z,rotation.w],mood:i%7===0?{externalBattery:{}}:{}}));
  const mesh=t.buildPreviewMesh(parts,t.V()),eye=[.65,.4,1.25],target=[0,0,.05];
- capture('preview-'+jitter+'-reference',eye,target,()=>{uniform('uJitter',jitter);t.drawPreviewReference(parts,t.V(),t.Q(),1);});
- capture('preview-'+jitter+'-merged',eye,target,()=>{uniform('uJitter',jitter);t.drawPreviewMesh(mesh,t.V(),t.Q());});
+ capture('preview-mesh-reference',eye,target,()=>{t.drawPreviewReference(parts,t.V(),t.Q(),1);});
+ capture('preview-mesh-merged',eye,target,()=>{t.drawPreviewMesh(mesh,t.V(),t.Q());});
 }
 lab();const pieces=t.makeGroup(Array.from({length:32},(_,i)=>({id:2000+i,weight:1,shape:'cube',p:t.V(1+(i%4)*.09,.3+Math.floor(i/16)*.09,(Math.floor(i/4)%4)*.09),q:t.Q()})));
 t.beginStagedDisassembly([pieces]);
@@ -211,28 +210,27 @@ capture('disassembly-moving',[2,1.4,1.8],[1,.2,.1],()=>{t.drawDisassembly();t.dr
 // including a moved camera/body and a second draw reusing the same GPU data.
 lab();const outlineGroup=t.makeGroup(Array.from({length:80},(_,i)=>({id:t.allocateUnitId(),weight:1,shape:['cube','tetra','pyramid','coupler'][i%4],p:t.V((i%10)*.095,.15+Math.floor(i/40)*.11,Math.floor(i/10)%4*.095),q:t.Q()})));
 t.canvas.clientWidth=width;t.canvas.clientHeight=height;t.heldFocus.focal=1.9;
-for(const jitter of [0,.45])for(const moved of [false,true]){
- const eye=moved?[1.2,1.0,1.7]:[.9,.7,1.5],target=[.4,.2,.15],name='outline-'+jitter+'-'+Number(moved),delta=target.map((v,i)=>v-eye[i]);
+for(const moved of [false,true]){
+ const eye=moved?[1.2,1.0,1.7]:[.9,.7,1.5],target=[.4,.2,.15],name='outline-'+Number(moved),delta=target.map((v,i)=>v-eye[i]);
  t.setLook({camera:eye,yaw:Math.atan2(-delta[0],-delta[2]),pitch:Math.asin(delta[1]/Math.hypot(...delta))});outlineGroup.body.quaternion.setFromEuler(moved?.1:0,moved?.25:0,moved?-.1:0);
- const renderOutline=reference=>{uniform('uJitter',jitter);t.drawGroupSolid(outlineGroup);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(reference)for(const pose of t.poses(outlineGroup))t.drawUnitOutline(pose,.85,true);else t.drawRigidOutline(outlineGroup,.85,true);gl.depthMask(true);gl.disable(gl.BLEND);};
+ const renderOutline=reference=>{t.drawGroupSolid(outlineGroup);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(reference)for(const pose of t.poses(outlineGroup))t.drawUnitOutline(pose,.85,true);else t.drawRigidOutline(outlineGroup,.85,true);gl.depthMask(true);gl.disable(gl.BLEND);};
  capture(name+'-reference',eye,target,()=>renderOutline(true),{joints:0});capture(name+'-merged',eye,target,()=>renderOutline(false),{joints:0});capture(name+'-cached',eye,target,()=>renderOutline(false),{joints:0});
 }
 // Exercise the persistent stroke shader beyond a stationary selection: custom
-// widths/colors, mixed cel materials, observer projection, CSS resolution,
+// widths/colors, mixed materials, alternate camera projection, CSS resolution,
 // focus masks, and segments crossing/behind the near plane.
-function outlineCase(name,{group=outlineGroup,eye=[1.2,1,1.7],target=[.4,.2,.15],stroke=3,color='#30b5c4',alpha=.85,chosen=true,jitter=0,focal=1.9,cssScale=1,observer=false,focus=false,strokesOnly=false}={}){
- const visual=t.getVisuals(),old={outlineWidth:visual.outlineWidth,outlineColor:visual.outlineColor,style:visual.style},delta=target.map((v,i)=>v-eye[i]),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/Math.hypot(...delta));
- Object.assign(visual,{outlineWidth:stroke,outlineColor:color,style:'cel'});t.canvas.clientWidth=width*cssScale;t.canvas.clientHeight=height*cssScale;t.heldFocus.focal=focal;
- if(observer){t.setLook({camera:[-2,2,3],yaw:-.7,pitch:.2});t.cullingLab.renderView={eye,basis:{forward:t.V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)),right:t.V(Math.cos(yaw),0,-Math.sin(yaw)),up:t.V(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))}};}
+function outlineCase(name,{group=outlineGroup,eye=[1.2,1,1.7],target=[.4,.2,.15],stroke=3,color='#30b5c4',alpha=.85,chosen=true,focal=1.9,cssScale=1,observer=false,focus=false,strokesOnly=false}={}){
+ const visual=t.getVisuals(),old={outlineWidth:visual.outlineWidth,outlineColor:visual.outlineColor},delta=target.map((v,i)=>v-eye[i]),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/Math.hypot(...delta));
+ Object.assign(visual,{outlineWidth:stroke,outlineColor:color});t.canvas.clientWidth=width*cssScale;t.canvas.clientHeight=height*cssScale;t.heldFocus.focal=focal;
+ if(observer){t.setLook({camera:[-2,2,3],yaw:-.7,pitch:.2});t.setRenderView({eye,basis:{forward:t.V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)),right:t.V(Math.cos(yaw),0,-Math.sin(yaw)),up:t.V(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))}});}
  else t.setLook({camera:eye,yaw,pitch});
- const render=reference=>{uniform('uJitter',jitter);uniform('uFocal',focal);uniform('uFocusMask',focus?1:0);if(!strokesOnly)t.drawGroupSolid(group);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(reference)for(const pose of t.poses(group))t.drawUnitOutline(pose,alpha,chosen);else t.drawRigidOutline(group,alpha,chosen);gl.depthMask(true);gl.disable(gl.BLEND);};
+ const render=reference=>{uniform('uFocal',focal);uniform('uFocusMask',focus?1:0);if(!strokesOnly)t.drawGroupSolid(group);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(reference)for(const pose of t.poses(group))t.drawUnitOutline(pose,alpha,chosen);else t.drawRigidOutline(group,alpha,chosen);gl.depthMask(true);gl.disable(gl.BLEND);};
  const details={joints:0,outlineStroke:stroke,outlineFocal:focal,outlineObserver:observer,outlineFocus:focus};
  capture('outline-case-'+name+'-reference',eye,target,()=>render(true),details);capture('outline-case-'+name+'-merged',eye,target,()=>render(false),details);capture('outline-case-'+name+'-cached',eye,target,()=>render(false),details);
- Object.assign(visual,old);t.canvas.clientWidth=width;t.canvas.clientHeight=height;t.heldFocus.focal=1.9;t.cullingLab.renderView=null;
+ Object.assign(visual,old);t.canvas.clientWidth=width;t.canvas.clientHeight=height;t.heldFocus.focal=1.9;t.setRenderView(null);
 }
 outlineCase('thick-color',{stroke:6,color:'#e852c0',alpha:.37});
-outlineCase('mixed-cel',{stroke:2.75,chosen:false});
-outlineCase('observer-focal',{stroke:3,focal:1.35,cssScale:1.5,observer:true,jitter:.45});
+outlineCase('observer-focal',{stroke:3,focal:1.35,cssScale:1.5,observer:true});
 outlineCase('focus',{stroke:4,focus:true});
 const nearOutline=t.makeGroup([{id:t.allocateUnitId(),weight:1,shape:'cube',p:t.V(0,.4,.17),q:t.Q()},{id:t.allocateUnitId(),weight:1,shape:'coupler',p:t.V(.1,.4,.3),q:t.Q()}]);
 outlineCase('near-plane',{group:nearOutline,eye:[0,.4,.2],target:[0,.4,0],stroke:4,strokesOnly:true});
@@ -245,36 +243,36 @@ function legacyBoxOutline(p,q,size,alpha,chosen){
   const local=[0,0,0];local[axis]=end;local[(axis+1)%3]=a;local[(axis+2)%3]=b;
   points.push(q.vmult(t.V(...local.map((value,i)=>value*expanded[i]))).vadd(p));
  }
- const color=chosen?[1,3,5].map(i=>parseInt(visual.outlineColor.slice(i,i+2),16)/255):visual.style==='cel'?[.06,.09,.1]:[.48,.51,.54];
- t.drawWideLines(points,[...color,alpha],chosen||visual.style==='cel'?visual.outlineWidth:1);
+ const color=chosen?[1,3,5].map(i=>parseInt(visual.outlineColor.slice(i,i+2),16)/255):[.48,.51,.54];
+ t.drawWideLines(points,[...color,alpha],chosen?visual.outlineWidth:1);
 }
-function boxOutlineCase(name,{counts=[1,1,1],position=[0,.15,0],rotation=[0,0,0],eye=[.26,.27,.4],target=position,stroke=3,color='#30b5c4',style='cel',chosen=false,mood='neutral',jitter=0,focal=1.9,cssScale=1,observer=false,focus=false,strokesOnly=false}={}){
+function boxOutlineCase(name,{counts=[1,1,1],position=[0,.15,0],rotation=[0,0,0],eye=[.26,.27,.4],target=position,stroke=3,color='#30b5c4',chosen=false,mood='neutral',focal=1.9,cssScale=1,observer=false,focus=false,strokesOnly=false}={}){
  lab();const [nx,ny,nz]=counts,parts=[];
  for(let x=0;x<nx;x++)for(let y=0;y<ny;y++)for(let z=0;z<nz;z++)parts.push({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V((x-(nx-1)/2)*.09,.15+(y-(ny-1)/2)*.09,(z-(nz-1)/2)*.09),q:t.Q()});
  const group=t.makeGroup(parts);if(!group.block)throw Error('Box outline fixture is not a regular block');
  group.body.position.set(...position);group.body.quaternion.setFromEuler(...rotation);group.body.sleep();
  const m=group.parts[0].mood;Object.assign(m,{state:mood,blend:mood==='excited'?[0,1,0]:mood==='restless'?[0,0,1]:[1,0,0],severity:2});
- const visual=t.getVisuals(),old={outlineWidth:visual.outlineWidth,outlineColor:visual.outlineColor,style:visual.style,markers:visual.markers},delta=target.map((v,i)=>v-eye[i]),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/Math.hypot(...delta));
- Object.assign(visual,{outlineWidth:stroke,outlineColor:color,style,markers:false});t.canvas.clientWidth=width*cssScale;t.canvas.clientHeight=height*cssScale;t.heldFocus.focal=focal;t.setSelected(chosen?{g:group,part:group.parts[0]}:null);
- if(observer){t.setLook({camera:[-2,2,3],yaw:-.7,pitch:.2});t.cullingLab.renderView={eye,basis:{forward:t.V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)),right:t.V(Math.cos(yaw),0,-Math.sin(yaw)),up:t.V(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))}};}
+ const visual=t.getVisuals(),old={outlineWidth:visual.outlineWidth,outlineColor:visual.outlineColor,markers:visual.markers},delta=target.map((v,i)=>v-eye[i]),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/Math.hypot(...delta));
+ Object.assign(visual,{outlineWidth:stroke,outlineColor:color,markers:false});t.canvas.clientWidth=width*cssScale;t.canvas.clientHeight=height*cssScale;t.heldFocus.focal=focal;t.setSelected(chosen?{g:group,part:group.parts[0]}:null);
+ if(observer){t.setLook({camera:[-2,2,3],yaw:-.7,pitch:.2});t.setRenderView({eye,basis:{forward:t.V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)),right:t.V(Math.cos(yaw),0,-Math.sin(yaw)),up:t.V(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))}});}
  else t.setLook({camera:eye,yaw,pitch});
  const physical=JSON.stringify({parts:t.worldParts(group),p:group.body.position,q:group.body.quaternion,v:group.body.velocity,w:group.body.angularVelocity,sleep:group.body.sleepState});
  const render=reference=>{
-  uniform('uJitter',jitter);uniform('uFocal',focal);uniform('uFocusMask',focus?1:0);if(!strokesOnly)t.drawGroupSolid(group);
+  uniform('uFocal',focal);uniform('uFocusMask',focus?1:0);if(!strokesOnly)t.drawGroupSolid(group);
   if(reference){const pose=t.moodVisualPose(group,t.blockPose(group));gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);legacyBoxOutline(pose.p,pose.q,pose.size,.88,chosen);gl.depthMask(true);gl.disable(gl.BLEND);}
   else t.drawStructureOutlines();
  };
- const details={joints:0,outlineStroke:chosen||style==='cel'?stroke:1,outlineFocal:focal,outlineObserver:observer,outlineFocus:focus,outlineStyle:style,outlineMood:mood};
+ const details={joints:0,outlineStroke:chosen?stroke:1,outlineFocal:focal,outlineObserver:observer,outlineFocus:focus,outlineMood:mood};
  capture('outline-box-'+name+'-reference',eye,target,()=>render(true),details);capture('outline-box-'+name+'-merged',eye,target,()=>render(false),details);capture('outline-box-'+name+'-cached',eye,target,()=>render(false),details);
  if(JSON.stringify({parts:t.worldParts(group),p:group.body.position,q:group.body.quaternion,v:group.body.velocity,w:group.body.angularVelocity,sleep:group.body.sleepState})!==physical)throw Error('Box outline capture changed sleeping physics or energy');
- Object.assign(visual,old);t.canvas.clientWidth=width;t.canvas.clientHeight=height;t.heldFocus.focal=1.9;t.cullingLab.renderView=null;t.setSelected(null);
+ Object.assign(visual,old);t.canvas.clientWidth=width;t.canvas.clientHeight=height;t.heldFocus.focal=1.9;t.setRenderView(null);t.setSelected(null);
 }
-boxOutlineCase('solo-cel',{stroke:2.75});
-boxOutlineCase('rectangle-clean',{counts:[3,2,1],rotation:[.22,.37,-.18],eye:[.55,.45,.8],style:'clean',stroke:6});
+boxOutlineCase('solo-neutral',{stroke:2.75});
+boxOutlineCase('rectangle-clean',{counts:[3,2,1],rotation:[.22,.37,-.18],eye:[.55,.45,.8],stroke:6});
 boxOutlineCase('selected-moved',{counts:[3,2,1],position:[-.08,.22,.04],rotation:[-.12,.21,.17],eye:[.4,.5,.7],chosen:true,color:'#e852c0',stroke:6});
 boxOutlineCase('mood-excited',{rotation:[.05,.2,0],mood:'excited'});
 boxOutlineCase('mood-restless',{position:[.03,.16,-.02],rotation:[-.03,-.16,.04],mood:'restless',chosen:true,color:'#df7c24',stroke:4});
-boxOutlineCase('observer-focus',{counts:[2,1,1],chosen:true,focal:1.35,cssScale:1.5,observer:true,focus:true,jitter:.45});
+boxOutlineCase('observer-focus',{counts:[2,1,1],chosen:true,focal:1.35,cssScale:1.5,observer:true,focus:true});
 boxOutlineCase('near-plane',{position:[0,.4,.17],eye:[0,.4,.2],target:[0,.4,0],stroke:4,strokesOnly:true});
 // Virtual cartridges retain their original meshes while only the chassis
 // participates in physics. Exercise real power, visual phase, stop and removal.
@@ -294,9 +292,9 @@ for(let i=0;i<30;i++)t.stepPhysics(1/240);
 if(!virtualBelt.running||Math.abs(movingRoller.visualPhase-phaseA)<.05)throw Error('Powered virtual roller failed to animate');
 capture('virtual-conveyor-running-b',virtualEye,virtualTarget,virtualDraw,{...virtualInfo(),phase:movingRoller.visualPhase});
 const selectedVirtualGroup=t.rotorPart(movingRoller.bId).g,virtualDelta=virtualTarget.map((v,i)=>v-virtualEye[i]);t.setLook({camera:virtualEye,yaw:Math.atan2(-virtualDelta[0],-virtualDelta[2]),pitch:Math.asin(virtualDelta[1]/Math.hypot(...virtualDelta))});
-for(const jitter of [0,.45]){
- const renderSelected=reference=>{uniform('uJitter',jitter);virtualDraw();gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(reference)for(const part of selectedVirtualGroup.parts)t.drawUnitOutline(t.virtualConveyorVisualPose(selectedVirtualGroup,part),.85,true);else t.drawRigidOutline(selectedVirtualGroup,.85,true);gl.depthMask(true);gl.disable(gl.BLEND);};
- capture('outline-virtual-'+jitter+'-reference',virtualEye,virtualTarget,()=>renderSelected(true),virtualInfo());capture('outline-virtual-'+jitter+'-merged',virtualEye,virtualTarget,()=>renderSelected(false),virtualInfo());
+{
+ const renderSelected=reference=>{virtualDraw();gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(reference)for(const part of selectedVirtualGroup.parts)t.drawUnitOutline(t.virtualConveyorVisualPose(selectedVirtualGroup,part),.85,true);else t.drawRigidOutline(selectedVirtualGroup,.85,true);gl.depthMask(true);gl.disable(gl.BLEND);};
+ capture('outline-virtual-roller-reference',virtualEye,virtualTarget,()=>renderSelected(true),virtualInfo());capture('outline-virtual-roller-merged',virtualEye,virtualTarget,()=>renderSelected(false),virtualInfo());
 }
 t.stopConveyor(virtualBelt);const stoppedPhase=movingRoller.visualPhase;for(let i=0;i<30;i++)t.stepPhysics(1/240);if(movingRoller.visualPhase!==stoppedPhase)throw Error('Stopped virtual roller continued animating');
 capture('virtual-conveyor-stopped',virtualEye,virtualTarget,virtualDraw,virtualInfo());

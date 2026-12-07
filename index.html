@@ -336,12 +336,11 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
 <link rel="stylesheet" href="assets/css/subtitles.css?v=20261116-robot-arm-1">
 <link rel="stylesheet" href="assets/css/glass-panels.css?v=20261116-robot-arm-1">
 <link rel="stylesheet" href="assets/css/workshop-panel.css?v=20261116-robot-arm-1">
-<link rel="stylesheet" href="assets/css/dodecaedro.css?v=20261201-ac-5">
+<link rel="stylesheet" href="assets/css/dodecaedro.css?v=20261207-fixed-60">
 <link rel="stylesheet" href="assets/css/trajectory-panel.css?v=20261123-trajectory-circuits-1">
 <link rel="stylesheet" href="assets/css/robot-arm-panel.css?v=20261119-drone-routes">
 <link rel="stylesheet" href="assets/css/conveyor-panel.css?v=20261128-acoplador-1">
 <link rel="stylesheet" href="assets/css/servo-panel.css?v=20261117-culling-1">
-  <link rel="stylesheet" href="assets/css/culling-lab.css?v=20261117-culling-1">
   <link rel="stylesheet" href="assets/css/tablet.css?v=20261204-carpetas">
   <link rel="stylesheet" href="assets/css/saved-games.css?v=20261121-saved-games-1">
   <link rel="stylesheet" href="assets/css/play-benchmark.css?v=20261130-desarme-1">
@@ -1100,11 +1099,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
           <li><strong>La unión dejó todo sin funcionar:</strong> comprueba si el montaje estorba el recorrido o si otro rotor alcanzó su límite de carga conectada.</li>
         </ul>
       </details>
-    <details class="culling-tools"><summary>Prueba de rendimiento · culling</summary>
-      <p>Oculta del dibujo lo que está fuera de la vista. La física y las máquinas continúan. Num7 muestra al jugador desde fuera; mouse y WASD siguen controlando su mirada y posición. Vuelve con Num7 para manipular piezas.</p>
-      <div class="actions"><button id="culling-toggle" type="button">Culling: activado</button><button id="culling-observer" type="button">Observador · Num7</button><button id="culling-stats" type="button">Mediciones · Num8</button><button id="culling-benchmark" type="button">Comparar A/B · Num9</button></div>
-      <p>A/B congela la escena unos segundos y compara OFF / ON / ON / OFF, sin cámara externa. Esc cancela. No cambia tu configuración. / alterna culling si esa tecla no tiene otra acción asignada.</p>
-    </details>
     <details><summary>Controles</summary><p>F2 muestra la materia en escena. F3 abre la consola de procesos y Mayús + F3 recorre las vistas. Vuelve a pulsar F2 o F3 para cerrar su ventana.</p><p>En el banco, Q abre el catálogo de la tableta. Con las manos libres, N prepara un Q-bit del banco. Para recoger, mantén Ctrl y pasa la mira por Q-bits, minerales o cargas sueltas de 1 u. Verás las unidades volar al inventario. Para usar tu material, elige una pila con 1–5 y pulsa E mirando al suelo. Cada clic izquierdo coloca una unidad de la pila. Para construir en una cara, mantén Ctrl con la vista previa abierta. Clic izquierdo traza un cubo azul y mantenerlo pinta una fila; clic derecho rellena el trazado y Esc lo descarta. Clic breve: seleccionar. Mantén el clic sobre una pieza, también si ya está seleccionada, para moverla; suelta para dejarla. Mantener C: agacharse, con las manos libres o sosteniendo una pieza. C + rueda: ajustar altura (abajo baja, arriba sube). Soltar C: levantarse. Tomar o unir piezas no cambia la postura. Con una pieza o un conjunto en la mano, Shift + Q/E: cambiar a la cara izquierda/derecha, recta frente a ti. Shift + R: avanzar 90° en vertical para acceder a las caras superior e inferior; dos pulsaciones invierten el objeto. Cada pulsación cambia una cara, incluso con toques rápidos. Shift + WASD: giro libre sin caminar. Shift + soltar junto a una cara compatible: unir. Shift + sacudir rápidamente una estructura de un lado a otro varias veces: desarmar según Configuración → Juego; en modo inmediato la pieza tomada permanece en la mano, y por etapas las piezas bajan al suelo. Rueda: acercar o alejar, con enfoque progresivo y barras de energía visibles de cerca. El ajuste alinea caras compatibles. Dos triangulares completan una pirámide; seis pirámides o doce triangulares completan un cubo. Arrastrar con clic izquierdo desde un espacio vacío: seleccionar varias piezas visibles, hasta 4 m. Con un montaje seleccionado, mantén Ctrl y pasa la mira por sus piezas. Clic derecho permite separar o eliminar las marcadas en azul. Ctrl + clic sobre enganches: añadir o quitar rotores de la selección; P → Mecanismos permite crear un conjunto con nombre. Clic en un espacio vacío o G: deseleccionar. Clic derecho en la selección → Tomar selección: levantar el conjunto; clic para soltar. Alt, apuntando a una estructura: opciones de separación. V: duplicar selección. Supr: borrar pieza. Ctrl: guía de caída. Clic derecho en el suelo → Ir a este punto: recorrido individual o en grupo. R sin Shift: reiniciar conjunto o recorrido. Esc: liberar mouse.<br>La selección para órdenes respeta el límite de piezas; el peso máximo se aplica al agarre manual. La orden en el suelo mueve todas las estructuras seleccionadas. Alt cerca del pin muestra el camino y las mediciones. B prepara la vista previa de un cuerpo que solo puede arrastrar un equipo. Máximo de 2000 piezas en la sala. Selección y carga manual: hasta 2000 piezas / u, ajustables en P.</p></details>
     </div>
         </div>
@@ -1118,7 +1112,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
       <footer class="workshop-footer"><div><p id="workshop-reason"></p><p id="workshop-feedback" role="status" aria-live="polite"></p></div><div class="workshop-footer-actions"><button id="workshop-return" data-ui-sound="ui-back" type="button">Volver a la sala</button><button id="workshop-apply" type="button">Aplicar</button></div></footer>
     </div>
   </section>
-  <aside id="culling-hud" hidden aria-label="Mediciones de renderizado"></aside>
       </div>
       <footer class="tablet-footer"><span id="tablet-subject" hidden></span><span>Rueda · sección</span><span>Shift + rueda · mesa</span><span id="tablet-close-hint">M3 · guardar</span></footer>
     </div>
@@ -1136,13 +1129,14 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
     <header class="settings-header"><div><span class="settings-kicker">Q-bits / a tu manera</span><h2 id="settings-title">Configuración</h2></div><button id="settings-back" data-ui-sound="handled" type="button">← Volver</button></header>
     <div class="settings-grid">
      <div><nav class="settings-tabs" role="tablist" aria-label="Configuración"><button role="tab" data-settings-tab="look" aria-selected="true" aria-controls="settings-fields">Apariencia</button><button role="tab" data-settings-tab="performance" aria-selected="false" aria-controls="settings-fields">Rendimiento</button><button role="tab" data-settings-tab="game" aria-selected="false" aria-controls="settings-fields">Juego</button><button role="tab" data-settings-tab="audio" aria-selected="false" aria-controls="settings-fields">Audio</button><button role="tab" data-settings-tab="keyboard" aria-selected="false" aria-controls="settings-fields">Teclado</button><button role="tab" data-settings-tab="mando" aria-selected="false" aria-controls="settings-fields">Mando</button><button role="tab" data-settings-tab="subtitles" aria-selected="false" aria-controls="settings-fields">Subtítulos</button></nav><div id="settings-fields" role="tabpanel" aria-label="Ajustes"></div></div>
-     <aside class="settings-preview"><div class="settings-preview-frame"><canvas id="settings-preview-canvas" aria-label="Vista previa de un Q-bit girando en una sala blanca"></canvas><span class="settings-preview-label">VISTA PREVIA EN TIEMPO REAL</span></div><div class="settings-preview-footer"><span>Una habitación. Un Q-bit.</span><span id="settings-preview-state">Original</span></div><p class="settings-note">El marcador acompaña a la selección. Colores, trazos, sombras y efectos se muestran aquí con el mismo motor del juego.</p></aside>
+     <aside class="settings-preview"><div class="settings-preview-frame"><canvas id="settings-preview-canvas" aria-label="Vista previa de un Q-bit girando en una sala blanca"></canvas><span class="settings-preview-label">VISTA PREVIA EN TIEMPO REAL</span></div><div class="settings-preview-footer"><span>Escala de resolución</span><span id="settings-preview-state">100 %</span></div><p class="settings-note">El marcador acompaña a la selección. La vista previa muestra los colores, trazos, sombras y bloom de la sala.</p></aside>
     </div>
-    <footer class="settings-footer"><span id="settings-status" role="status"></span><button id="settings-reset" type="button">Restaurar estilo</button><button id="settings-save" data-ui-sound="handled" type="button">Guardar configuración</button></footer>
+    <footer class="settings-footer"><span id="settings-status" role="status"></span><button id="settings-reset" type="button">Restaurar apariencia</button><button id="settings-save" data-ui-sound="handled" type="button">Guardar configuración</button></footer>
    </div>
    <div id="settings-confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="settings-confirm-title"><div class="settings-confirm-card"><h3 id="settings-confirm-title">¿Salir sin guardar?</h3><p>Tienes cambios pendientes en la configuración.</p><div class="settings-confirm-actions"><button id="settings-keep" data-ui-sound="ui-close" type="button">Seguir editando</button><button id="settings-discard" data-ui-sound="ui-close" type="button">Salir sin guardar</button><button id="settings-confirm-save" data-ui-sound="handled" type="button">Guardar y salir</button></div></div></div>
   </section>
-  <script src="assets/js/opening.js?v=20261205-titulo-1" defer></script>
+  <script src="assets/js/frame-clock.js?v=20261207-fixed-60" defer></script>
+  <script src="assets/js/opening.js?v=20261207-fixed-60" defer></script>
   <script src="assets/js/servo-panel.js?v=20261119-marcha-2" defer></script>
   <script src="assets/js/families-ui.js?v=20261122-families-1" defer></script>
   <script src="assets/js/scene-files.js?v=20261203-tubos-3" defer></script>
@@ -1175,6 +1169,6 @@ body:not([data-game-mode='playing']) #opening-status,body[data-transitioning='tr
   </dialog>
   <script src="assets/js/spatial-audio.js?v=20261205-spatial-1" defer></script>
   <script src="assets/js/ui-audio.js?v=20261205-press-2" defer></script>
-  <script src="assets/js/boot.js?v=20261207-rest-1" defer></script>
+  <script src="assets/js/boot.js?v=20261207-fixed-60" defer></script>
 </body>
 </html>

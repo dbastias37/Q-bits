@@ -6,8 +6,7 @@ const assert = require('node:assert/strict');
 const {chromium} = require(process.env.QBITS_PLAYWRIGHT || 'playwright');
 const constructionScene = require('./benchmark-construction.cjs');
 const root = path.resolve(process.argv[2] || '.');
-const harness = fs.readFileSync(path.join(root,'tests/game-harness.cjs'),'utf8');
-const api = harness.match(/const hook = `([\s\S]*?)`;\n  scripts/)[1];
+const api = require('./game-harness.cjs').readGameHook(root);
 const hook = api + '\nwindow.constructionScene=' + constructionScene.toString() + `;
  const prepare=QBitsGame.prepare;
  QBitsGame.prepare=async(...args)=>{await prepare(...args);running=false;window.constructionReady=true;};
@@ -56,11 +55,11 @@ async function run() {
       const sorted=times.slice().sort((a,b)=>a-b);
       const sha=new Uint8Array(await crypto.subtle.digest('SHA-256',pixels));
       return {warmup,samples,times,p95:sorted[Math.ceil(samples*.95)-1],max:sorted.at(-1),
-        steps:after.physics-before.physics,dropped:after.droppedSeconds-before.droppedSeconds,
+        physicsDt:after.physicsDt,steps:after.physics-before.physics,dropped:after.droppedSeconds-before.droppedSeconds,
         pieces:t.scenePartCount(),pixelHash:Array.from(sha,n=>n.toString(16).padStart(2,'0')).join(''),
         colors:new Set(new Uint32Array(pixels.buffer)).size,glError:gl.getError()};
     });
-    assert.deepEqual(errors,[]);assert.equal(result.steps,240);assert.equal(result.dropped,0);
+    assert.deepEqual(errors,[]);assert.equal(result.steps,Math.round(result.samples / (60 * result.physicsDt)));assert.equal(result.dropped,0);
     assert.equal(result.pieces,2000);assert.equal(result.glError,0);assert(result.colors>10);
     console.log(JSON.stringify({browser:browser.version(),...result}));
   } finally { await browser.close(); }

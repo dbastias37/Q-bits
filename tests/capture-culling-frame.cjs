@@ -56,22 +56,20 @@ t.makeGroup(parts);
 const propeller=t.spawnSavedMechanism(t.propellerBlueprintTemplate(),t.V(-1,1,1));
 if(!propeller)throw Error('Missing propeller fixture');
 const flight=t.flightForGroup(propeller);flight.enabled=true;flight.phase=0;
-function capture(name,enabled,{style='clean',shadows='soft',observer=false}={}){
- const settings=sandbox.QBitsPreferences.defaults();settings.style=style;settings.shadows=shadows;settings.culling=enabled;settings.resolution=100;settings.sampling=1;settings.profiles.psx.jitter=100;settings.profiles.psx.dither=0;settings.profiles.psx.bits=8;t.applyPreferences(settings);
- t.cullingLab.stats=true;t.cullingLab.observer=observer;
+function capture(name,enabled,{shadows='soft'}={}){
+ const settings=sandbox.QBitsPreferences.defaults();settings.shadows=shadows;settings.resolution=100;settings.sampling=1;if(t.setTestCulling)t.setTestCulling(enabled);else settings.culling=enabled;t.applyPreferences(settings);
+ (t.cullingProbe||t.cullingLab).stats=true;
  gl.viewport(0,0,width,height);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.clearColor(.93,.95,.94,1);
  gl.uniform1f(locations.get('uAspect'),width/height);
  t.renderScene(1000);
- snapshots.push({name,culling:enabled,observer,style,shadows,parts:t.groups.reduce((n,g)=>n+g.parts.length,0),bodies:t.groups.length,metrics:{...t.cullingLab.last},commands});commands=[];
+ snapshots.push({name,culling:enabled,shadows,parts:t.groups.reduce((n,g)=>n+g.parts.length,0),bodies:t.groups.length,metrics:{...(t.cullingProbe||t.cullingLab).last},commands});commands=[];
 }
-for(const shadows of ['off','soft','sharp'])for(const style of ['clean','psx']){
- const name=style+'-'+shadows;capture(name+'-off',false,{style,shadows});capture(name+'-on',true,{style,shadows});
+for(const shadows of ['off','soft','sharp']){
+ const name='clean-'+shadows;capture(name+'-off',false,{shadows});capture(name+'-on',true,{shadows});
 }
 for(const phase of [Math.PI/4,Math.PI/2,Math.PI*.83]){
  flight.phase=phase;const name='propeller-'+phase.toFixed(2);capture(name+'-off',false);capture(name+'-on',true);
 }
-// The observer renders from outside but retains the original player's frustum.
-capture('observer-off',false,{observer:true});capture('observer-on',true,{observer:true});
 // A selected body may be outside the view while its screen-space marker is
 // still visible. Compare actual pixels, including the marker at the bottom.
 t.clearNarrativeScene();Object.assign(t.story,{ready:true,mode:'playing',scene:'lab',phase:'idle'});

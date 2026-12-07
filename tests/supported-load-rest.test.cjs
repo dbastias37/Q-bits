@@ -8,7 +8,7 @@ function lab(){
  t.clearNarrativeScene();
  Object.assign(t.story,{ready:true,started:true,scene:'lab',mode:'playing',phase:'idle'});
  sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;
- t.applyPreferences({physicsHz:60});
+ assert.equal(t.getPhysicsStep(),1/60);
  return game;
 }
 

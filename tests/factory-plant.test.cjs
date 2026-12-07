@@ -86,9 +86,7 @@ function verifyPlantRoute(hz) {
   assert.equal(JSON.stringify(t.getWorkshopProfile()), originalWallet);
 }
 test('the autonomous plant carries all issued IDs through the native machines and settles three HUB receipts', () => verifyPlantRoute());
-for (const hz of [60,120,240]) {
-  test('the production rail and HUB complete all three receipts at '+hz+' Hz', () => verifyPlantRoute(hz));
-}
+test('the production rail and HUB complete all three receipts at 60 Hz', () => verifyPlantRoute(60));
 
 test('a rack with no charged spare waits for real charge before sending its drone', () => {
   const { t, api, f } = openPlant();

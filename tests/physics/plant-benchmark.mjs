@@ -5,11 +5,10 @@ import {fileURLToPath} from 'node:url';
 import {openLab, useEngine} from './engine-fixture.mjs';
 
 const engine = process.argv[2];
-const hz = 240, dt = 1/hz, warmup = 5*hz, samples = 8*hz;
+const hz = 60, dt = 1/hz, warmup = 5*hz, samples = 8*hz;
 if (engine) {
   assert(['cannon', 'jolt'].includes(engine));
   const game = openLab(), {t, api} = game;
-  t.applyPreferences({physicsHz:hz});
   Object.assign(t.story, {started:false, mode:'menu'});
   assert(api.factory.open());
   const backend = await useEngine(game, engine);

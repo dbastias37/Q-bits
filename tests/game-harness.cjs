@@ -3,6 +3,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+function readGameHook(root) {
+  const file=path.join(root,'tests/game-hooks.js');
+  if(fs.existsSync(file))return fs.readFileSync(file,'utf8');
+  // Historical checkouts kept the browser hook inline in the Node harness.
+  const old=fs.readFileSync(path.join(root,'tests/game-harness.cjs'),'utf8');
+  const match=old.match(/const hook = `([\s\S]*?)`;\n  scripts/);
+  if(!match)throw Error('Missing game hook in '+root);
+  return match[1];
+}
+const hook=readGameHook(path.join(__dirname,'..'));
 let contactModule;
 module.exports = function createGame(options = {}) {
   const root = path.join(__dirname, '..');
@@ -97,112 +107,11 @@ module.exports = function createGame(options = {}) {
   if (fs.existsSync(gameFile)) {
     const wheelFile=path.join(root,'assets/js/radial-menu.js');
     scripts = [fs.readFileSync(path.join(root, 'assets/js/cannon.min.js'), 'utf8'),
-      ...(fs.existsSync(wheelFile)?[fs.readFileSync(wheelFile,'utf8')]:[]), fs.readFileSync(path.join(root,'assets/js/rotor-power.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-reconfiguration.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/progression.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-automation.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-production.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/workshop.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/contact-sensors.js'),'utf8'), ...['furniture-models','charging-rack','linear-rail','tablet-model','tablet-view','context-menu','mechanism-directory','reservoir-model','organizers','families','families-ui','workshop-panel','robot-arm-panel','conveyor-panel','assembler','servo-panel','battery-liquid','propeller-power','route-geometry','trajectory-model','trajectory-drive','trajectory-controller','trajectory-runtime','trajectory-panel','diagnostics','play-benchmark','touch-navigation'].filter(n=>fs.existsSync(path.join(root,'assets/js/'+n+'.js'))).map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), ...['controls','subtitles','dialogue-timing','guide-audio','footsteps','join-audio','selection-hud','preferences','graphics','culling','settings'].map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), fs.readFileSync(gameFile, 'utf8')];
+      ...(fs.existsSync(wheelFile)?[fs.readFileSync(wheelFile,'utf8')]:[]), fs.readFileSync(path.join(root,'assets/js/rotor-power.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-reconfiguration.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/progression.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-automation.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/campaign-production.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/workshop.js'),'utf8'), fs.readFileSync(path.join(root,'assets/js/contact-sensors.js'),'utf8'), ...['furniture-models','charging-rack','linear-rail','tablet-model','tablet-view','context-menu','mechanism-directory','reservoir-model','organizers','families','families-ui','workshop-panel','robot-arm-panel','conveyor-panel','assembler','servo-panel','battery-liquid','propeller-power','route-geometry','trajectory-model','trajectory-drive','trajectory-controller','trajectory-runtime','trajectory-panel','diagnostics','play-benchmark','touch-navigation'].filter(n=>fs.existsSync(path.join(root,'assets/js/'+n+'.js'))).map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), ...['controls','subtitles','dialogue-timing','guide-audio','footsteps','join-audio','selection-hud','frame-clock','preferences','graphics','culling','settings'].map(n=>fs.readFileSync(path.join(root,'assets/js/'+n+'.js'),'utf8')), fs.readFileSync(gameFile, 'utf8')];
   } else {
     scripts = [...fs.readFileSync(path.join(root, 'index.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
   }
   if (fs.existsSync(gameFile)) scripts.splice(scripts.length-1,0,...['crawler-track','tread-press','campaign-supply','factory-passage','mentor-tutorial','automation-missions','mission-workshop','mission-workshop-panel','tablet-store','lab-room','ceiling-feeder','delivery-hub','dodecahedron-fx','mineral-farm','pneumatic-tubes','tube-planner','inventory-view','save-games'].map(name=>fs.readFileSync(path.join(root,'assets/js/'+name+'.js'),'utf8')));
-  const hook = `window.__testGame={
-    getFactoryPlant:()=>factoryPlant,batteryFlights,startBatteryService,openFactoryPlant,playFactoryPlant,pauseFactoryPlant,leaveFactoryPlant,
-    presses,pressPreview,pressInstall,pressLoad,pressControl,takePressWinch,stowWinch,dropWinch,looseWinches,gripWinch,takePocketWinch,aimLooseWinch,tickLooseWinches,getHeldWinch:()=>heldWinch,pressUse,pressDraw,farmWallHit,
-    crawlerTracks,crawlerOwners,crawlerCommand,crawlerExpand,crawlerLayout,crawlerAdd,crawlerClose,crawlerRelease,crawlerChoices,crawlerChassisRecipe,crawlerFrame,crawlerMenuItem,openCrawlerEditor,closeCrawlerEditor,crawlerStep,drawCrawlerTracks,getCrawlerEditor:()=>crawlerEditor, getPocket:()=>playerPocket,farmPocketReceiveQbit,
-    railGuides,railCars,railCarFor,railGuideFor,railFrame,railSet,railCommand,railLoad,railDock,railUndock,railStand,railExtend,railSplit,railMountCandidates,railMountSnap,railUnmount,railWorkshopMake,railMenu,railSettingsMenu,railTick,restoreLabCargo,deleteCargo,
-    chargingRacks,rackGroups,createChargingRack,rackInsert,rackStartEject,rackEject,rackUpgrade,rackInteraction,aimChargingRack,drawChargingRacks,rackPowerStatus,
-    tubeInstall,tubeBuyLot,tubeTick,tubeAim,tubeDraw,tubeOpenPlanner,tubeLines,tubeSnapshot,tubeRestore,tubeClear,tubeCandidate,tubeRidePose,
-    openTabletStore,storeSnapshot,buyStoreOffer,storePackedItem,
-    ...(typeof directoryInstances==='function'?{directoryInstances,directoryRoomView,refreshDirectory,runDirectoryCommand}:{}),
-    ...(typeof farmWallPreview==='function'?{farmWallPreview,farmDesignateWall,farmWallPoint}:{}),
-    ...(typeof farmWallInsertWorker==='function'?{farmWallInsertWorker,farmWallDock,farmWallCollect,farmWallSetAutomatic}:{}),
-    ...(typeof farmPocketSelect==='function'?{farmPocketSelect,farmPocketPrepareMechanism,farmPocketReceiveOre}:{}),
-    ...(typeof farmPickupPose==='function'?{farmPickupPose,farmPickupFlights}:{}),
-    ...(typeof transferStorage==='function'?{transferStorage,openStorage,farmPocketRender,storeWorldFamily}:{}),
-    cancelUnitCreation,
-    farmCameraView,farmBeginZone,farmBeginStation,farmUpgrade,farmSelectOre,farmHandMove,farmReserved,farmBeds,getFarmZone:()=>mineralZone,
-    farmBegin,farmDesignate,farmChooseOrder,farmTick,farmPick,farmDrop,farmSell,farmDeposit,farmStartCycle,farmMenu,farmHit,farmMouse,farmDraw,farmTrayPoint,farmLocked,farmWithdraw,runNavigationJobs,getFarm:()=>mineralFarm,getFarmWork:()=>farmWork,getFarmFormation:()=>farmFormation,getFarmHand:()=>farmHand,feederPlacementIssue,newHubTray,dispatchHubLoad,missionInitShop,missionCheckpoint,missionGoal,missionNextContract,missionStartChallenge,missionLeaveChallenge,missionStorePlan,missionRememberPlan,missionLedgerEvent,missionConfigureOrder,missionProductForSource,missionConfirmShelf,missionPrice,missionEquipment,missionTrackStalls,missionDeactivate,missionAttachMentor,missionRender,
-    enterAutomationMission,missionSnapshot,missionRequestMaterial,missionInventory,missionPrepare,missionConfirmPlacement,missionCanPrepare,missionRecipe,missionStartAttempt,missionStopAttempt,missionRestoreCheckpoint,missionRestoreSnapshot,missionSave,missionTick,missionStartDemo,missionRepeatSolo,missionInitUI,missionHubIssue,missionReward,missionDelivered,missionEmit,missionObserve,missionCompleteBuilds,selectConveyorLine,conveyorWholeLineSelected,drawSelectedConveyorArrows,
-    getMission:()=>automationMission,getMentor:()=>missionMentor,getMissionShop:()=>missionShop,getMissionPending:()=>missionPending,
-    room,configureRoom,roomWalls,
-    ...(typeof hubTrays==='undefined'?{}:{hubTrays,createHubTray,updateHubPlacement,startHubOrder,resetHubOrder,hubLoad,hubInspect,toggleHubTray,tickDeliveryHub,drawDeliveryHub,aimHub,openHubMenu,hubProducts,hubRecordSignature,hubLiveSignature,restoreDeliveryHub,serializeDeliveryHub,applyHubProductMaterial}),
-    ceilingFeeders,feederDrops,createCeilingFeeder,configureFeeder,removeCeilingFeeder,tickCeilingFeeders,serializeCeilingFeeders,aimCeilingFeeder,drawCeilingFeeders,
-    assemblerBlueprintTemplate,assemblerStations,assemblerAt,assemblerAction,assemblerForward,assemblerReverse,assemblerPlanRecipe,installAssemblerPlans,assemblerPocket,assemblerChamber,assemblerFeed,assemblerStatus,assemblerOriginals,extendAssembler,showAssemblerMenu,updateAssemblerPanel,tabletMechanism,
-    cutterRuns,defaultCutterConfig,validCutterConfig,cutterBlueprintTemplate,canAdaptCutter,adaptCutter,cutterPose,cutterBeam,cutterInputPlan,cutterOutputPoses,setCutterEnabled,tickCutters,showCutterMenu,drawCutters,gameBatteryCapacity,
-    beginOpeningSupply,tickOpeningSupply,requestOpeningCompanion,returnOpeningCompanion,recoverOpeningCompanion,openingDestinations,openingStableAt,openingSupply,openingPayload,openingOwnsPart,hideStoryDialogue,beginFactoryPassage,tickFactoryPassage,finishCampaignLevel,storyOnGrab,openingResetPrompt,showLevelSelector,openingProtected,inputLabel,modalReadingActive,guideNarrationPaused,openFloorOrders,connectMenu,passagePayload,openingFloorHeight,drawFactoryPassage,requestOpeningCompanion,readyQuestion,
-    getTrajectorySystem,trajectoryPanelSnapshot,trajectoryPanelAction,openTrajectoryPanel,closeTrajectoryPanel,trajectoryWorldClick,finishTrajectoryDraft,cancelTrajectoryDraft,trajectoryPose,trajectoryAnchor,onTrajectoryPartChanged,removeTrajectoryAdaptation,trajectoryObstacle,startTrajectoryFollower,stepTrajectoryFollower,stopTrajectoryFollower,drawTrajectories,getTrajectoryDraft:()=>trajectoryDraft,getTrajectoryPanel:()=>trajectoryPanel,
-    ...(typeof groupIntoFamilies==='function'?{families,createFamily,groupIntoFamilies,familyInventoryCount,serializeFamilies,restoreFamilies,splitFamily,mergeFamilies,beginFamilyPlacement,updateFamilyPlacement,confirmFamilyPlacement,cancelFamilyPlacement,getFamilyPlacement:()=>familyPlacement,updateFamilies,clearFamilies,openFamilyMenu,drawFamilies,drawFamilyGlass,drawFamilyPlacement,familyEffects}:{}),
-    ...(typeof grabFamily==='function'?{grabFamily,removeFamily,aimFamily}:{}),
-    ...(typeof beginContainerPacking==='function'?{beginContainerPacking}:{}),
-    ...(typeof startFamilyGrouping==='function'?{startFamilyGrouping,advanceFamilyGrouping,cancelFamilyGrouping,getFamilyGroupingJob:()=>familyGroupingJob}:{}),
-    saveStore,saveSession,saveCurrentGame,continueSavedGame,newSavedGame,showSavedGames,refreshSavedGames,requestNewSavedGame,closeSavedGames,autosaveGame,
-    getPhysicsStep:()=>FIXED_STEP,
-    drawPreviewReference:(parts,center,q,scale)=>{for(const part of parts){const mesh=unitMeshes[part.shape],p=add(center,q.vmult(mul(V(...part.p),scale))),rotation=q.mult(shelfQuaternion(part.q));bindGeometry(mesh.buffer);gl.uniform1f(uniforms.uKind,5);setPose(p,rotation,V(CUBE_SIZE*scale,CUBE_SIZE*scale,CUBE_SIZE*scale));tint(...(part.mood.externalBattery?[.38,.62,.66,1]:part.shape==='cube'?[.3,.34,.35,1]:[.58,.61,.61,1]));submitDraw(gl.TRIANGLES,0,mesh.count);}},
-    ...(typeof beginStagedDisassembly==='function'?{beginStagedDisassembly,updateDisassembly,drawDisassembly,disassemblyJobs,pendingDisassemblyCount,scenePartCount,serializeDisassembly,restoreDisassembly,drawShelfContents,shelfPreviewMesh,buildPreviewMesh,drawPreviewMesh,clearDisassembly}:{}),
-    ...(typeof mechanicalTopologyIndex==='function'?{mechanicalTopologyIndex,conveyorContactIndex,invalidateConveyorContacts,conveyorContactLoads,conveyorFrictionPairs,conveyorContactMap,setStepCache:value=>{mechanicalStepCache=value;}}:{}),
-    ...(typeof connectServoTips==='function'?{restartMechanism,servoMarches,startServoMarch,stopServoMarch,servoMarchFor,servoMarchMembers,servoMarchAction,servoMarchSnapshot,connectServoTips,configureServo,startServo,servoAngle,rotorEndpoint,servoBlueprintTemplate,prepareServoPart,findServoSnap,drawServoGuides}:{}),
-    beginPowerCable,cancelPowerCable,powerDraftMaterials,finishPowerCable,addPowerCableMaterial,recoverPowerCable,powerSurfaceRoute,powerCircuitRoute,powerRibbonCaches,powerCableClick,powerTargetText,powerInspectionAvailable,powerAimPort,powerAimCable,powerSurfaceAim,powerMaterialGroups,openPowerCableMenu,openPowerReservoirMenu,powerSecondary,drawPowerReservoirs,drawPowerCables,getPowerDraft:()=>powerDraft,
-    spendGripperEnergy,conveyorSpendTraction,powerReservoirs,powerCables,POWER_RESERVOIR_CAPACITY,powerReservoirPlacement,createPowerReservoir,removePowerReservoir,powerPort,powerCableLimit,powerCablePath,powerCableLength,powerCableBlocked,refreshPowerCable,connectPowerCable,extendPowerCable,reroutePowerCable,removePowerCable,updatePowerNetwork,getCableSupply,serializePowerNetwork,restorePowerNetwork,clearPowerNetwork,
-    flightStates,propellerBladePose,propellerSocket,propellerBonds,propellerLayout,propellerModules,findPropellerSnap,propellerBlueprintTemplate,flightForGroup,flightConfig,configureFlight,flightSnapshot,startFlight,stopFlight,updateFlights,tickFlightSensors,propellerVisualPose,flightPanelAction,updateFlightPanel,
-    ...(typeof conveyorSurfacePoses==='function'?{conveyorSurfacePoses,conveyorSurfaceContact,conveyorPathPoses,conveyorEnsureSurfaces,conveyorRemoveSurfaces,conveyorPortGeometryValid}:{}),
-    ...(typeof drawConveyors==='function'?{drawConveyors}:{}),
-    ...(typeof conveyorBlueprintTemplate==='function'?{conveyorBlueprintTemplate}:{}),
-    ...(typeof detachConveyorModule==='function'?{detachConveyorModule,runningConveyorForGroups,conveyorForPart}:{}),
-    ...(typeof conveyorTopology==='function'?{conveyorTopology,conveyorComponentBodies,conveyorComplete,updateConveyors,rigidHiddenFaces,passiveConveyorRollers,virtualizeConveyor,materializeConveyor,syncVirtualConveyors,virtualConveyorCandidates,virtualConveyorVisualPose}:{}),
-    ...(typeof createConveyor==='function'?{conveyors,createConveyor,conveyorForGroup,conveyorRotors,conveyorStatus,conveyorReadLoad,configureConveyor,startConveyor,stopConveyor,serializeConveyors,restoreConveyors,conveyorTemplate,restoreConveyorTemplate,clearConveyors,pruneConveyors}:{}),
-    ...(typeof conveyorSurfacePoses==='function'?{conveyorSurfacePoses}:{}),
-    ...(typeof conveyorPanelAction==='function'?{conveyorPanelAction,conveyorPanelSnapshot,joinCompletedConveyorBlueprint,conveyorBlueprintPlacement,conveyorPortWorld,builtInMechanismRecipes,alphaSceneSnapshot,restoreAlphaScene,clearAlphaScene}:{}),
-    conveyorSupportReady,conveyorBlueprintTemplate,robotArmBlueprintTemplate,placeMechanismBlueprint,mechanismBlueprintShape,completeMechanismBlueprint,mechanismRecordParts,showSavedShapes,updateAlphaPanel,cancelBlueprint,copySavedMechanism,
-    pruneRobotArms,robotArms,robotGrips,copyGripperConfig,validGripperConfig,configureGripper,gripperGrab,releaseGripper,gripperMatches,gripperFormSignature,gripperFaceDistance,robotArmForGroup,createRobotArm,registerRobotArm,configureRobotArm,teachRobotArmPose,jogRobotArm,startRobotArm,stopRobotArm,robotArmStatus,robotArmRotors,robotReadPose,robotTargetError,serializeRobotArms,restoreRobotArms,robotArmTemplate,restoreRobotArmTemplate,newCargo,
-    gripperCheck,robotPowerProblem,robotJointReduction,rotorPowerDescription,switchPanelTab,robotPanelSnapshot,robotPanelAction,updateRobotArmPanel,drawGripperMark,drawRobotArmLights,drawRobotPoseDraft,robotArmSignal,robotKinematics,robotKinematicSample,solveRobotPose,updateRobotPoseDraft,getRobotPoseDraft:()=>robotPoseDraft,
-    ...(typeof robotNearbyPickup==='function'?{robotNearbyPickup,gripperNearby,updateRobotArms}:{}),
-    shelves,shelfModel,shelfSnapshot,shelfSelectionPlan,shelfPlacementValid,shelfCellPoint,createShelf,beginShelfPlacement,updateShelfPlacement,confirmShelfPlacement,cancelShelfPlacement,aimShelf,openShelfMenu,storeShelfSelection,withdrawShelf,deleteShelf,requestDeleteShelf,serializeShelves,restoreShelves,clearShelves,drawShelves,getShelfPreview:()=>shelfPreview,
-    openWorkshopPanel,closeWorkshopPanel,workshopPanelSnapshot,workshopPanelInspect,getWorkshopPanel:()=>workshopPanel,
-    onWorkshop,aimWorkshop,removeWorkshop,
-    landingProjection,updateGrab,safeGripSweep,safeGripRotation,storyWall,rayPuzzleBox,wallAim,openWallOrganization,
-    workshopBodyPreview,workshopBodyApply,previewWorkshopBody,applyWorkshopBody,
-    batteryWorkshopCheck,createExternalBattery,restoreExternalBattery,toggleExternalBattery,externalBatteryPack,externalBatteryPackInfo,showWorkshopBatteries,showExternalBatteryMenu,showExternalBatteryGuide,
-    batteryVisualPacks,drawBatteryOpaque,drawBatteryGlass,drawBatteriesTransparent,drawGroupSolid,drawBox,
-    updateBatteryLiquids,resetBatteryLiquids,batteryLiquidDebug,
-    ...(typeof livePartSelection==='function'?{livePartSelection,markAssemblyPart,editMarkedParts}:{}),
-    selectionHudSnapshot,selectFromHud,initSelectionHud,updateSelectionHud,onPhysicalKeyDown,onPhysicalKeyUp,keyboardInput,dispatchControlAction,pollGamepadInput,resetGameInputs,gameInputActive,getInputState:()=>({gamepadActive,hudInputActive,gamepadMove:[...gamepadMove]}),setMultiSelection:value=>{multiSelection=value},selectionGroups,drawSelectionMarker,drawWideLines,visualResolution,visualFrameDue,applyPreferences,renderSettingsPreview,initSettingsScreen,getVisuals:()=>visuals,getSettingsScreen:()=>settingsScreen,
-    setSceneAuthoringActive:value=>{sceneAuthoringActive=!!value},dodecaSandbox,effectiveWorkshopProfile,awardDodecaDelivery,awardDodecaMission,updateDodecaWallet,purchaseDodecaUnlock,selectDodecaNeon,dodecaTorqueProgress,showWorkshopResearch,getDodecaFX:()=>dodecaFX,
-    getWorkshopProfile:()=>workshopProfile,setWorkshopProfile:value=>{workshopProfile=value},getWorkshopBench:()=>workshopBench,contactStates,
-    awardWorkshopCredits,setupWorkshop,openWorkshopMenu,applyWorkshopUpgrade,purchaseWorkshopResearch,linkContactSensor,unlinkContactSensor,tickContactSensors,sensorContactActive,sensorConfig,sensorReading,sensorBeam,showSensorMenu,workshopTarget,drawWorkshop,
-    setupProduction,tickProduction,productionForces,productionIntervention,productionObjective,startProduction,resetProduction,openProductionMenu,
-    setupAutomation,tickAutomation,automationObjective,automationIntervention,tickCampaign,campaignTorqueCap,
-    chapters,LEVELS,beginReconfiguration,reconfigurationInput,tickReconfiguration,setupReconfiguration,reconfigurationObjective,showCodex,closeCodex,catalogueRecipe,rememberCatalogueRecipe,groupWorkUnits,showCampaignResults,
-    savedMechanisms,mechanismSnapshot,mechanismGroups,mechanismPartCount,savedMechanismValid,saveMechanism,spawnSavedMechanism,persistMechanisms,loadSavedMechanisms,mechanismsExportData,importMechanismsData,serializeRotorState,restoreRotorState,clearPuzzleScene,startPuzzle,leavePuzzle,
-    beginCampaignLevel,beginIntro,showMain,hideStoryDialogue,
-    aimQubit,planRoute,planCargoPath,startRoute,stopRoute,
-    stepPhysics:stepSimulation, // compatibility alias to the production pipeline
-    stepPhysicsOnly:stepPhysics,stepSimulation,stepLogic,advanceSimulation,resetSimulationClock,simulationSuspended,
-    getTickState:()=>({physicsAccumulator:accumulator,logicAccumulator,simTime,physicsDt:FIXED_STEP,logicDt:LOGIC_DT,...tickStats}),
-    groups,cargos,V,Q,world,story,bounds,
-    ...(typeof drawRigidOutline==='function'?{drawRigidOutline,drawOutline,drawStructureOutlines,blockPose,moodVisualPose}:{}),
-    ...(typeof rotatedGroupBounds==='function'?{rotatedGroupBounds,collisionPoseBounds,collisionEntry,gripPenetration,gripTranslationContact,gripTranslatedDepth}:{}),
-    ...(typeof rigidGroupsOverlap==='function'?{rigidCollisionParts,rigidGroupsOverlap}:{}),...(typeof physicalCollisionParts==='function'?{physicalCollisionParts}:{}),stabilizeRotors,poses,corners,drawQubits,drawCargos,drawStoryWorld,drawStoryGlass,updateTarget,updateSpeech,updateStoryMarker,
-    measureEncounterBubbles,placeEncounterBubble,addEncounterBubble,encounterBubbles,
-    findSnap,weld,makeFragments,detachPart,validPose,physicalGroupPoses,physicalGroupBounds,conveyorGroupSurfaces,settings,spawnQubit,creationShape,updateAlphaHUD,
-    rotors,rotorPart,couplerTip,rotorForGroup,rotorForPart,rotorGroups,rotorConnectedGroups,connectRotorTips,configureRotor,disconnectRotor,refreshRotors,spawnRotor,findRotorSnap,updateRotorMotors,allocateUnitId,rotorPowerState,prepareRotorPower,updateRotorPower,updateMoods,mechanismDefaults,
-    rotorSets,selectedRotors,rotorSetFor,activeRotorSet,rotorSetMembers,createRotorSet,renameRotorSet,dissolveRotorSet,configureRotorSet,selectRotorSet,toggleRotorSelection,clearRotorSelection,controlRotors,serializeRotorSets,restoreRotorSets,
-    externalBatteryState,isExternalBattery,externalBatteryCapacity,externalBatteryCells,externalBatterySummary,externallyPoweredInternalIds,gameBatteryCapacity,rechargeExternalBatteries,
-    mechanismPowerScope,setMechanismPower,quickMechanismPower,
-    unitProfile,unitFaces,unitGroundHeight,isTBit,normalizeUnitShape,rayPart,obbOverlap,drawUnitMesh,drawUnitOutline,
-    touchingUnitFaces,findConvexSnap,duplicateSelection,saveLab,enterLab,rememberLab,updateCooling,createCooler,
-    hydrateLabSnapshot,captureLabRuntime,restoreLabRuntime,
-    walkingAudioGroups,recordHaulFootstep,updateHauling,rollPoseAt,updateRoutes,makeRollSegment,savedShapeValid,saveShape,savedShapes,blueprintTargets,
-    placeBlueprint,activateBlueprint,nearBlueprint,updateBlueprints,blueprints,importShapesData,drawAlpha,
-    setHeld:value=>{held=value},setSelected:value=>{selected=value},getSelected:()=>selected,
-    setLook:value=>{if(value.camera)camera.splice(0,3,...value.camera);if(value.yaw!==undefined)yaw=value.yaw;if(value.pitch!==undefined)pitch=value.pitch},getCommandState:()=>commandState,handleSecondary,
-    puzzle,getLook:()=>({yaw,pitch,camera:[...camera]}),setMarquee:value=>{marquee=value},
-    alphaSettings,assemblyValid,...(typeof assemblyPartsOverlap==='function'?{assemblyPartsOverlap}:{}),drawCreationPlacement,startCreationTool,beginCreationPlacement,updateCreationPlacement,confirmCreationPlacement,creationSurfaceAim,getCreationPreview:()=>creationPreview,setPreferences:patch=>{Object.assign(savedPreferences,patch);},conveyorPortWorld,conveyorBlueprintPlacement,
-    quickCatalogue,quickSingleRecord,spawnQuickElement,initUnitRadial,openUnitRadial,closeUnitRadial,handleKeyUp,getUnitRadial:()=>unitRadial,
-    radialOpen,unitRadialAllowed,storySuspended,onCanvasMouseDown,onCanvasMouseUp,pause,getSimTime:()=>simTime,
-    makeGroup,worldParts,addQubit,removeGroup,orientations,clearNarrativeScene,rollGeometry,beginHaul,stopHaul,assignCrew,
-    navigationJobs,runNavigationJobs,updatePosture,handleKey,handleWheel,grabQubit,releaseQubit,
-    menuFocus,mechanismsUnlocked,mechanismsAvailable,creationChoiceAllowed,saveStoryProgress,showRotorRotation,showRotorSide,updateMechanismPanel,
-    heldFocus,heldInspectionStrength,updateHeldFocus,updateMoodCallout,updateMoodSelection,project,screenRay,
-    cullingLab,renderVisibility,renderCounts,visibilityFrustum,renderGroupRadius,renderGroupVisible,renderShadowVisible,beginVisibilityFrame,toggleCulling,toggleCullingObserver,toggleCullingStats,startCullingBenchmark,cancelCullingBenchmark,advanceCullingBenchmark,renderScene,focusPass,ensureFocusPass,disableFocusPass,resize,
-    posture,position,keys,canvas,storyWorld,EYE_HEIGHT,frame,sceneFade,tickSceneFade,tickStory,storyInput,wakeUp,renderDialogue,advanceDialogue,resumeGame,openPauseMenu,storyLookAllowed,getHeld:()=>held,
-    setRunning:value=>{running=value}};`;
   scripts = scripts.map(source => {
     if (!source.includes('function beginCampaignLevel(')) return source;
     if(options.gameSource)source=options.gameSource;
@@ -258,3 +167,5 @@ module.exports.commandButton = function commandButton(doc, match) {
   }
   return find(doc.getElementById('command-actions'));
 };
+
+module.exports.readGameHook=readGameHook;

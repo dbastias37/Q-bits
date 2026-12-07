@@ -60,8 +60,8 @@ test('offscreen culling reduces submitted geometry without changing a powered me
   const runs = [];
   for (const enabled of [false, true]) {
     const game = fixture(), {t} = game;
-    t.getVisuals().culling = enabled;
-    t.cullingLab.stats = true;
+    t.setTestCulling(enabled);
+    t.cullingProbe.stats = true;
     t.addQubit([0, .5, -3]);
     const rotor = t.spawnRotor(t.V(0, .4, 3), {mount: 'fixed'});
     assert(t.configureRotor(rotor, {enabled: true}));
@@ -73,7 +73,7 @@ test('offscreen culling reduces submitted geometry without changing a powered me
     const after = [rotor.aId, rotor.bId].map(id => t.rotorPart(id).part.mood.energy);
     assert(after.every((value, i) => value < before[i]), 'the unseen motor still pays its energy cost');
     assert.equal(rotor.enabled, true);
-    runs.push({state: snapshot(t), render: {...t.cullingLab.last}});
+    runs.push({state: snapshot(t), render: {...t.cullingProbe.last}});
   }
   assert.deepEqual(runs[1].state, runs[0].state);
   assert(runs[1].render.calls < runs[0].render.calls);
@@ -130,16 +130,16 @@ test('propeller visual vertices remain inside the culling bound throughout a ful
 test('an offscreen object keeps its sharp shadow when the projected shadow is visible', () => {
   const {t} = fixture();
   t.getVisuals().shadows = 'sharp';
-  t.cullingLab.stats = true;
+  t.cullingProbe.stats = true;
   t.setLook({camera: [0, 1, 0], pitch: -.55});
   const group = t.addQubit([0, 3, -2]);
   t.beginVisibilityFrame();
   assert.equal(t.renderGroupVisible(group), false);
   assert.equal(t.renderShadowVisible(group), true);
   t.renderScene();
-  assert.equal(t.cullingLab.last.hiddenPieces, 1);
+  assert.equal(t.cullingProbe.last.hiddenPieces, 1);
   assert.equal(t.renderVisibility.shadowGroups, 1);
-  assert(t.cullingLab.last.triangles > 12, 'the room and projected shadow are submitted');
+  assert(t.cullingProbe.last.triangles > 12, 'the room and projected shadow are submitted');
 });
 
 test('a selected offscreen body keeps its screen-space marker when the marker enters the screen', () => {
@@ -155,11 +155,11 @@ test('a selected offscreen body keeps its screen-space marker when the marker en
   const bb = t.bounds(group), anchor = t.project(t.V(bb.center.x, bb.max.y + .025, bb.center.z));
   assert(anchor.y > 720 && anchor.y - 32 < 720, 'the screen-space marker crosses the lower screen edge');
   const markerDraws = () => draws.filter(draw => draw.kind === 3 && draw.count === 24);
-  t.getVisuals().culling = false;
+  t.setTestCulling(false);
   draws.length = 0;
   t.renderScene();
   assert.equal(markerDraws().length, 1, 'the four-edge selection marker is drawn with culling off');
-  t.getVisuals().culling = true;
+  t.setTestCulling(true);
   draws.length = 0;
   t.renderScene();
   assert.equal(markerDraws().length, 1, 'culling the body must not remove its visible marker');
@@ -182,109 +182,26 @@ test('visibility refreshes immediately after a moving body or a rapid camera tur
   t.renderVisibility.active = false;
 });
 
-test('Numpad7 ignores repeat and text editing, honors a custom binding, and does not use Digit7', () => {
+test('former diagnostic keys leave fixed culling and gameplay active, and still honor custom mappings', () => {
   const game = fixture(), {t, sandbox} = game;
-  press(game, 'Numpad7', {repeat: true});
-  assert.equal(t.cullingLab.observer, false);
-  press(game, 'Numpad7', {target: {tagName: 'INPUT'}});
-  press(game, 'Digit7');
-  assert.equal(t.cullingLab.observer, false);
-  press(game, 'Numpad7', {key: 'Home'}); // NumLock off still uses the physical key code.
-  assert.equal(t.cullingLab.observer, true);
-  press(game, 'Numpad7', {repeat: true});
-  assert.equal(t.cullingLab.observer, true);
-  press(game, 'Numpad7');
-  assert.equal(t.cullingLab.observer, false);
+  for(const code of ['Slash','Numpad7','Numpad8','Numpad9']){
+    press(game, code);
+    t.beginVisibilityFrame();
+    assert.equal(t.renderVisibility.enabled, true);
+    assert.equal(t.cullingProbe.stats, false);
+  }
   const preferences = P.defaults();
   preferences.controls.keyboard.bindings.forward = 'Numpad7';
   t.applyPreferences(preferences);
   sandbox.document.pointerLockElement = t.canvas;
   press(game, 'Numpad7');
-  assert.equal(t.cullingLab.observer, false);
+  assert(!t.simulationSuspended());
   assert(t.keys.has('KeyW'), 'custom forward mapping takes precedence');
-});
-
-test('observer draws from an external camera while visibility and gameplay rays stay with the player', () => {
-  const {t, draws} = fixture();
-  t.addQubit([0, 1.68, -3]);
-  t.addQubit([0, 1.68, 3]);
-  t.cullingLab.stats = true;
-  t.renderScene();
-  const beforeLook = t.getLook(), beforeRay = t.screenRay(640, 360), hidden = t.cullingLab.last.hiddenPieces;
-  assert(t.toggleCullingObserver());
-  draws.length = 0;
-  t.renderScene();
-  assert.deepEqual(t.getLook(), beforeLook);
-  assert.deepEqual(t.screenRay(640, 360), beforeRay);
-  assert.equal(t.cullingLab.last.hiddenPieces, hidden);
-  assert.notDeepEqual(draws[0].eye, beforeLook.camera);
-  assert.equal(t.renderVisibility.active, false);
-  assert.equal(t.cullingLab.renderView, null);
-  assert(draws.some(draw => draw.mode === 1), 'observer includes frustum lines');
-});
-
-test('A/B freezes physics, energy, camera and inputs, restores the culling setting and records paired samples', () => {
-  const game = fixture(), {t, sandbox} = game;
-  t.getVisuals().culling = false;
-  const rotor = t.spawnRotor(t.V(0, .4, 3), {mount: 'fixed'});
-  assert(t.configureRotor(rotor, {enabled: true}));
-  t.addQubit([0, 1.68, -3]);
-  const state = snapshot(t), look = t.getLook();
-  assert(t.startCullingBenchmark());
-  press(game, 'KeyW');
-  sandbox.document.dispatchEvent({type: 'mousemove', movementX: 120, movementY: 70, timeStamp: 10});
-  assert.deepEqual(t.getLook(), look);
-  for (let i = 0; i < 192; i++) t.frame(1000 + i * 16);
-  assert.equal(t.cullingLab.benchmark, null);
-  assert.equal(t.getVisuals().culling, false);
-  assert.deepEqual(snapshot(t), state);
-  assert.deepEqual(t.getLook(), look);
-  assert.equal(t.cullingLab.result.off.samples, 72);
-  assert.equal(t.cullingLab.result.on.samples, 72);
-  assert(t.cullingLab.result.on.calls.median < t.cullingLab.result.off.calls.median);
-  assert(t.cullingLab.result.on.triangles.median < t.cullingLab.result.off.triangles.median);
-  assert.equal(t.cullingLab.result.config.pieces, 3);
-  assert.equal(t.renderVisibility.active, false);
-});
-
-test('Escape and hidden tabs cancel a comparison without spending energy or changing saved culling', () => {
-  const game = fixture(), {t, sandbox} = game;
-  t.addQubit([0, 1, -2]);
-  const before = snapshot(t);
-  assert(t.startCullingBenchmark());
-  for (let i = 0; i < 20; i++) t.frame(1000 + i * 16);
-  press(game, 'Escape');
-  assert.equal(t.cullingLab.benchmark, null);
-  assert.equal(t.cullingLab.result, null);
-  assert.equal(t.getVisuals().culling, true);
-  assert.deepEqual(snapshot(t), before);
-  assert(t.startCullingBenchmark());
-  sandbox.document.hidden = true;
-  t.frame(2000);
-  assert.equal(t.cullingLab.benchmark, null);
-  assert.deepEqual(snapshot(t), before);
-});
-
-test('repeated culling and observer toggles reuse existing WebGL buffers', () => {
-  const {t, live} = fixture();
-  t.addQubit([0, 1.68, -3]);
-  t.addQubit([0, 1.68, 3]);
-  t.cullingLab.stats = true;
-  t.toggleCullingObserver();
-  t.renderScene();
-  t.toggleCullingObserver();
-  const warmed = live.size;
-  for (let i = 0; i < 20; i++) {
-    t.toggleCulling();
-    t.toggleCullingObserver();
-    t.renderScene(i * 16);
-  }
-  assert.equal(live.size, warmed);
 });
 
 test('settings preview remains independent of the player frustum, including post effects', () => {
   const {t, draws, sandbox} = fixture({graphics: true});
-  t.cullingLab.stats = true;
+  t.cullingProbe.stats = true;
   t.addQubit([0, 1.68, 3]);
   t.setLook({yaw: 2.1, pitch: .7});
   t.renderScene();
@@ -292,57 +209,21 @@ test('settings preview remains independent of the player frustum, including post
   t.initSettingsScreen();
   t.getSettingsScreen().open('pause');
   // The preview's draft drives its own camera and is independent of culling.
-  const selector = sandbox.document.querySelector('#pref-style');
-  selector.value = 'neon';
+  const selector = sandbox.document.querySelector('#pref-bloom');
+  selector.checked = true;
   selector.dispatchEvent({type: 'change'});
   assert.equal(t.getSettingsScreen().draft.bloom, true);
   draws.length = 0;
   assert.doesNotThrow(() => t.renderSettingsPreview(3000));
   const firstCount = draws.length;
   assert(draws.some(draw => draw.mode === 5), 'the post-processing passes are exercised');
-  t.getVisuals().culling = false;
+  t.setTestCulling(false);
   draws.length = 0;
   assert.doesNotThrow(() => t.renderSettingsPreview(3000));
   assert.equal(draws.length, firstCount);
   assert.deepEqual(t.getLook(), look);
   assert.deepEqual(snapshot(t), state);
   assert.equal(t.renderVisibility.active, false);
-});
-
-test('resizing cancels A/B before it can compare different drawing-buffer sizes', () => {
-  const {t} = fixture();
-  t.addQubit([0, 1, -2]);
-  const before = snapshot(t);
-  assert(t.startCullingBenchmark());
-  for (let i = 0; i < 20; i++) t.frame(1000 + i * 16);
-  t.canvas.clientWidth = 960;
-  t.resize();
-  assert.equal(t.cullingLab.benchmark, null);
-  assert.equal(t.cullingLab.result, null);
-  assert.equal(t.canvas.width, 960);
-  assert.equal(t.getVisuals().culling, true);
-  assert.deepEqual(snapshot(t), before);
-});
-
-test('frame statistics retain long stutters and restart after toggling culling or applying preferences', () => {
-  const {t} = fixture();
-  t.cullingLab.stats = true;
-  for (const time of [1000, 1016, 1266, 1866]) t.renderScene(time);
-  assert.deepEqual(Array.from(t.cullingLab.frameSamples), [16, 250, 600]);
-  t.toggleCulling();
-  assert.equal(t.cullingLab.frameSamples.length, 0);
-  assert.equal(t.cullingLab.lastFrame, null);
-  t.renderScene(2000);
-  assert.equal(t.cullingLab.frameSamples.length, 0, 'the toggle does not become a frame-duration sample');
-  t.renderScene(2250);
-  assert.deepEqual(Array.from(t.cullingLab.frameSamples), [250]);
-  t.applyPreferences({...P.defaults(), culling: false, resolution: 75});
-  assert.equal(t.cullingLab.frameSamples.length, 0);
-  assert.equal(t.cullingLab.lastFrame, null);
-  t.renderScene(4000);
-  assert.equal(t.cullingLab.frameSamples.length, 0, 'different settings start a fresh sample series');
-  t.renderScene(4500);
-  assert.deepEqual(Array.from(t.cullingLab.frameSamples), [500]);
 });
 
 test('offscreen shelf contents omit their miniature and label without altering stored pieces', () => {
@@ -369,7 +250,7 @@ test('offscreen shelf contents omit their miniature and label without altering s
   assert.equal(draws.length, 0);
   assert.equal(shelf.labels[0].hidden, true);
   assert.equal(JSON.stringify(t.serializeShelves()), inventory);
-  t.getVisuals().culling = false;
+  t.setTestCulling(false);
   t.beginVisibilityFrame();
   t.drawShelves();
   assert(draws.length > 0, 'turning culling off submits the hidden miniature again');
@@ -399,13 +280,13 @@ test('an offscreen cable avoids draw calls and ribbon allocation while preservin
   assert.equal(t.powerRibbonCaches.has(cable), false);
   assert.equal(cable.active, true);
   assert.equal(JSON.stringify(t.serializePowerNetwork()), network);
-  t.getVisuals().culling = false;
+  t.setTestCulling(false);
   t.beginVisibilityFrame();
   t.drawPowerCables();
   assert(draws.some(draw => draw.kind === 17));
   assert.equal(t.powerRibbonCaches.has(cable), true);
   assert.equal(JSON.stringify(t.serializePowerNetwork()), network);
-  t.getVisuals().culling = true;
+  t.setTestCulling(true);
   t.setLook({yaw: Math.PI, pitch: -.2});
   t.beginVisibilityFrame();
   draws.length = 0;

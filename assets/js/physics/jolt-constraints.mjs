@@ -1,6 +1,6 @@
 // Q-bits' patched Cannon solver clamps accumulated impulse. Jolt motors take
 // force or torque per second. The conversion therefore uses the actual substep.
-export function createConstraints({J, C, world, physics, guardCallback, native, motorImpulse, solverBudget, coldStartBodies, scale = 1}) {
+export function createConstraints({J, C, world, physics, guardCallback, native, motorImpulse, solverBudget, hingeIterations, coldStartBodies, scale = 1}) {
   const records = new Map();
   let releasedArticulation = false, stepListener;
   const activeMotors = [];
@@ -181,11 +181,12 @@ export function createConstraints({J, C, world, physics, guardCallback, native, 
         // Removing the hand resets the gameplay velocities. Let the remaining
         // hinges finish that first unloaded solve at their previous precision,
         // so their warm-start impulses cancel before ordinary iterations resume.
-        if (record.budget !== budget && !(releasedArticulation && record.budget > budget)) {
+        const hingeBudget = Math.max(budget, hingeIterations?.get(joint) || 0);
+        if (record.budget !== hingeBudget && !(releasedArticulation && record.budget > hingeBudget)) {
           const hinge = record.items[0].handle;
-          hinge.SetNumVelocityStepsOverride(budget);
-          hinge.SetNumPositionStepsOverride(Math.ceil(budget/4));
-          record.budget = budget;
+          hinge.SetNumVelocityStepsOverride(hingeBudget);
+          hinge.SetNumPositionStepsOverride(Math.ceil(hingeBudget/4));
+          record.budget = hingeBudget;
         }
         hingeMotor(joint, record, auxiliary.get(key), dt);
         if (motorImpulse && joint.motorEquation.enabled && !record.brake) {

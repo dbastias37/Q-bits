@@ -87,8 +87,8 @@ function capture(name,glyph,rotation=[0,0,0],localEye=[.22,0,0],shell=.025,save=
  const eye=world(localEye),target=world([.0458,0,0]),delta=target.map((v,i)=>v-eye[i]),distance=Math.hypot(...delta),yaw=Math.atan2(-delta[0],-delta[2]),pitch=Math.asin(delta[1]/distance);
  commands=[];gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,width,height);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.clearColor(.93,.95,.94,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  t.setLook({camera:eye,yaw,pitch});gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);
- for(const [key,value]of Object.entries({uAspect:1,uFocal:1.9,uFocusMask:0,uTextureMix:0,uTextureScale:1,uWarp:0,uCel:0,uJitter:0,uLighting:.5,uGlow:0,uTime:1}))uniform(key,value);
- gl.uniform2f(locations.get('uResolution'),width,height);gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
+ for(const [key,value]of Object.entries({uAspect:1,uFocal:1.9,uFocusMask:0,uTextureMix:0,uTextureScale:1,uLighting:.5,uGlow:0,uTime:1}))uniform(key,value);
+ gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
  t.drawBox(pose.p,pose.q,t.V(.09,.09,.09),[shell,shell,shell,1]);render.drawTrajectories();
  const centres=[];for(let row=0;row<10;row++)for(let col=0;col<10;col++)centres.push(world([.0458,(.5-(row+.5)/10)*.072,(.5-(col+.5)/10)*.072]));
  const housing=[[.04555,.038,0],[.04555,-.038,0],[.04555,0,.038],[.04555,0,-.038]].map(world);
@@ -117,8 +117,8 @@ function captureRibbon(name,{air=false,preview=false}={}){
  const eye=[.45,1.8,0],yaw=0,pitch=-Math.PI/2;
  commands=[];gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,width,height);gl.depthMask(true);gl.enable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.clearColor(.93,.95,.94,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  t.setLook({camera:eye,yaw,pitch});gl.uniform3fv(locations.get('uCamera'),eye);gl.uniform2f(locations.get('uLook'),yaw,pitch);
- for(const [key,value]of Object.entries({uAspect:1,uFocal:1.9,uFocusMask:0,uTextureMix:0,uTextureScale:1,uWarp:0,uCel:0,uJitter:0,uLighting:.5,uGlow:0,uTime:1}))uniform(key,value);
- gl.uniform2f(locations.get('uResolution'),width,height);gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
+ for(const [key,value]of Object.entries({uAspect:1,uFocal:1.9,uFocusMask:0,uTextureMix:0,uTextureScale:1,uLighting:.5,uGlow:0,uTime:1}))uniform(key,value);
+ gl.uniform3fv(locations.get('uLightPos[0]'),Array(12).fill(0));gl.uniform3fv(locations.get('uLightColor[0]'),Array(12).fill(0));
  t.drawBox(t.V(.45,-.01,0),t.Q(),t.V(1.8,.02,1.2),[.94,.94,.94,1]);
  for(const group of [a,b])t.drawBox(group.body.position,group.body.quaternion,t.V(.09,.09,.09),[.8,.8,.8,1]);
  render.drawTrajectories();

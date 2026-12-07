@@ -1,5 +1,6 @@
 'use strict';
 const test = require('node:test');
+const hz=60;
 const assert = require('node:assert/strict');
 const createGame = require('./game-harness.cjs');
 const model = require('../assets/js/ceiling-feeder.js');
@@ -56,7 +57,7 @@ test('live ceiling/floor placement, wheel, actual clicks, configuration and fore
  t.removeCeilingFeeder(f);assert.equal(t.ceilingFeeders.length,0);assert.equal(t.storyWorld.walls.length,0);
 });
 
-for(const hz of [60,120,240])test('all four profiles emerge behind the curtain and land at '+hz+' Hz',()=>{
+test('all four profiles emerge behind the curtain and land at '+hz+' Hz',()=>{
  const {t}=lab(hz),list=Object.keys(model.shapes).map((shape,i)=>{
   const f=add(t,i,3);settings(t,f,{shape,rate:60,idle:30});return f;
  });

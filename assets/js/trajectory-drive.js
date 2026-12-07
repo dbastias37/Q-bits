@@ -58,7 +58,12 @@
       const offsets=bands.map(b=>dot(subtract(b.point,chassis.body.position),right)),min=Math.min(...offsets),max=Math.max(...offsets);
       if(max-min<.02||bands.some(b=>!b.rolling||Math.abs(dot(b.rolling,facing))<.94))return unsupported('Monta dos orugas paralelas, una a cada lado');
       const motors=bands.map((b,i)=>({rotor:b.rotor,radius:b.radius,side:offsets[i]<(min+max)/2?-1:1,forwardDirection:dot(b.rolling,facing)<0?-1:1}));
-      return {kind:'wheels',tracked:true,gauge:max-min,chassis,localForward:rotate(chassis.body.quaternion,facing,true),motors};
+      // A long contact patch carries a greater yaw moment than a square one.
+      // Scale rate feedback by wheelbase/gauge squared while keeping the
+      // differential motor requests within their configured limits.
+      const gauge=max-min,wheelbase=Math.max(...tracks.map(t=>finite(t.plan.distance,gauge)));
+      const yawDamping=.32*clamp((wheelbase/gauge)**2,1,2);
+      return {kind:'wheels',tracked:true,gauge,yawDamping,chassis,localForward:rotate(chassis.body.quaternion,facing,true),motors};
     }
 
     if (march?.walk && Array.isArray(march.members)) {
@@ -149,7 +154,7 @@
     const linear=Math.min(1,cruise/speed,distance*1.65/speed,1/(1+Math.abs(curvature)*half))*alignment;
     command.throttle=linear;
     const yaw=clamp(3*error+linear*speed*curvature,-2.5,2.5);
-    command.turn=clamp(half/speed*(yaw-.32*angularVelocity),-1,1);
+    command.turn=clamp(half/speed*(yaw-finite(description.yawDamping,.32)*angularVelocity),-1,1);
     return command;
   }
 

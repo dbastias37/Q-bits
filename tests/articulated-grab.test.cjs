@@ -1,10 +1,11 @@
 // Actual keyboard/mouse handlers, the original four-axis recipe and Cannon.
 // The harness supplies a DOM/GPU stub, not a visual browser session.
 const test=require('node:test'),assert=require('node:assert/strict');
+const hz=60;
 const createGame=require('./game-harness.cjs');
 const angle=(a,b)=>2*Math.acos(Math.min(1,Math.abs(a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w)));
 const inventory=t=>t.groups.map(g=>({body:g.body,mass:g.body.mass,parts:g.parts.map(p=>[p.id,p.shape,p.weight])}));
-function lab(hz=240,options={}){
+function lab(hz=60,options={}){
  const game=createGame(options),{t,sandbox}=game;t.clearNarrativeScene();Object.assign(t.story,{ready:true,scene:'lab',mode:'playing',phase:'idle'});
  sandbox.document.body.dataset.booting='false';sandbox.document.pointerLockElement=t.canvas;sandbox.document.querySelector('#panel').hidden=true;
  t.applyPreferences({...sandbox.QBitsPreferences.defaults(),physicsHz:hz});return game;
@@ -36,7 +37,7 @@ function halfTurn(game,hz,observe){
  const desired=t.getHeld().rotation.clone();tick(t,hz,2.5,observe);assert(angle(t.getHeld().g.body.quaternion,desired)<.02,'held body reaches and holds the requested half turn');return desired;
 }
 
-for(const hz of [60,120,240])for(const pick of ['base','shoulder','gripper'])test(`original arm can be lifted and inverted from ${pick} at ${hz} Hz without exploding or changing its material`,()=>{
+for(const pick of ['base','shoulder','gripper'])test(`original arm can be lifted and inverted from ${pick} at ${hz} Hz without exploding or changing its material`,()=>{
  const game=lab(hz),{t}=game,arm=armAt(game),partId=pick==='base'?arm.baseId:pick==='gripper'?arm.gripperId:arm.joints[0].bId,before=inventory(t),originalConstraints=t.world.constraints.length;
  aimAndGrab(game,partId);const original=t.getHeld().g.body.quaternion.clone(),peaks={},observe=()=>observeBounded(t,peaks);
  lift(t,1.5);tick(t,hz,2,observe);
@@ -48,7 +49,7 @@ for(const hz of [60,120,240])for(const pick of ['base','shoulder','gripper'])tes
 });
 
 test('a wrist grip turns above a solid tabletop, releases, and can be taken again without leftover hand equations',()=>{
- const hz=120,game=lab(hz),{t}=game,table=t.storyWall(t.V(0,.77,0),t.V(.9,.03,.9)),arm=armAt(game,.8),before=inventory(t),constraints=t.world.constraints.length,peaks={};
+ const game=lab(hz),{t}=game,table=t.storyWall(t.V(0,.77,0),t.V(.9,.03,.9)),arm=armAt(game,.8),before=inventory(t),constraints=t.world.constraints.length,peaks={};
  aimAndGrab(game,arm.gripperId);lift(t,.9);
  const aboveTable=()=>{observeBounded(t,peaks);assert(!t.groups.some(g=>t.poses(g).some(p=>t.obbOverlap(p,{p:table.p,q:table.q,half:table.half},.003))),'the held arm cannot cross the tabletop');};
  tick(t,hz,2,aboveTable);halfTurn(game,hz,aboveTable);
@@ -59,7 +60,7 @@ test('a wrist grip turns above a solid tabletop, releases, and can be taken agai
 });
 
 test('an exact half-turn target has a directed bounded path and mouse-wheel translation remains physical',()=>{
- const hz=120,game=lab(hz),{t}=game,arm=armAt(game,1);aimAndGrab(game,arm.gripperId);tick(t,hz,.5);
+ const game=lab(hz),{t}=game,arm=armAt(game,1);aimAndGrab(game,arm.gripperId);tick(t,hz,.5);
  const hand=t.getHeld(),turn=t.Q();turn.setFromAxisAngle(t.V(0,1,0),Math.PI);
  key(game,'keydown','ShiftLeft');hand.rotation=turn.mult(hand.rotation);const desired=hand.rotation.clone(),distance=hand.distance;
  t.canvas.dispatchEvent({type:'wheel',deltaY:-1});assert.equal(hand.distance,distance+.07);
@@ -68,7 +69,7 @@ test('an exact half-turn target has a directed bounded path and mouse-wheel tran
 });
 
 test('a crowded contact scene keeps its ordinary solve budget and still permits a bounded wrist half turn',()=>{
- const hz=60,game=lab(hz),{t}=game,arm=armAt(game,1);
+ const game=lab(hz),{t}=game,arm=armAt(game,1);
  // Unrelated cubes provide real floor contacts, exceeding the refinement cap.
  for(let i=0;i<24;i++){const g=t.addQubit([4+(i%6)*.2,.046,-3+Math.floor(i/6)*.2]);g.body.allowSleep=false;}tick(t,hz,1);
  aimAndGrab(game,arm.gripperId);const peaks={};let crowdedSteps=0;
@@ -77,11 +78,11 @@ test('a crowded contact scene keeps its ordinary solve budget and still permits 
 });
 
 test('grab speed and physics changes keep angular impulse limits separate from linear hand force',()=>{
- const game=lab(120),{t,sandbox}=game,arm=armAt(game,1);aimAndGrab(game,arm.gripperId);release(game);
+ const game=lab(hz),{t,sandbox}=game,arm=armAt(game,1);aimAndGrab(game,arm.gripperId);release(game);
  // A programmatic pickup has no pressed input to cancel when applying settings.
- const hit=t.rotorPart(arm.gripperId);t.grabQubit({...hit,point:hit.p.clone(),distance:1});tick(t,120,.2);
+ const hit=t.rotorPart(arm.gripperId);t.grabQubit({...hit,point:hit.p.clone(),distance:1});tick(t,hz,.2);
  const item=t.getHeld().items[0],orientation=item.orientationGrip;assert(orientation);const equations=orientation.equations;
- for(const hz of [60,240,120])for(const grabSpeed of [1,3.5,1]){
+ for(const grabSpeed of [1,3.5,1]){
   t.applyPreferences({...sandbox.QBitsPreferences.defaults(),physicsHz:hz,grabSpeed});t.updateGrab(1/hz);
   assert.equal(item.orientationGrip,orientation,'presets reuse the same equations');
   for(const equation of equations){assert.equal(equation.maxForce,orientation.torque/hz);assert.equal(equation.minForce,-orientation.torque/hz);assert(equation.qbitsSpook);}
@@ -109,7 +110,7 @@ test('simultaneous wrist translation and rotation stop at a thin wall and releas
   }
  };`;
  for(const grabSpeed of [1,3.5]){
-  const hz=120,game=lab(hz,{graphics:false,gameSource:source.slice(0,at)+hook+source.slice(at)}),{t,sandbox}=game;
+  const game=lab(hz,{graphics:false,gameSource:source.slice(0,at)+hook+source.slice(at)}),{t,sandbox}=game;
   t.applyPreferences({...sandbox.QBitsPreferences.defaults(),physicsHz:hz,grabSpeed});t.settings.gravity=0;t.world.gravity.set(0,0,0);
   const arm=armAt(game,2),g=t.rotorPart(arm.gripperId).g,before=inventory(t),wall=t.storyWall(t.V(.31,2.4,0),t.V(.006,1,1));
   t.grabQubit({g,part:g.parts[0],point:g.body.position.clone(),distance:1});
@@ -120,7 +121,7 @@ test('simultaneous wrist translation and rotation stop at a thin wall and releas
    assert(t.groups.every(group=>t.physicalGroupBounds(group).max.x<wall.max.x),'no material crosses the far face of the 12 mm panel');
    assert(metrics(t).gap<.005,'hinges remain together against the obstacle');
   });
-  assert.equal(sandbox.gripAudit.frames,480);assert.equal(sandbox.gripAudit.unsafe,0,'every complete anchor pose is clear before integration');assert(sandbox.gripAudit.maxLag<=.180001);
+  assert.equal(sandbox.gripAudit.frames,4*hz);assert.equal(sandbox.gripAudit.unsafe,0,'every complete anchor pose is clear before integration');assert(sandbox.gripAudit.maxLag<=.180001);
   const positions=t.groups.map(group=>group.body.position.clone());t.keys.clear();t.releaseQubit();
   assert(!t.world.constraints.includes(joint));assert.equal(t.world.constraints.length,4);assert.equal(t.rotors.length,4);
   assert(t.groups.every(group=>group.body.velocity.norm()===0&&group.body.angularVelocity.norm()===0));

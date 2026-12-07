@@ -45,7 +45,7 @@ test('a selected resting cube keeps its animated marker, reuses static shadows a
  const recull=stats.shadowRecull;t.setLook({yaw:.8});advance();
  assert(stats.shadowRecull>recull);assert.equal(stats.shadowBuild,builds);
  t.setSelected(null);t.setMultiSelection([]);advance();const idle=stats.draw;advance(8);assert.equal(idle,stats.draw);
- t.cullingLab.stats=true;advance(2);assert.equal(stats.draw,idle+2);
+
 });
 
 test('trim retained from the prologue does not invalidate an empty lab, and visible desk trim edits repaint',()=>{

@@ -64,7 +64,8 @@ test('joins only whole sections, splits at a three-cell boundary, and preserves 
  steps(1);near(car.g.body.position.distanceTo(p),0);
  assert(!t.railExtend(a,b));assert(t.railUndock(car));assert(t.railExtend(a,b));
 });
-for(const hz of [60,120,240])test('vertical lift carries a sleeping load and returns only after unloading at '+hz+' Hz',()=>{
+test('vertical lift carries a sleeping load and returns only after unloading at 60 Hz',()=>{
+ const hz=60;
  const game=bank(),{t,steps}=game,r=rig(game);tray(game,r);
  const load=t.addQubit([0,.145,.268],2),id=load.parts[0].id,state=r.car().part.mood.rail;
  steps(hz*1.2,hz);const initial=load.body.position.y;near(t.railLoad(r.car()).total,11);
@@ -93,7 +94,7 @@ test('the catalogue robot travels on its base with all four working hinges and k
  const arm=t.robotArms[0],grip=t.rotorPart(arm.gripperId),capacity=grip.part.mood.gripper.capacity;
  const mount=t.railMountCandidates(r.car()).find(c=>c.label.includes('brazo'));assert(mount);assert(t.weld(mount,{sound:false}));
  t.railSet(r.car(),{capacity:32,speed:24});const before=t.rotorPart(arm.gripperId).p.y;
- assert(t.railCommand(r.car(),'out'));steps(480,120);near(r.car().part.mood.rail.travel,.72);
+ assert(t.railCommand(r.car(),'out'));steps(240);near(r.car().part.mood.rail.travel,.72);
  assert.equal(t.robotArms.length,1);assert.equal(t.robotArmRotors(arm).filter(r=>r.constraint).length,4);
  near(t.rotorPart(arm.gripperId).p.y-before,.72,.05);assert.equal(grip.part.mood.gripper.capacity,capacity);
 });
@@ -190,7 +191,7 @@ test('a gripper mounted above the deck keeps the picked-up mass on its own rail 
   mood:i===0?{rail:model.defaults()}:i===6?{gripper:t.copyGripperConfig()}:undefined}));
  t.makeGroup(parts);const car=t.rotorPart(parts[0].id);assert(t.railDock(guide,car));
  const tip=t.rotorPart(parts[6].id),loose=t.addQubit([tip.p.x,tip.p.y-S,tip.p.z],1);
- steps(60,120);assert.equal(t.railLoad(car).total,7);assert.equal(t.railLoad(car).count,1);
+ steps(30);assert.equal(t.railLoad(car).total,7);assert.equal(t.railLoad(car).count,1);
  assert(t.configureGripper(tip.part.id,{mode:'piece',targetId:loose.parts[0].id}));assert(t.gripperGrab(tip.part.id));
  assert.equal(t.railLoad(car).total,7);assert.equal(t.railLoad(car).count,0);
  t.railSet(car,{capacity:6,speed:24});t.railCommand(car,'out');steps(48);near(car.part.mood.rail.travel,0);assert.match(car.g.railStatus,/Sobrecarga/);
@@ -229,11 +230,11 @@ test('a moving and rotating support carries the dock through A–B, and a mid-st
   const alignment=['x','y','z','w'].reduce((sum,axis)=>sum+live.q[axis]*frame.a.q[axis],0);
   near(Math.abs(alignment),1,.00001);
  }
- steps(80,120);assert(s.travel>.15);assert(chassis.body.position.distanceTo(p)>.05);assert(Math.abs(chassis.body.quaternion.y-q.y)>.10);onTrack(t,car);
+ steps(40);assert(s.travel>.15);assert(chassis.body.position.distanceTo(p)>.05);assert(Math.abs(chassis.body.quaternion.y-q.y)>.10);onTrack(t,car);
  const copy=bank(),saved=copy.t.hydrateLabSnapshot(plain(t.saveLab()));for(const g of saved.groups)copy.t.makeGroup(g.parts,g.q,g.v,g.w);
  const restored=copy.t.rotorPart(car.part.id);near(restored.part.mood.rail.travel,s.travel);assert.equal(copy.t.railGuideFor(restored).owner,copy.t.rotorPart(cubeId).g);onTrack(copy.t,restored);
- steps(154,120);assert.equal(s.phase,'back');assert(s.travel>.4);onTrack(t,car);
- steps(250,120);assert.equal(s.phase,'idle');near(s.travel,0);onTrack(t,car);
+ steps(77);assert.equal(s.phase,'back');assert(s.travel>.4);onTrack(t,car);
+ steps(125);assert.equal(s.phase,'idle');near(s.travel,0);onTrack(t,car);
 });
 test('the guide menu mounts a stopped occupied kit and detaches the same guide and carriage from the support',()=>{
  const game=bank(),{t,sandbox}=game,r=rig(game,3,false),cell=r.guide.railCells[1],at=t.rotorPart(cell.id).p;
@@ -264,7 +265,7 @@ test('the catalogue drone flies with a guide and a moving carriage, pays for its
  assert.equal(t.propellerLayout(chassis).length,1);const live=t.rotorPart(battery.id).part;live.mood.externalBattery.enabled=true;live.mood.energy=1;
  const initial=t.flightSnapshot(f).load,car=t.rotorPart(unit('car',1,.5,.4).parts[0].id);assert(t.railDock(guide,car));
  near(t.flightSnapshot(f).load-initial,1);t.configureFlight(f,{height:.32});assert(t.startFlight(f),f.status);
- assert(t.railSet(car,{action:'hold',speed:18}));assert(t.railCommand(car,'out'));steps(480,120);
+ assert(t.railSet(car,{action:'hold',speed:18}));assert(t.railCommand(car,'out'));steps(240);
  assert(f.enabled,f.status);near(t.bounds(chassis).min.y,.32,.045);near(car.part.mood.rail.travel,.18,.0001);
  near(t.rotorPart(car.part.id).p.distanceTo(t.railFrame(guide).origin.vadd(t.railFrame(guide).axis.scale(.18))),0,.0001);
  assert(live.mood.energy<1);assert.equal(chassis.body.type,game.sandbox.CANNON.Body.DYNAMIC);
@@ -308,7 +309,7 @@ test('two parallel guides on one chassis share a carriage platform, retain indep
  const tracks=[lowId,upperId].map(id=>chassis.railTracks.find(rail=>rail.railCells[0].id===id));
  const deck=t.makeGroup([0,1,2,3].map(i=>({id:t.allocateUnitId(),shape:'cube',weight:1,p:t.V(0,at.y+i*S,.65),q:t.Q(),mood:i===0||i===3?{rail:model.defaults()}:undefined})));
  const cars=[0,3].map(i=>t.rotorPart(deck.parts[i].id));for(const [i,car] of cars.entries()){assert(t.railDock(tracks[i],car),'dock '+i);assert(t.railSet(car,{capacity:1}));}
- t.world.gravity.setZero();chassis.body.velocity.set(.14,.04,.06);assert(t.railSet(cars[0],{speed:30}));assert(t.railCommand(cars[0],'out'));steps(200,120);
+ t.world.gravity.setZero();chassis.body.velocity.set(.14,.04,.06);assert(t.railSet(cars[0],{speed:30}));assert(t.railCommand(cars[0],'out'));steps(100);
  for(const [i,car] of cars.entries()){near(car.part.mood.rail.travel,.45);assert.equal(t.railGuideFor(car),tracks[i]);}assert.equal(t.railLoad(cars[0]).total,2);
  assert(t.hydrateLabSnapshot(plain(t.saveLab())));assert(!t.railUnmount(tracks[0]));
 });

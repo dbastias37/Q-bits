@@ -123,3 +123,24 @@ test('one population approaches together, keeps rolling sweeps apart, and comple
  }
  assert.ok(finished!==null&&finished<24,'formation converges without a second frozen population');
 });
+
+test('the opening uses the saved frame cap and keeps its 60 Hz formation clock on a 144 Hz display',()=>{
+ const frameClock=require('../assets/js/frame-clock.js'),states=[];
+ for(const fps of [30,60]){
+  let next,draws=0;
+  const gl=new Proxy({
+   getProgramParameter:()=>true,getShaderParameter:()=>true,clear:()=>draws++
+  },{get:(target,key)=>target[key]??(/^[A-Z_]+$/.test(key)?0:()=>({}))});
+  const win={QBitsFrameClock:frameClock,requestAnimationFrame(fn){next=fn;return 1;},cancelAnimationFrame(){},
+   localStorage:{getItem:key=>key===frameClock.preferencesKey?JSON.stringify({fps}):null}};
+  const canvas={ownerDocument:{defaultView:win},getBoundingClientRect:()=>({width:800,height:600}),getContext:()=>gl,
+   addEventListener(){},removeEventListener(){}};
+  const intro=opening.create(canvas);
+  intro.play();next(0);
+  for(let refresh=1;refresh<=144*6;refresh++)next(refresh*1000/144);
+  assert.equal(draws,fps*6);states.push(intro.getState());
+  intro.skip();intro.dispose();
+ }
+ assert.deepEqual(states[0],states[1]);
+ assert(Math.abs(states[0].elapsed-6)<1e-8);
+});

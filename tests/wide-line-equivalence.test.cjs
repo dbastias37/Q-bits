@@ -32,16 +32,16 @@ test('persistent rigid edges preserve every per-piece endpoint, triangle and mat
   if(!renderSphereVisible(p,Math.hypot(size.x,size.y,size.z)/2+.02))return;
   const expanded=add(size,V(.0009,.0009,.0009)),points=[];
   for(let i=0;i<edgeData.length;i+=6)points.push(add(p,q.vmult(V(edgeData[i]*expanded.x,edgeData[i+1]*expanded.y,edgeData[i+2]*expanded.z))));
-  drawWideLines(points,[...(selectedOutline?visualRGB('outlineColor'):visuals.style==='cel'?[.06,.09,.1]:[.48,.51,.54]),alpha],selectedOutline?visuals.outlineWidth:visuals.style==='cel'?visuals.outlineWidth:1);
+  drawWideLines(points,[...(selectedOutline?visualRGB('outlineColor'):[.48,.51,.54]),alpha],selectedOutline?visuals.outlineWidth:1);
  }
  `);assert.notEqual(reference,source);
  const a=fixture(reference),b=fixture(source);
- for(const chosen of [false,true]){for(const game of [a,b]){
-  const {t}=game;t.clearNarrativeScene();t.setLook({camera:[.2,1.4,2.2],yaw:.15,pitch:-.3});Object.assign(t.getVisuals(),{style:'cel',outlineWidth:3});
+ for(const game of [a,b]){
+  const {t}=game;t.clearNarrativeScene();t.setLook({camera:[.2,1.4,2.2],yaw:.15,pitch:-.3});Object.assign(t.getVisuals(),{outlineWidth:3});
   const g=t.makeGroup(Array.from({length:16},(_,i)=>{const q=t.Q();q.setFromEuler(i*.13,i*.07,-i*.1);return {id:t.allocateUnitId(),shape:['cube','tetra','pyramid','coupler'][i%4],weight:1,p:t.V(i%4*.14,.3+Math.floor(i/4)*.14,i%3*.12),q};}));
   g.body.quaternion.setFromEuler(.2,-.3,.1);game.uploads.length=0;
-  if(game===a)for(const pose of t.poses(g))t.drawUnitOutline(pose,.85,chosen);else{
-   t.drawRigidOutline(g,.85,chosen);assert.equal(game.uploads.length,1);const edges=game.uploads[0],points=[];
+  if(game===a)for(const pose of t.poses(g))t.drawUnitOutline(pose,.85,true);else{
+   t.drawRigidOutline(g,.85);assert.equal(game.uploads.length,1);const edges=game.uploads[0],points=[];
    assert.equal(edges.length%54,0);let partIndex=0,partEdges=0;
    const edgesPerShape={cube:12,tetra:6,pyramid:8,coupler:16};
    for(let i=0;i<edges.length;i+=54){
@@ -61,5 +61,4 @@ test('persistent rigid edges preserve every per-piece endpoint, triangle and mat
  }
  const aa=a.uploads.flat(),bb=b.uploads.flat();assert.equal(bb.length,aa.length);for(let i=0;i<aa.length;i++)assert(Math.abs(aa[i]-bb[i])<2e-7,'triangle component '+i);
  assert.equal(b.uploads.length,1);assert.equal(a.uploads.length,16);
- }
 });

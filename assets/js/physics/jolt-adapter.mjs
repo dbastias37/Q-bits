@@ -1,7 +1,7 @@
 import {loadJolt} from '../../vendor/jolt/runtime.mjs';
 import {createShapeStore} from './jolt-shapes.mjs';
-import {createConstraints} from './jolt-constraints.mjs';
-import {createContacts} from './jolt-contacts.mjs?v=20261207-rest-1';
+import {createConstraints} from './jolt-constraints.mjs?v=20261207-fixed-60';
+import {createContacts} from './jolt-contacts.mjs?v=20261207-fixed-60';
 
 function makeInterface(J, workers) {
   const pair = new J.ObjectLayerPairFilterTable(2);
@@ -100,7 +100,7 @@ export function createJoltAdapterWithRuntime({J,workers,version},world,C,hooks =
     };
   }
   const ctx = {J, C, world, physics, bodyInterface, guardCallback, scale:1, native:b => records.get(b)?.body,
-    lookupNative:pointer => pointers.get(pointer), readVector, solverBudget:hooks.solverBudget, coldStartBodies:hooks.coldStartBodies, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
+    lookupNative:pointer => pointers.get(pointer), readVector, solverBudget:hooks.solverBudget, hingeIterations:hooks.hingeIterations, coldStartBodies:hooks.coldStartBodies, motorImpulse:hooks.motorImpulse, contactPolicy:hooks.contactPolicy, pairPolicy:hooks.pairPolicy, internalContact:hooks.internalContact};
   let constraints, contacts, disposed = false, published = false;
   const stats = {version, threads:1 + workers, stepMs:0, syncMs:0, bodyCreationMs:0, initMs:0};
   const inactive = J.EActivation_DontActivate;

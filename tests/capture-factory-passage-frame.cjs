@@ -44,7 +44,7 @@ t.canvas.clientWidth=t.canvas.width=width;t.canvas.clientHeight=t.canvas.height=
 t.heldFocus.focal=1.48256097;t.heldFocus.amount=0;
 const prefs=sandbox.QBitsPreferences.defaults();
 prefs.style='clean';prefs.resolution=100;prefs.sampling=1;prefs.shadows='soft';prefs.culling=true;
-t.applyPreferences(prefs);t.cullingLab.stats=true;
+t.applyPreferences(prefs);(t.cullingProbe||t.cullingLab).stats=true;
 const init=commands;commands=[];const snapshots=[];
 function guide(){return t.groups.find(g=>g.parts.some(p=>p.id===t.story.guideId));}
 function capture(name,eye,target,details={}){
@@ -61,7 +61,7 @@ function capture(name,eye,target,details={}){
  if(!draws.length)throw Error('Empty production draw stream: '+name);
  snapshots.push({name,eye,target,yaw,pitch,scene:t.story.scene,phase:t.story.phase,
   parts:t.groups.reduce((n,g)=>n+g.parts.length,0),physicalBodies:t.world.bodies.length,
-  guideId:t.story.guideId,metrics:Object.fromEntries(Object.entries(t.cullingLab.last||{}).filter(([key])=>key!=='cpuMs')),draws:draws.length,
+  guideId:t.story.guideId,metrics:Object.fromEntries(Object.entries((t.cullingProbe||t.cullingLab).last||{}).filter(([key])=>key!=='cpuMs')),draws:draws.length,
   ...details,commands});commands=[];
 }
 function passagePose(playerDistance,time){

@@ -1,5 +1,6 @@
 // Real Cannon integration. DOM/GPU stubs do not validate browser rendering.
 const test = require('node:test');
+const hz=60;
 const assert = require('node:assert/strict');
 const createGame = require('./game-harness.cjs');
 const preferences = require('../assets/js/preferences.js');
@@ -74,7 +75,7 @@ function dropOnLane(game, height, xRatio, seconds=1.25) {
   const skin = t.conveyorSurfacePoses(c)[0], local = skin.inverse.vmult(cube.body.position.vsub(skin.p));
   assert(Math.abs(local.y-(skin.half.y+.045))<.008, 'the cube settles on the real band');
   assert(Math.abs(local.x)<skin.half.x && Math.abs(local.z)<skin.half.z, 'the cube remains inside the lane');
-  assert.equal(t.getPhysicsStep(), 1/hz, 'impact handling must preserve the selected simulation rate');
+  assert.equal(t.getPhysicsStep(), 1/hz, 'impact handling must preserve the fixed simulation rate');
   assert(Math.abs(t.getSimTime()-start-Math.round(seconds*hz)/hz)<1e-8);
   assert.deepEqual(t.groups.flatMap(g=>g.parts.map(p=>p.id)), ids);
   if (wasRunning) {
@@ -84,19 +85,15 @@ function dropOnLane(game, height, xRatio, seconds=1.25) {
   return cube;
 }
 
-for (const hz of [60, 120, 240]) for (const running of [false, true]) {
+for (const running of [false, true]) {
   test(`a .75 m drop stays on two joined ${running?'running':'stopped'} sections at ${hz} Hz`, () => {
-    // The unfixed 60 Hz path first sees this cube below the top and resolves
-    // a downward-facing band contact. 120/240 Hz already support this drop.
     dropOnLane(fixture({hz, joined:true, running}), .75, .1/.54);
   });
 }
 
-for (const hz of [60, 120, 240]) {
-  test(`a 1.82 m drop near the exit stays on a stopped conveyor with feet at ${hz} Hz`, () => {
-    dropOnLane(fixture({hz, supports:true}), 1.82, .88, 1.5);
-  });
-}
+test(`a 1.82 m drop near the exit stays on a stopped conveyor with feet at ${hz} Hz`, () => {
+  dropOnLane(fixture({hz, supports:true}), 1.82, .88, 1.5);
+});
 
 for (const refreshHz of [60, 144]) {
   test(`the production ${refreshHz} Hz RAF path catches and transports a falling cube at 60 Hz physics`, () => {

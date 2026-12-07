@@ -5,13 +5,14 @@ const Controller=require('../assets/js/trajectory-controller.js');
 const Model=require('../assets/js/trajectory-model.js');
 const {setup,wheeledCar,access}=require('./trajectory-fixtures.cjs');
 
+const STEP=1/60;
 const point=(x,z,action='pass',wait=0)=>({x,y:.012,z,action,wait});
 function compiled(authored,loop=false){
  const points=authored.map(p=>({...p}));
  return {id:'grid-route',revision:1,mode:'ground',valid:true,points,polyline:Model.makePolyline(Model.geometry(points,'ground')),loop};
 }
 function carFixture(overrides={}){
- const {t}=setup(),car=wheeledCar(t);for(let i=0;i<36;i++)t.stepPhysics(1/120);
+ const {t}=setup(),car=wheeledCar(t);for(let i=0;i<18;i++)t.stepPhysics(STEP);
  const adapter={component:g=>t.rotorConnectedGroups([g]),rotors:groups=>t.rotors.filter(r=>t.rotorGroups(r).every(g=>groups.includes(g))),march:()=>null,
   configureRotor:(r,p)=>t.configureRotor(r,p,true),describeOptions:access(t),validGroup:g=>t.groups.includes(g),held:()=>false,forward:()=>t.V(1,0,0),blocked:()=>null,drop:()=>({ok:true}),...overrides};
  return {t,car,adapter,node:{g:car.trunk,part:car.trunk.parts[0]},position:car.trunk.body.position};
@@ -37,8 +38,8 @@ test('a short first leg cannot disappear inside the old pass radius',()=>{
  for(let i=0;i<8;i++)controller.step(drive,r,.05);
  assert.equal(drive.index,1);assert.equal(drive.phase,'follow');assert.deepEqual({x:p.x,z:p.z},start);
  let result={},atTurn=null;
- for(let i=0;i<4800;i++){
-  const before=drive.index;result=controller.step(drive,r,1/120);f.t.stepPhysics(1/120);
+ for(let i=0;i<2400;i++){
+  const before=drive.index;result=controller.step(drive,r,STEP);f.t.stepPhysics(STEP);
   if(before===1&&drive.index===2)atTurn={x:p.x,z:p.z};
   if(result.done||result.error)break;
  }
@@ -52,8 +53,8 @@ test('almost aligned anchors do not demand a separate microscopic manoeuvre',()=
  assert.equal(r.polyline.points.length,3,'the exact visual geometry retains the tiny X difference');
  const launched=controller.start(f.node,r);assert(launched.ok,launched.message);const drive=launched.drive;
  let result={},microStops=0;
- for(let i=0;i<4800;i++){
-  result=controller.step(drive,r,1/120);f.t.stepPhysics(1/120);
+ for(let i=0;i<2400;i++){
+  result=controller.step(drive,r,STEP);f.t.stepPhysics(STEP);
   if(drive.index===1&&['turn','settle'].includes(drive.phase))microStops++;
   if(result.done||result.error)break;
  }
@@ -68,8 +69,8 @@ test('a real wheel chassis brakes at a 90-degree elbow and performs only authore
  const controller=Controller.create(f.adapter),launched=controller.start(f.node,r);assert(launched.ok,launched.message);
  const drive=launched.drive,phases=new Set(),waitIndices=new Set(),configuration=f.car.motors.map(rotor=>({rpm:rotor.rpm,maxTorque:rotor.maxTorque,capacity:rotor.capacity}));
  let result={},turn=null,maxDeviation=0,largestStep=0,steps=0;
- for(;steps<4800;steps++){
-  const before=p.clone(),oldIndex=drive.index;result=controller.step(drive,r,1/120);f.t.stepPhysics(1/120);
+ for(;steps<2400;steps++){
+  const before=p.clone(),oldIndex=drive.index;result=controller.step(drive,r,STEP);f.t.stepPhysics(STEP);
   phases.add(drive.phase);if(drive.phase==='wait')waitIndices.add(drive.index);
   if(oldIndex===1&&drive.index===2)turn={distance:Math.hypot(p.x-r.polyline.points[1].x,p.z-r.polyline.points[1].z),speed:Math.hypot(f.car.trunk.body.velocity.x,f.car.trunk.body.velocity.z)};
   maxDeviation=Math.max(maxDeviation,pathDistance(p,r.polyline.points));largestStep=Math.max(largestStep,p.distanceTo(before));
@@ -79,7 +80,7 @@ test('a real wheel chassis brakes at a 90-degree elbow and performs only authore
  assert(turn&&turn.distance<.035&&turn.speed<.06,JSON.stringify(turn));assert(phases.has('settle')&&phases.has('turn'));
  assert(maxDeviation<.09,'the chassis must follow the L, not take the diagonal or swing far beyond it: '+maxDeviation);
  assert.deepEqual([...waitIndices],[2]);assert.equal(drops,1);assert.equal(r.polyline.points[1].action,'pass');assert.equal(r.polyline.points[1].wait,0);
- assert.equal(JSON.stringify(authored),unchanged);assert(largestStep<.05);assert(p.distanceTo(start)>.8);assert(probes<=Math.ceil(steps/6)+1);
+ assert.equal(JSON.stringify(authored),unchanged);assert(largestStep<.05);assert(p.distanceTo(start)>.8);assert(probes<=Math.ceil(steps*STEP/.05)+1);
  assert(f.car.component.every(group=>group.body.type===1));assert(f.car.motors.every(rotor=>!rotor.enabled&&!rotor.trajectoryDrive));assert(f.car.motors.some(rotor=>rotor.power?.spentJoules>0));
  assert.deepEqual(f.car.motors.map(rotor=>({rpm:rotor.rpm,maxTorque:rotor.maxTorque,capacity:rotor.capacity})),configuration);
 });
@@ -89,7 +90,7 @@ test('a real obstacle on the second axis stops the real chassis after the first 
  const obstacle=f.t.addQubit([p.x+.8,.045,p.z-.9]),obstacleStart=obstacle.body.position.clone(),probed=[];
  f.adapter.blocked=(drive,target)=>{probed.push({index:drive.index,x:target.x,z:target.z});return f.t.trajectoryObstacle(drive,target);};
  const controller=Controller.create(f.adapter),launched=controller.start(f.node,r);assert(launched.ok,launched.message);let result={};
- for(let i=0;i<4800;i++){result=controller.step(launched.drive,r,1/120);f.t.stepPhysics(1/120);if(result.done||result.error)break;}
+ for(let i=0;i<2400;i++){result=controller.step(launched.drive,r,STEP);f.t.stepPhysics(STEP);if(result.done||result.error)break;}
  assert(result.error&&/bloqueado/.test(result.message),JSON.stringify({result,index:launched.drive.index,p:p.toArray()}));
  assert.equal(launched.drive.index,2);assert(p.x>start.x+.65);assert(p.z<start.z-.1,'the chassis must physically enter the second leg before reaching the obstruction');
  assert(probed.some(probe=>probe.index===1)&&probed.some(probe=>probe.index===2));
@@ -102,8 +103,8 @@ test('a real looping chassis retraces each compiled elbow in reverse without a s
  const f=carFixture(),p=f.position,start=p.clone(),r=compiled([point(p.x,p.z),point(p.x+.45,p.z-.45)],true),controller=Controller.create(f.adapter);
  const launched=controller.start(f.node,r);assert(launched.ok,launched.message);const drive=launched.drive,order=[];
  let result={},previous='',largestStep=0,maxDeviation=0;
- for(let i=0;i<9000;i++){
-  const before=p.clone();result=controller.step(drive,r,1/120);f.t.stepPhysics(1/120);largestStep=Math.max(largestStep,p.distanceTo(before));maxDeviation=Math.max(maxDeviation,pathDistance(p,r.polyline.points));
+ for(let i=0;i<4500;i++){
+  const before=p.clone();result=controller.step(drive,r,STEP);f.t.stepPhysics(STEP);largestStep=Math.max(largestStep,p.distanceTo(before));maxDeviation=Math.max(maxDeviation,pathDistance(p,r.polyline.points));
   const state=drive.index+':'+drive.direction;if(state!==previous){order.push(state);previous=state;}
   if(result.error||order.includes('0:-1')&&drive.index===1&&drive.direction===1)break;
  }
