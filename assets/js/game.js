@@ -5290,8 +5290,9 @@ function robotScanPickup(arm,hit,base){
  const check=gripperCheck(arm.gripperId,false,bodies);
  if(check.code==='energy'||check.code==='held-arm'){stopRobotArm(arm,check.message,true);return;}
  const spot=frame&&robotNearbyPickup(arm,hit,frame,bodies);
+ const liveSpot=frame&&check.ok&&robotPickupSpot(hit,check.candidate,config);
  const aligned=spot&&check.ok&&check.candidate.body===spot.body&&
-  (spot.lateral<=.018**2||robotPickupSpot(hit,check.candidate,config)?.lateral<=.018**2);
+  (spot.lateral<=.018**2||liveSpot?.lateral<=.018**2);
  if(spot&&!aligned){
   if(robotAlignPickup(arm,hit,spot))return;
   robotMissedPickup(arm,spot);
@@ -5299,8 +5300,9 @@ function robotScanPickup(arm,hit,base){
  if(check.ok){
   // An exposed edge may already be graspable even when the wrist cannot
   // reach the centre. Deliver the detected piece's centre to the taught B.
-  const centre=frame&&(spot?.body===check.candidate.body?spot:robotPickupSpot(frame,check.candidate,config));
-  robotCarryPickup(arm,hit,check.candidate,centre?.lateral>.018**2?centre:null);
+  // Measure the offset at the current pad: a flying base can drift relative
+  // to the taught pickup frame even when the cube is centred under the wrist.
+  robotCarryPickup(arm,hit,check.candidate,liveSpot?.lateral>.018**2?liveSpot:null);
  }
  else if(['blocked','rotor-load'].includes(check.code)&&!spot)stopRobotArm(arm,check.message,true);
  else if(frame&&bodies.some(b=>arm.pickMisses?.has(b)))arm.status='La muñeca no alcanza el objeto · acércalo al centro de A o despeja el paso';
