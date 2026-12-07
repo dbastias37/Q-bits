@@ -38,6 +38,47 @@ function feed(t,count){
  }
  return ids;
 }
+function aimBelt(t,track){
+ const p=track.plan,frame=t.crawlerFrame(p),wheel=p.wheels[0],out=wheel.g.body.vectorToWorldFrame(wheel.axis).negate();
+ const inward=out.negate(),yaw=Math.atan2(-inward.x,-inward.z),pitch=Math.asin(inward.y);
+ for(let i=0;i<track.stock.length*4;i++){
+  const [x,y]=C.sample(p,(i+.5-4*track.back)*p.pitch+track.phase);
+  const point=frame.p.vadd(frame.q.vmult(t.V(x,y,0))),eye=point.vadd(out.scale(.65));
+  t.setLook({camera:eye.toArray(),yaw,pitch});
+  const hit=t.aimMountedWinch(inward);
+  if(hit?.track===track)return {hit,setReach:metres=>t.setLook({camera:eye.vadd(out.scale(metres)).toArray(),yaw,pitch})};
+ }
+ assert.fail('the mounted band must be reachable from its outside face');
+}
+for(const closed of [false,true])test('pulling a mounted '+(closed?'closed loop':'open strip')+' stretches, recoils and releases the original factory sections in the room',()=>{
+ const {t,plans,doc}=rig(),p=plans[0],pocket=t.getPocket();doc.pointerLockElement=t.canvas;t.setRunning(true);
+ const ids=feed(t,4),units=pocket.strips.splice(0).flat();
+ // The second factory strip enters from the back of the guide.
+ pocket.strips.push(units.slice(0,2));let track=t.crawlerAdd(p);
+ pocket.strips.push(units.slice(2,closed?4:3));t.crawlerAdd(p,true);
+ if(closed)assert(t.crawlerClose(track));
+ const snapshot=plain(t.saveLab()),record=snapshot.crawlerTracks[0];
+ assert.deepEqual(record.sections,[2,closed?-2:-1]);
+ const invalid=plain(snapshot);invalid.crawlerTracks[0].sections=[9];assert.throws(()=>t.hydrateLabSnapshot(invalid));
+ reload(t);doc.pointerLockElement=t.canvas;t.setRunning(true);track=t.crawlerTracks[0];
+ const {setReach}=aimBelt(t,track),primary={button:0,preventDefault(){}};
+ t.onCanvasMouseDown(primary);assert(t.getCrawlerPull());setReach(.075);
+ for(let i=0;i<10;i++)t.tickCrawlerPull(1/60);
+ const pose=t.getCrawlerPull();
+ assert(pose.offset.norm()>.03&&pose.offset.norm()<.075);
+ t.onCanvasMouseUp(primary);t.tickCrawlerPull(1/60);
+ assert(t.getCrawlerPull().releasing);for(let i=0;i<25;i++)t.tickCrawlerPull(1/60);
+ assert(!t.getCrawlerPull());assert(t.crawlerTracks.includes(track));assert.equal(t.looseWinches.length,0);
+ setReach(0);t.onCanvasMouseDown(primary);assert(t.getCrawlerPull());setReach(.24);
+ for(let i=0;i<30;i++)t.tickCrawlerPull(1/60);
+ const free=t.getHeldWinch();assert(free);assert.equal(free.closed,closed);assert.equal(t.crawlerTracks.length,0);
+ assert(!t.getCrawlerPull());assert(!t.getCrawlerEditor());assert(!free.pressed);
+ t.onCanvasMouseUp(primary);assert.equal(t.getHeldWinch(),free);
+ assert.deepEqual(plain(free.sections),[closed?2:1,2]);
+ assert.deepEqual(plain(free.parts.map(q=>q.id)),[...ids.slice(2,closed?4:3).reverse(),...ids.slice(0,2)]);
+ if(closed)assert.deepEqual(plain(free.nodes[0]),plain(free.nodes.at(-1)));
+ assert(t.hydrateLabSnapshot(plain(t.saveLab())));
+});
 function mount(t,p,closed=true){
  feed(t,p.count);let track;
  for(let i=0;i<p.count;i++){track=t.crawlerAdd(p,i%2===1);assert(track);}
@@ -173,6 +214,18 @@ test('separating into pieces returns indivisible material sections as their orig
 });
 
 const three=[[-3,0],[0,0],[3,0]],nine=Array.from({length:9},(_,i)=>[i-4,0]);
+test('a long loop from a pre-seam save comes off a multirotor track in one piece',()=>{
+ const {t,plans,doc}=rig(nine),track=mount(t,plans[0]),ids=plain(track.stock.map(q=>q.id));
+ assert(ids.length>4);
+ const snapshot=plain(t.saveLab());delete snapshot.crawlerTracks[0].sections;
+ const hydrated=t.hydrateLabSnapshot(snapshot);
+ t.clearNarrativeScene();t.story.scene='campaign';t.story.lab=hydrated;t.enterLab(false);doc.pointerLockElement=t.canvas;t.setRunning(true);
+ const restored=t.crawlerTracks[0],{hit,setReach}=aimBelt(t,restored);
+ assert(t.beginCrawlerPull(hit));setReach(.26);
+ for(let i=0;i<14;i++)t.tickCrawlerPull(1/60);
+ const s=t.getHeldWinch();assert(s?.closed);assert.deepEqual(plain(s.sections),[ids.length]);
+ assert.deepEqual(plain(s.parts.map(q=>q.id)),ids);assert(t.hydrateLabSnapshot(plain(t.saveLab())));
+});
 test('a middle wheel selects the complete lane, including an elevated third axle and matching hinge vertices',()=>{
  const {t,plans}=rig([[-3,0],[0,2],[3,0]]);
  assert.equal(plans.length,2);

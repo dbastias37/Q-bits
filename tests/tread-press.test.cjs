@@ -135,6 +135,25 @@ test('a strip saved at the old floor clearance reloads flat with its original Q-
  assert.deepEqual(copy(restored.parts.map(q=>q.id)),ids);
 });
 
+test('a hand-joined loop survives backpack, scene export, reload and withdrawal with both factory strips intact',()=>{
+ const {t}=lab(),p=install(t),lengths=[2,3],parts=[];
+ for(const n of lengths){
+  fill(t,p,n);assert(t.pressControl(p,'size',n-1));assert(t.pressControl(p,'run'));
+  t.farmTick(.1,rules.duration(n));assert(t.takePressWinch(p));parts.push(...t.getHeldWinch().parts);assert(t.dropWinch());
+ }
+ const ids=parts.map(q=>q.id),axis=[1,0,0];
+ const loop=rules.looseState(parts,rules.ringNodes(parts.length,[0,1,0],axis),axis,lengths,true);
+ t.looseWinches.splice(0,2,loop);assert(t.gripWinch(loop,0,.8));assert(t.stowWinch());
+ const key=rules.keyFor(5,true,true);assert(t.getPocket().slots.includes(key));
+ assert.equal(scenes.inventory({snapshot:copy(t.saveLab())}).stored.winches,5);reload(t);
+ assert.deepEqual(copy(t.getPocket().strips[0].sections),lengths);
+ assert(t.takePocketWinch(key));const restored=t.getHeldWinch();
+ assert.deepEqual(copy(restored.parts.map(q=>q.id)),ids);assert(restored.closed);
+ assert.equal(restored.nodes.length,21);assert.deepEqual(copy(restored.nodes[0]),copy(restored.nodes.at(-1)));
+ reload(t);const open=rules.shakeLoose(t.getHeldWinch());assert.equal(open.length,1);
+ assert.deepEqual(rules.shakeLoose(open[0]).map(s=>Array.from(s.parts,q=>q.id)),[ids.slice(0,2),ids.slice(2)]);
+});
+
 test('four single strips run unattended and a full four-strip magazine holds the next load intact',()=>{
  const {t}=lab();let p=install(t);const order=fill(t,p,4);t.pressControl(p,'auto');
  t.farmTick(.1,20);assert.deepEqual(copy([p.output,...p.queue].flat().map(q=>q.id)),order);

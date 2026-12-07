@@ -23,7 +23,9 @@ Abre **Tienda → Equipo → Aplanadora de huinchas** con un diamante en la moch
 1. Haz clic en los encajes inferiores para cargar Q-bits sueltos de la mochila. También puedes acercar un cubo que tengas en la mano. Elige uno de los cuatro botones de longitud. Cada cubo aporta cuatro caras, así que una tanda entrega una sola huincha de 4, 8, 12 o 16 caras.
 2. Pulsa **Marcha** para fabricar una tira o activa **Automático** para repetir la longitud elegida mientras haya material. Los cubos suben de uno en uno por las dos compuertas del pedestal. Después de cada bajada del pistón, el plano se despliega y entra en la ranura interior. La máquina guarda hasta cuatro huinchas terminadas y las entrega por orden.
 3. **Haz clic en el tramo de huincha que quieras tomar.** Ese tramo sigue la mira y el resto cuelga. Usa la rueda para acercarlo o alejarlo, igual que un cubo. Otro clic suelta la tira. También puedes mantener el botón pulsado para arrastrarla y soltarlo para dejarla en el piso. **H** o **clic secundario** la guardan en la mochila. Para sacarla otra vez, selecciónala en la barra y haz clic.
-4. Puedes guardar la partida a mitad de la fabricación, con una tira en la ranura, en la mano o en el piso. Cada tira conserva los Q-bits que utilizaste.
+4. **Para unir dos huinchas**, toma una por la punta, apunta a la punta de la otra y haz clic cuando la mira indique **unir las puntas**. Para cerrar un aro, apunta a la otra punta de la misma huincha y confirma **cerrar el aro**.
+5. **Para abrir el aro**, sostenlo, mantén **Shift** y sacude el mouse de lado a lado. Haz una pausa y repite el gesto con la huincha abierta para soltar sus uniones manuales. Cada tira que salió de la aplanadora queda entera.
+6. Puedes guardar la partida a mitad de la fabricación, con una tira en la ranura, en la mano o en el piso. La mochila y la partida recuerdan si la huincha estaba cerrada y qué tiras uniste.
 
 [Ver la fabricación y el agarre con la mira en el banco de pruebas](mediciones/aplanadora-huinchas/ciclo-y-agarre.mp4).
 
@@ -38,6 +40,8 @@ Coloca **Tienda → Mecanismos → Chasis para orugas** en el banco o monta tus 
 5. Para recorrer una ruta, detén el chasis con ambos costados cerrados. Vincula su receptor al trayecto terrestre como en un mecanismo de ruedas. El panel del receptor muestra el inicio y la llegada con espacio para que el chasis gire junto a las balizas. Si un tramo atraviesa una baliza, gira su cara o mueve un punto del trazado. El controlador regula por separado la velocidad de cada costado, redondea las curvas de paso, respeta las paradas y usa la reversa cuando el trayecto vuelve sobre el tramo anterior.
 
 Puedes guardar una oruga abierta y continuar después. **Desmontar a la mochila** y **Desmontar al suelo** devuelven los cubos originales. Las repisas y **Guardar mecanismo completo** conservan el vehículo armado. Los planos de construcción reproducen el chasis y permiten tender la cinta en la copia.
+
+**Para sacar la huincha directamente del vehículo**, apunta al borde visible de la banda, mantén el clic principal y tira hacia afuera. Puedes retroceder mientras mantienes el agarre. Si sueltas pronto, la banda vuelve a las ruedas. Cuando salga por completo, la tendrás en la mano y podrás abrirla con **Shift** y una sacudida. Las orugas de partidas antiguas que carecen de un registro de uniones se recuperan como una tira entera.
 
 | Rotores por costado | Disposición | Distancia entre extremos | Q-bits por costado | Caras |
 | ---: | --- | ---: | ---: | ---: |
